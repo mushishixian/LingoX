@@ -28,7 +28,7 @@ class PocketBaseAuthResult {
 }
 
 class PocketBaseClient {
-  static const defaultBaseUrl = 'http://82.22.26.211';
+  static const defaultBaseUrl = 'https://pb.mushishixian.space';
   static const _timeout = Duration(seconds: 15);
   static const _syncCollection = 'sync_items';
 

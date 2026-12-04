@@ -157,7 +157,7 @@ void main() {
   test('PocketBaseClient health, register, login, and 401 handling', () async {
     final server = _FakePocketBaseServer();
     final client = PocketBaseClient(httpClient: server.buildClient());
-    const baseUrl = 'http://82.22.26.211';
+    const baseUrl = 'https://pb.mushishixian.space';
 
     expect(await client.health(baseUrl), 'API is healthy.');
 
@@ -187,7 +187,7 @@ void main() {
   test('Bidirectional sync across two devices: all entities, remapping, LWW, and tombstones', () async {
     final server = _FakePocketBaseServer();
     final client = PocketBaseClient(httpClient: server.buildClient());
-    const baseUrl = 'http://82.22.26.211';
+    const baseUrl = 'https://pb.mushishixian.space';
 
     final auth = await client.registerAndAuth(
       baseUrl,
