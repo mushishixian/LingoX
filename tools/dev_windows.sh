@@ -21,6 +21,7 @@ DST_WIN="${DST_WIN:-C:\\Data\\LingoX}"             # Windows mirror, Windows pat
 FLUTTER_WIN="${FLUTTER_WIN:-C:\\Data\\flutter\\bin\\flutter.bat}"
 LOG="${LOG:-/tmp/lingox_flutter_win.log}"          # flutter output is tee'd here
 STAMP="${STAMP:-/tmp/lingox_dev_watch.stamp}"      # mtime marks the last processed change
+PREV="${PREV:-/tmp/lingox_dev_watch.prev}"         # pre-sync snapshot of the mirror, used to detect structural Dart changes
 
 # Command run in the flutter window. cmd.exe is line-buffered, so reload keys
 # must be sent with Enter (see send_key).
@@ -47,6 +48,43 @@ changed_files() {
       \( -path windows/flutter/ephemeral -o -name '*.swp' -o -name '*~' -o -name '.#*' \) -prune \
       -o -type f -newer "$STAMP" -print 2>/dev/null
   ) || true
+}
+
+# Snapshot the mirror copies of changed files BEFORE rsync overwrites them.
+snapshot_old() {
+  local f
+  while IFS= read -r f; do
+    [[ -f "$DST/$f" ]] || continue
+    mkdir -p "$PREV/$(dirname "$f")"
+    cp -p "$DST/$f" "$PREV/$f"
+  done <<<"$1"
+}
+
+# Hot reload cannot apply class/type-structure changes: a Widget turning into a
+# StatelessWidget, a removed State class, new enum/typedef, changed static members,
+# etc. Those leave stale State instances behind and reassemble throws _TypeError.
+# Detect them by diffing the pre-sync snapshot against the new source.
+needs_hot_restart() {
+  local f d
+  while IFS= read -r f; do
+    [[ "$f" == *.dart ]] || continue
+    # Any file declaring a State/StatefulWidget subclass must use a hot restart:
+    # hot reload keeps stale State instances and disposed controllers alive,
+    # which cascades into framework assertions (_dependents.isEmpty, etc.).
+    if grep -qE 'extends[[:space:]]+(State<|StatefulWidget)' "$SRC/$f"; then
+      return 0
+    fi
+    if [[ ! -f "$PREV/$f" ]]; then
+      # New file: a newly added widget/state class is a structural change too.
+      grep -qE '^[[:space:]]*(abstract |base |final |interface |sealed )?(class|mixin|enum|extension|typedef) ' "$SRC/$f" && return 0
+      continue
+    fi
+    d="$(diff -U0 "$PREV/$f" "$SRC/$f" 2>/dev/null || true)"
+    if grep -qE '^[-+][[:space:]]*(abstract |base |final |interface |sealed )?(class|mixin|enum|extension|typedef)[[:space:]]|^[-+][[:space:]]*static ' <<<"$d"; then
+      return 0
+    fi
+  done <<<"$1"
+  return 1
 }
 
 # True if lingox.exe is running on Windows.
@@ -86,6 +124,7 @@ watch_loop() {
     touch -d "@$t0" "$STAMP"                        # stamp before syncing
     count="$(wc -l <<<"$files")"
     names="$(head -n 5 <<<"$files" | paste -sd' ' -)"
+    snapshot_old "$files"
     if ! do_sync; then
       log "rsync failed ($count file(s): $names), will retry on next change"
       continue
@@ -93,6 +132,9 @@ watch_loop() {
     if grep -qE '^(pubspec\.yaml|windows/)' <<<"$files"; then
       log "$count changed [$names] -> full relaunch"
       relaunch
+    elif needs_hot_restart "$files"; then
+      log "$count changed [$names] -> hot restart (Dart class/type structure changed)"
+      send_key R || log "flutter window not reachable (is the lingox session running?)"
     else
       log "$count changed [$names] -> hot reload"
       send_key r || log "flutter window not reachable (is the lingox session running?)"
@@ -111,13 +153,14 @@ cmd_start() {
     taskkill.exe /IM lingox.exe /F >/dev/null 2>&1 || true
   fi
   touch "$STAMP"
+  rm -rf "$PREV" && mkdir -p "$PREV"
   log "initial sync $SRC -> $DST"
   do_sync
 
   # The watch window inherits the paths explicitly, since the tmux server may have an older environment.
   local env_prefix watch_cmd
   env_prefix="env SRC=$(printf %q "$SRC") DST=$(printf %q "$DST") DST_WIN=$(printf %q "$DST_WIN")"
-  env_prefix+=" FLUTTER_WIN=$(printf %q "$FLUTTER_WIN") LOG=$(printf %q "$LOG") STAMP=$(printf %q "$STAMP")"
+  env_prefix+=" FLUTTER_WIN=$(printf %q "$FLUTTER_WIN") LOG=$(printf %q "$LOG") STAMP=$(printf %q "$STAMP") PREV=$(printf %q "$PREV")"
   watch_cmd="$env_prefix $(printf %q "$SCRIPT") watch"
 
   tmux new-session -d -s "$SESSION" -n flutter "$WINDOW_CMD"

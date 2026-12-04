@@ -77,6 +77,9 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscureKey = true;
   bool _obscureMaiMemoToken = true;
   int _selectedTab = 0;
+  /// Shared hover state for the desktop nav tiles: only one may be highlighted,
+  /// and a notifier lets each tile update itself without rebuilding the page.
+  final ValueNotifier<int?> _hoveredNavIndex = ValueNotifier<int?>(null);
   int? _mobileSection;
   bool _testingConnection = false;
   bool _fetchingModels = false;
@@ -120,6 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _maimemoBaseUrlCtrl.dispose();
     _correctionPromptCtrl.dispose();
     _qaPromptCtrl.dispose();
+    _hoveredNavIndex.dispose();
     super.dispose();
   }
 
@@ -557,6 +561,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               icon: _tabs[i].$2,
                               label: _tabs[i].$1,
                               selected: _selectedTab == i,
+                              navIndex: i,
+                              hoveredNav: _hoveredNavIndex,
                               onTap: () => setState(() => _selectedTab = i),
                             ),
                           ),
@@ -1503,74 +1509,81 @@ class _MenuRow extends StatelessWidget {
 }
 
 /// Desktop nav tile, styled like the main sidebar tiles.
-class _NavTile extends StatefulWidget {
+class _NavTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final int navIndex;
+  final ValueNotifier<int?> hoveredNav;
   final VoidCallback onTap;
 
   const _NavTile({
     required this.icon,
     required this.label,
     required this.selected,
+    required this.navIndex,
+    required this.hoveredNav,
     required this.onTap,
   });
 
   @override
-  State<_NavTile> createState() => _NavTileState();
-}
-
-class _NavTileState extends State<_NavTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
-    final selected = widget.selected;
-    final bg = selected
-        ? lx.accentSoft
-        : (_hovered ? lx.surfaceMuted : const Color(0x00000000));
+    final isSelected = selected;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(LxRadius.md),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                widget.icon,
-                size: 16,
-                color: selected ? lx.accent : lx.textMuted,
+    return ValueListenableBuilder<int?>(
+      valueListenable: hoveredNav,
+      builder: (context, hoveredIndex, _) {
+        final bg = isSelected
+            ? lx.accentSoft
+            : (hoveredIndex == navIndex
+                ? lx.surfaceMuted
+                : const Color(0x00000000));
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) {
+            if (hoveredNav.value != navIndex) hoveredNav.value = navIndex;
+          },
+          onExit: (_) {
+            if (hoveredNav.value == navIndex) hoveredNav.value = null;
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(LxRadius.md),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _ts(
-                    context,
-                    size: 14,
-                    weight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? lx.accent : lx.text,
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 16,
+                    color: isSelected ? lx.accent : lx.textMuted,
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _ts(
+                        context,
+                        size: 14,
+                        weight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                        color: isSelected ? lx.accent : lx.text,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

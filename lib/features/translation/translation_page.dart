@@ -562,7 +562,7 @@ class _TranslationPageState extends State<TranslationPage> {
           Expanded(
             child: Text(
               _sourceController.text,
-              style: _ts(context, size: 17, color: lx.text, height: 1.6),
+              style: _ts(context, size: 15, color: lx.text, height: 1.6),
             ),
           ),
         ],
@@ -590,7 +590,7 @@ class _TranslationPageState extends State<TranslationPage> {
             _currentReference!,
             style: _ts(
               context,
-              size: 15,
+              size: 14,
               color: lx.textMuted,
               weight: FontWeight.w500,
               height: 1.6,
@@ -962,7 +962,7 @@ class _TranslationPageState extends State<TranslationPage> {
           const SizedBox(height: 4),
           Text(
             comment,
-            style: _ts(context, size: 15, color: lx.text, height: 1.6),
+            style: _ts(context, size: 14, color: lx.text, height: 1.6),
           ),
         ],
       ),
@@ -1032,7 +1032,7 @@ class _TranslationPageState extends State<TranslationPage> {
     LxColors lx,
     List<AnnotatedSegment> segments,
   ) {
-    final base = _ts(context, size: 15, color: lx.text, height: 1.6);
+    final base = _ts(context, size: 14, color: lx.text, height: 1.6);
     return _buildBoxShell(
       context,
       lx,
@@ -1074,7 +1074,7 @@ class _TranslationPageState extends State<TranslationPage> {
     LxColors lx,
     List<DiffSegment> segments,
   ) {
-    final base = _ts(context, size: 15, color: lx.text, height: 1.6);
+    final base = _ts(context, size: 14, color: lx.text, height: 1.6);
     return _buildBoxShell(
       context,
       lx,
@@ -1187,7 +1187,7 @@ class _TranslationPageState extends State<TranslationPage> {
               if (issue.original.isNotEmpty)
                 Text(
                   issue.original,
-                  style: _ts(context, size: 14, color: lx.danger).copyWith(
+                  style: _ts(context, size: 13, color: lx.danger).copyWith(
                     decoration: TextDecoration.lineThrough,
                     decorationColor: lx.danger,
                   ),
@@ -1198,7 +1198,7 @@ class _TranslationPageState extends State<TranslationPage> {
                   issue.suggestion,
                   style: _ts(
                     context,
-                    size: 14,
+                    size: 13,
                     color: lx.success,
                     weight: FontWeight.w700,
                   ),

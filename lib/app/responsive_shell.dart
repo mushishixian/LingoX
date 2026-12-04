@@ -47,6 +47,11 @@ class ResponsiveShell extends StatefulWidget {
 class _ResponsiveShellState extends State<ResponsiveShell> {
   late final List<Widget> _pages;
 
+  /// Only one sidebar tile may be hovered at a time. A notifier lets each tile
+  /// rebuild itself on hover, instead of rebuilding the whole shell (theme +
+  /// every page) via setState on every pointer enter/exit.
+  final ValueNotifier<int?> _hoveredNavIndex = ValueNotifier<int?>(null);
+
   AppController get controller => widget.controller;
 
   @override
@@ -69,6 +74,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       _ => 'glass',
     };
     controller.updateSettings(controller.settings.copyWith(themeMode: next));
+  }
+
+  @override
+  void dispose() {
+    _hoveredNavIndex.dispose();
+    super.dispose();
   }
 
   @override
@@ -249,12 +260,13 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         const SizedBox(height: 14),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: _buildMaiMemoStatusPill(context, lx),
-        ),
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: _buildSyncStatusPill(context, lx),
+          child: Row(
+            children: [
+              _buildMaiMemoStatusIcon(context, lx),
+              const SizedBox(width: 8),
+              _buildSyncStatusIcon(context, lx),
+            ],
+          ),
         ),
         const SizedBox(height: 20),
         const Padding(
@@ -268,6 +280,8 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               icon: _navItems[i].icon,
               label: _navItems[i].label,
               selected: current == i,
+              navIndex: i,
+              hoveredNav: _hoveredNavIndex,
               onTap: () => controller.setTab(i),
             ),
           ),
@@ -281,6 +295,8 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
                 icon: _navItems[4].icon,
                 label: _navItems[4].label,
                 selected: current == 4,
+                navIndex: 4,
+                hoveredNav: _hoveredNavIndex,
                 onTap: () => controller.setTab(4),
               ),
             ),
@@ -348,98 +364,103 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     );
   }
 
-  Widget _buildMaiMemoStatusPill(BuildContext context, LxColors lx) {
-    final connected = controller.settings.maimemoToken.trim().isNotEmpty;
-    final dotColor = connected ? lx.success : lx.warning;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+  /// Compact status indicator: a leading icon plus a small status icon.
+  /// The full status text lives in the tooltip instead of taking sidebar width.
+  Widget _statusIconTile(
+    BuildContext context,
+    LxColors lx, {
+    required IconData icon,
+    required IconData statusIcon,
+    required Color statusColor,
+    required String tooltip,
+    VoidCallback? onTap,
+  }) {
+    final tile = Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: lx.surfaceMuted,
-        borderRadius: BorderRadius.circular(LxRadius.pill),
+        borderRadius: BorderRadius.circular(LxRadius.md),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              connected ? 'MaiMemo Connected' : 'MaiMemo 未配置',
-              overflow: TextOverflow.ellipsis,
-              style: context.theme.typography.xs.copyWith(
-                fontSize: 12,
-                color: lx.textMuted,
-              ),
-            ),
-          ),
+          Icon(icon, size: 15, color: lx.textMuted),
+          const SizedBox(width: 3),
+          Icon(statusIcon, size: 12, color: statusColor),
         ],
       ),
     );
+
+    Widget child = Semantics(label: tooltip, child: tile);
+    if (onTap != null) {
+      child = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: child,
+        ),
+      );
+    }
+    return FTooltip(
+      tipBuilder: (context, controller) => Text(tooltip),
+      child: child,
+    );
   }
 
-  Widget _buildSyncStatusPill(BuildContext context, LxColors lx) {
+  Widget _buildMaiMemoStatusIcon(BuildContext context, LxColors lx) {
+    final connected = controller.settings.maimemoToken.trim().isNotEmpty;
+    return _statusIconTile(
+      context,
+      lx,
+      icon: FIcons.graduationCap,
+      statusIcon: connected ? FIcons.circleCheck : FIcons.circleAlert,
+      statusColor: connected ? lx.success : lx.warning,
+      tooltip: connected ? '墨墨 API 已配置' : '墨墨 API 未配置',
+    );
+  }
+
+  Widget _buildSyncStatusIcon(BuildContext context, LxColors lx) {
     final loggedIn = controller.isPbLoggedIn;
     final syncing = controller.isSyncing;
-    final hasError =
-        controller.lastSyncError != null && controller.lastSyncError!.isNotEmpty;
-    final dotColor = syncing
-        ? lx.accent
-        : (hasError
-              ? lx.danger
-              : (loggedIn ? lx.success : lx.warning));
-    final label = syncing
-        ? '云同步中...'
-        : (hasError
-              ? '云同步异常'
-              : (loggedIn ? '云同步已就绪' : '云同步未登录'));
+    final hasError = controller.lastSyncError != null &&
+        controller.lastSyncError!.isNotEmpty;
+    final IconData statusIcon;
+    final Color statusColor;
+    final String tooltip;
+    if (syncing) {
+      statusIcon = FIcons.rotateCw;
+      statusColor = lx.accent;
+      tooltip = '云同步中...';
+    } else if (hasError) {
+      statusIcon = FIcons.circleAlert;
+      statusColor = lx.danger;
+      tooltip = '云同步异常';
+    } else if (loggedIn) {
+      statusIcon = FIcons.circleCheck;
+      statusColor = lx.success;
+      tooltip = '云同步已就绪';
+    } else {
+      statusIcon = FIcons.circleX;
+      statusColor = lx.warning;
+      tooltip = '云同步未登录';
+    }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (loggedIn) {
-            if (!syncing) controller.syncNow();
-          } else {
-            controller.setTab(4);
-          }
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: lx.surfaceMuted,
-            borderRadius: BorderRadius.circular(LxRadius.pill),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.theme.typography.xs.copyWith(
-                    fontSize: 12,
-                    color: lx.textMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return _statusIconTile(
+      context,
+      lx,
+      icon: FIcons.cloud,
+      statusIcon: statusIcon,
+      statusColor: statusColor,
+      tooltip: tooltip,
+      onTap: () {
+        if (loggedIn) {
+          if (!syncing) controller.syncNow();
+        } else {
+          controller.setTab(4);
+        }
+      },
     );
   }
 }
@@ -536,69 +557,75 @@ class _MobileNavItem extends StatelessWidget {
   }
 }
 
-/// Sidebar navigation row (40 px, radius md).
-class _DesktopNavTile extends StatefulWidget {
+/// Sidebar navigation row (40 px, radius md). Hover is owned by the shell so
+/// only one tile can be highlighted at a time.
+class _DesktopNavTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
+  final int navIndex;
+  final ValueNotifier<int?> hoveredNav;
   final VoidCallback onTap;
 
   const _DesktopNavTile({
     required this.icon,
     required this.label,
     required this.selected,
+    required this.navIndex,
+    required this.hoveredNav,
     required this.onTap,
   });
 
   @override
-  State<_DesktopNavTile> createState() => _DesktopNavTileState();
-}
-
-class _DesktopNavTileState extends State<_DesktopNavTile> {
-  bool _hovered = false;
-
-  @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
-    final selected = widget.selected;
     final fg = selected ? lx.accent : lx.textMuted;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        onTap: widget.onTap,
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? lx.accentSoft
-                : (_hovered ? lx.surfaceMuted : const Color(0x00000000)),
-            borderRadius: BorderRadius.circular(LxRadius.md),
-          ),
-          child: Row(
-            children: [
-              Icon(widget.icon, size: 18, color: fg),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.theme.typography.sm.copyWith(
-                    fontSize: 14,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: fg,
-                  ),
-                ),
+    return ValueListenableBuilder<int?>(
+      valueListenable: hoveredNav,
+      builder: (context, hoveredIndex, _) {
+        final hovered = hoveredIndex == navIndex;
+        return MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) {
+            if (hoveredNav.value != navIndex) hoveredNav.value = navIndex;
+          },
+          onExit: (_) {
+            if (hoveredNav.value == navIndex) hoveredNav.value = null;
+          },
+          child: GestureDetector(
+            onTap: onTap,
+            behavior: HitTestBehavior.opaque,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? lx.accentSoft
+                    : (hovered ? lx.surfaceMuted : const Color(0x00000000)),
+                borderRadius: BorderRadius.circular(LxRadius.md),
               ),
-            ],
+              child: Row(
+                children: [
+                  Icon(icon, size: 18, color: fg),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.theme.typography.sm.copyWith(
+                        fontSize: 14,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

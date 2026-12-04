@@ -36,6 +36,11 @@
 ---
 
 ## 3. Architecture & Module Conventions
+- **铁则：所有新增或修改的功能都必须同时考虑手机端**，不允许只做桌面交互。
+  - 任何交互先想清楚 `LxScope.of(context).compact` 下怎么操作：桌面右键菜单 = 手机长按，桌面 hover 提示 = 手机点按/底部弹层，桌面多列布局 = 手机单列。
+  - 操作弹层统一走 `showLxSheet`（手机底部 sheet、桌面对话框），不要直接用 `showFDialog`、`showMenu` 等只适配桌面的 API。
+  - 手机端触屏目标 >= 40px，文字不小于 12px；主操作放在页面头部下方一排，次要操作收进 header 图标或 sheet。
+  - 改完必须同时检查手机预览（`tools/dev_windows.sh` 的窗口或 `flutter run -d web-server`）下能否操作，不能只看桌面。
 - **Responsive Shell** (`lib/app/app.dart`, `lib/app/responsive_shell.dart`):
   - Breakpoint `768.0` (or phone preview): `< 768` = touch theme (`buildLingoTheme(..., touch: true)`) + floating labelled bottom nav, no global header; `>= 768` = desktop theme + 240px sidebar.
 - **UI Design System** (`lib/core/ui/tokens.dart`, `lib/core/ui/components.dart`):

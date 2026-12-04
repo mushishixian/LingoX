@@ -196,12 +196,86 @@ class _AiChatPageState extends State<AiChatPage> {
     });
   }
 
+  Future<void> _deleteSession(ChatSession session) async {
+    await widget.controller.repository.deleteChatSession(session.id);
+    if (_activeSession?.id == session.id) _activeSession = null;
+    await _loadSessions();
+  }
+
   Future<void> _deleteCurrentSession() async {
     final current = _activeSession;
     if (current == null) return;
-    await widget.controller.repository.deleteChatSession(current.id);
-    _activeSession = null;
-    await _loadSessions();
+    await _deleteSession(current);
+  }
+
+  /// Desktop: right-click a session tile. Phone: long-press the same tile.
+  /// Both open the same action sheet (bottom sheet on phone, dialog on desktop).
+  Future<void> _showSessionActions(ChatSession session) async {
+    final choice = await showLxSheet<String>(
+      context,
+      title: session.title,
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FButton(
+            onPress: () => Navigator.of(sheetContext).pop('rename'),
+            prefix: const Icon(FIcons.pencil, size: 16),
+            child: const Text('重命名'),
+          ),
+          const SizedBox(height: 8),
+          FButton(
+            variant: FButtonVariant.outline,
+            onPress: () => Navigator.of(sheetContext).pop('delete'),
+            prefix: const Icon(FIcons.trash2, size: 16),
+            child: const Text('删除对话'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'rename') {
+      await _showRenameSheet(session);
+    } else if (choice == 'delete') {
+      await _deleteSession(session);
+    }
+  }
+
+  Future<void> _showRenameSheet(ChatSession session) {
+    final titleCtrl = TextEditingController(text: session.title);
+    return showLxSheet<void>(
+      context,
+      title: '重命名对话',
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FTextField(
+            control: FTextFieldControl.managed(controller: titleCtrl),
+            label: const Text('对话标题'),
+            hint: '例如：外企技术面试模拟',
+          ),
+          const SizedBox(height: 12),
+          FButton(
+            onPress: () async {
+              final title = titleCtrl.text.trim();
+              if (title.isEmpty) return;
+              final updated = await widget.controller.repository
+                  .updateChatSession(session.copyWith(title: title));
+              if (!mounted) return;
+              setState(() {
+                _sessions = _sessions
+                    .map((s) => s.id == updated.id ? updated : s)
+                    .toList();
+                if (_activeSession?.id == updated.id) _activeSession = updated;
+              });
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    ).whenComplete(titleCtrl.dispose);
   }
 
   Future<void> _showCustomSessionDialog({ChatSession? editing}) async {
@@ -1006,6 +1080,10 @@ class _AiChatPageState extends State<AiChatPage> {
                       Navigator.of(sheetContext).pop();
                       _selectSession(s);
                     },
+                    onActions: () {
+                      Navigator.of(sheetContext).pop();
+                      _showSessionActions(s);
+                    },
                     onDelete: s.id == active?.id && _sessions.length > 1
                         ? () {
                             Navigator.of(sheetContext).pop();
@@ -1371,6 +1449,7 @@ class _AiChatPageState extends State<AiChatPage> {
                   selected: selected,
                   compact: false,
                   onTap: () => _selectSession(s),
+                  onActions: () => _showSessionActions(s),
                   onDelete: selected && _sessions.length > 1
                       ? _deleteCurrentSession
                       : null,
@@ -1515,7 +1594,7 @@ class _AiChatPageState extends State<AiChatPage> {
                 padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
                 child: Text(
                   msg.content,
-                  style: typography.md.copyWith(
+                  style: typography.sm.copyWith(
                     color: lx.onAccent,
                     height: 1.55,
                   ),
@@ -1624,7 +1703,7 @@ class _AiChatPageState extends State<AiChatPage> {
                         // Immersive English only; translation is opt-in.
                         Text(
                           msg.content,
-                          style: typography.md.copyWith(
+                          style: typography.sm.copyWith(
                             height: 1.6,
                             color: lx.text,
                           ),
@@ -1869,7 +1948,7 @@ class _AiChatPageState extends State<AiChatPage> {
         children: [
           Text(
             polish.polished,
-            style: typography.md.copyWith(
+            style: typography.sm.copyWith(
               fontWeight: FontWeight.w600,
               color: lx.text,
             ),
@@ -2307,6 +2386,7 @@ class _SessionTile extends StatelessWidget {
   final bool compact;
   final VoidCallback onTap;
   final VoidCallback? onDelete;
+  final VoidCallback? onActions;
 
   const _SessionTile({
     required this.session,
@@ -2314,6 +2394,7 @@ class _SessionTile extends StatelessWidget {
     required this.compact,
     required this.onTap,
     this.onDelete,
+    this.onActions,
   });
 
   @override
@@ -2325,6 +2406,8 @@ class _SessionTile extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        onSecondaryTap: onActions,
+        onLongPress: onActions,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
           constraints: BoxConstraints(minHeight: compact ? 56 : 52),

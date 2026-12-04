@@ -164,6 +164,18 @@ class AiClient {
     return null;
   }
 
+  /// The model is asked to put an exact substring of the learner text in
+  /// `original`, but it sometimes hallucinates issues from earlier turns or
+  /// invents examples. Never display an issue that is not anchored in the text
+  /// being corrected.
+  bool _issueAnchoredIn(String source, WritingIssue issue) {
+    String normalize(String s) =>
+        s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final original = normalize(issue.original);
+    if (original.isEmpty) return false;
+    return normalize(source).contains(original);
+  }
+
   Future<AiConnectionTestResult> testConnection(AppSettings settings) async {
     final baseUrl = _normalizeBaseUrl(settings.aiBaseUrl);
     if (baseUrl.isEmpty) {
@@ -354,7 +366,7 @@ class AiClient {
                 qa: ensureIssueQa(baseIssue),
               );
             })
-            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .where((i) => _issueAnchoredIn(userInput, i))
             .toList();
 
         return AiChatReply(
@@ -764,7 +776,7 @@ class AiClient {
                 qa: ensureIssueQa(baseIssue),
               );
             })
-            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .where((i) => _issueAnchoredIn(userTranslation, i))
             .toList();
 
         return WritingCorrectionResult(
@@ -881,7 +893,7 @@ class AiClient {
                 qa: ensureIssueQa(base),
               );
             })
-            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .where((i) => _issueAnchoredIn(userMessage, i))
             .toList();
       }
     }
