@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Dev helper: run LingoX natively on Windows from a WSL-edited tree.
+#
+# Code is edited in WSL (SRC), mirrored to a Windows NTFS folder (DST), and
+# `flutter run -d windows` runs there in tmux session "lingox".
+# `watch` polls SRC every second and hot-reloads (lib/assets only) or fully
+# relaunches (pubspec.yaml or windows/ changed).
+#
+# Usage: tools/dev_windows.sh [start|watch|sync|reload|restart|stop|attach]
+#        (default: start)
+# Env overrides: SRC, DST, DST_WIN, FLUTTER_WIN, LOG, STAMP
+set -euo pipefail
+
+SCRIPT="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+
+SESSION="lingox"
+SRC="${SRC:-$ROOT}"                                # WSL source tree (resolved from script location)
+DST="${DST:-/mnt/c/Data/LingoX}"                   # Windows mirror, WSL path
+DST_WIN="${DST_WIN:-C:\\Data\\LingoX}"             # Windows mirror, Windows path
+FLUTTER_WIN="${FLUTTER_WIN:-C:\\Data\\flutter\\bin\\flutter.bat}"
+LOG="${LOG:-/tmp/lingox_flutter_win.log}"          # flutter output is tee'd here
+STAMP="${STAMP:-/tmp/lingox_dev_watch.stamp}"      # mtime marks the last processed change
+
+# Command run in the flutter window. cmd.exe is line-buffered, so reload keys
+# must be sent with Enter (see send_key).
+FLUTTER_CMD="chcp 65001 >nul && cd /d ${DST_WIN} && ${FLUTTER_WIN} run -d windows"
+WINDOW_CMD="cmd.exe /c '${FLUTTER_CMD}' 2>&1 | tee \"${LOG}\"; exec bash"
+
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+# One-way mirror of SRC into DST (same excludes as AGENT.md).
+do_sync() {
+  rsync -a --delete --exclude=build --exclude=.dart_tool --exclude=rust/target \
+    --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
+    "${SRC%/}/" "${DST%/}/"
+}
+
+# Files under the watched paths that are newer than STAMP (one per line).
+changed_files() {
+  (
+    cd "$SRC"
+    local paths=(lib pubspec.yaml)
+    [[ -d assets ]] && paths+=(assets)
+    [[ -d windows ]] && paths+=(windows)
+    find "${paths[@]}" \
+      \( -path windows/flutter/ephemeral -o -name '*.swp' -o -name '*~' -o -name '.#*' \) -prune \
+      -o -type f -newer "$STAMP" -print 2>/dev/null
+  ) || true
+}
+
+# True if lingox.exe is running on Windows.
+app_running() {
+  local out
+  out="$(tasklist.exe 2>/dev/null || true)"
+  grep -qi 'lingox\.exe' <<<"$out"
+}
+
+send_key() {
+  tmux send-keys -t "$SESSION:flutter" "$1" Enter
+}
+
+# Quit the running app, wait up to 20s for it to exit, then start flutter run again.
+relaunch() {
+  send_key q || true
+  local i
+  for ((i = 0; i < 20; i++)); do
+    app_running || break
+    sleep 1
+  done
+  app_running && log "WARNING: lingox.exe still running after 20s, relaunching anyway"
+  tmux respawn-window -k -t "$SESSION:flutter" "$WINDOW_CMD"
+}
+
+watch_loop() {
+  [[ -e "$STAMP" ]] || touch "$STAMP"
+  log "watching lib/ assets/ pubspec.yaml windows/ (poll 1s) -> $DST_WIN"
+  while sleep 1; do
+    [[ -n "$(changed_files)" ]] || continue
+    sleep 0.4                                       # debounce: let editors finish writing
+    # Stamp = start of this batch, so anything saved after this point is caught next round.
+    local t0 files count names
+    t0="$(date +%s.%N)"
+    files="$(changed_files)"
+    [[ -n "$files" ]] || continue
+    touch -d "@$t0" "$STAMP"                        # stamp before syncing
+    count="$(wc -l <<<"$files")"
+    names="$(head -n 5 <<<"$files" | paste -sd' ' -)"
+    if ! do_sync; then
+      log "rsync failed ($count file(s): $names), will retry on next change"
+      continue
+    fi
+    if grep -qE '^(pubspec\.yaml|windows/)' <<<"$files"; then
+      log "$count changed [$names] -> full relaunch"
+      relaunch
+    else
+      log "$count changed [$names] -> hot reload"
+      send_key r || log "flutter window not reachable (is the lingox session running?)"
+    fi
+  done
+}
+
+cmd_start() {
+  if tmux has-session -t "$SESSION" 2>/dev/null; then
+    log "killing existing tmux session '$SESSION'"
+    tmux kill-session -t "$SESSION"
+  fi
+  # A previous app instance can outlive its tmux pane; clear it so the new run starts clean.
+  if app_running; then
+    log "stopping leftover lingox.exe"
+    taskkill.exe /IM lingox.exe /F >/dev/null 2>&1 || true
+  fi
+  touch "$STAMP"
+  log "initial sync $SRC -> $DST"
+  do_sync
+
+  # The watch window inherits the paths explicitly, since the tmux server may have an older environment.
+  local env_prefix watch_cmd
+  env_prefix="env SRC=$(printf %q "$SRC") DST=$(printf %q "$DST") DST_WIN=$(printf %q "$DST_WIN")"
+  env_prefix+=" FLUTTER_WIN=$(printf %q "$FLUTTER_WIN") LOG=$(printf %q "$LOG") STAMP=$(printf %q "$STAMP")"
+  watch_cmd="$env_prefix $(printf %q "$SCRIPT") watch"
+
+  tmux new-session -d -s "$SESSION" -n flutter "$WINDOW_CMD"
+  tmux new-window -d -t "$SESSION" -n sync "$watch_cmd"
+  log "session '$SESSION' started: flutter run in window 'flutter', watcher in window 'sync'"
+  log "log: $LOG"
+  log "attach with: tools/dev_windows.sh attach   (or: tmux attach -t $SESSION)"
+}
+
+cmd_stop() {
+  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+    log "no tmux session '$SESSION'"
+    return 0
+  fi
+  send_key q || true
+  sleep 3
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  app_running && taskkill.exe /IM lingox.exe /F >/dev/null 2>&1 || true
+  log "stopped"
+}
+
+case "${1:-start}" in
+  start)   cmd_start ;;
+  watch)   watch_loop ;;
+  sync)    do_sync && log "synced $SRC -> $DST" ;;
+  reload)  send_key r ;;
+  restart) send_key R ;;
+  stop)    cmd_stop ;;
+  attach)  exec tmux attach -t "$SESSION" ;;
+  *)
+    echo "usage: $(basename "$SCRIPT") [start|watch|sync|reload|restart|stop|attach]" >&2
+    exit 2
+    ;;
+esac

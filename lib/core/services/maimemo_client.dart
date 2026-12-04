@@ -23,7 +23,10 @@ class MaiMemoClient {
   final Queue<DateTime> _recentRequests = Queue<DateTime>();
 
   String resolveBaseUrl(AppSettings settings) {
-    final custom = settings.maimemoBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final custom = settings.maimemoBaseUrl.trim().replaceAll(
+      RegExp(r'/+$'),
+      '',
+    );
     if (custom.isNotEmpty) return custom;
     return kIsWeb ? 'http://localhost:18081' : 'https://open.maimemo.com';
   }
@@ -62,7 +65,9 @@ class MaiMemoClient {
     final headers = _headers(token);
     late final http.Response res;
     if (method == 'GET') {
-      res = await http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
+      res = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 15));
     } else {
       res = await http
           .post(uri, headers: headers, body: jsonEncode(body ?? {}))
@@ -70,8 +75,11 @@ class MaiMemoClient {
     }
 
     final decoded = jsonDecode(res.body) as Map<String, dynamic>;
-    if (res.statusCode < 200 || res.statusCode >= 300 || decoded['success'] == false) {
-      final errs = (decoded['errors'] as List?)?.join('; ') ?? 'HTTP ${res.statusCode}';
+    if (res.statusCode < 200 ||
+        res.statusCode >= 300 ||
+        decoded['success'] == false) {
+      final errs =
+          (decoded['errors'] as List?)?.join('; ') ?? 'HTTP ${res.statusCode}';
       throw StateError(errs.isEmpty ? '请求失败 (${res.statusCode})' : errs);
     }
     return (decoded['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
@@ -126,22 +134,22 @@ class MaiMemoClient {
       settings,
       'POST',
       '/open/api/v1/memo/study/get_today_items',
-      body: {
-        if (onlyUnfinished) 'is_finished': false,
-        'limit': limit,
-      },
+      body: {if (onlyUnfinished) 'is_finished': false, 'limit': limit},
     );
     final items = data['today_items'] as List? ?? [];
-    return items.map((raw) {
-      final m = raw as Map<String, dynamic>;
-      return MaiMemoTodayItem(
-        vocId: m['voc_id']?.toString() ?? '',
-        spelling: m['voc_spelling']?.toString() ?? '',
-        order: (m['order'] as num?)?.toInt() ?? 0,
-        isNew: m['is_new'] == true,
-        isFinished: m['is_finished'] == true,
-      );
-    }).where((e) => e.spelling.isNotEmpty).toList();
+    return items
+        .map((raw) {
+          final m = raw as Map<String, dynamic>;
+          return MaiMemoTodayItem(
+            vocId: m['voc_id']?.toString() ?? '',
+            spelling: m['voc_spelling']?.toString() ?? '',
+            order: (m['order'] as num?)?.toInt() ?? 0,
+            isNew: m['is_new'] == true,
+            isFinished: m['is_finished'] == true,
+          );
+        })
+        .where((e) => e.spelling.isNotEmpty)
+        .toList();
   }
 
   Future<MaiMemoVocab?> queryVocabulary(
@@ -175,7 +183,9 @@ class MaiMemoClient {
       'POST',
       '/open/api/v1/memo/study/add_words',
       body: {
-        'words': [for (final id in vocIds) {'id': id}],
+        'words': [
+          for (final id in vocIds) {'id': id},
+        ],
         'advance': advance,
       },
     );
@@ -199,7 +209,8 @@ class MaiMemoClient {
         title: m['title']?.toString() ?? '',
         brief: m['brief']?.toString() ?? '',
         status: m['status']?.toString() ?? '',
-        tags: (m['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+        tags:
+            (m['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
       );
     }).toList();
   }
@@ -237,10 +248,7 @@ class MaiMemoClient {
     try {
       final voc = await queryVocabulary(settings, word);
       if (voc == null || voc.id.isEmpty) {
-        return MaiMemoSyncResult(
-          ok: false,
-          message: '墨墨词库未找到 "$word"',
-        );
+        return MaiMemoSyncResult(ok: false, message: '墨墨词库未找到 "$word"');
       }
 
       final added = await addWordsToStudy(settings, [voc.id]);
@@ -251,10 +259,9 @@ class MaiMemoClient {
           settings,
           vocId: voc.id,
           phrase: exampleEn.trim(),
-          interpretation:
-              (exampleZh != null && exampleZh.trim().isNotEmpty)
-                  ? exampleZh.trim()
-                  : '来自 LingoX 对话/翻译语境',
+          interpretation: (exampleZh != null && exampleZh.trim().isNotEmpty)
+              ? exampleZh.trim()
+              : '来自 LingoX 对话/翻译语境',
         );
         detail += '，并同步语境例句';
       }
@@ -276,11 +283,7 @@ class MaiMemoClient {
       'POST',
       '/open/api/v1/memo/notes',
       body: {
-        'note': {
-          'voc_id': vocId,
-          'note_type': noteType,
-          'note': note,
-        },
+        'note': {'voc_id': vocId, 'note_type': noteType, 'note': note},
       },
     );
   }
@@ -372,25 +375,25 @@ class MaiMemoClient {
       settings,
       'POST',
       '/open/api/v1/memo/study/query_study_records',
-      body: {
-        if (tag != null && tag.isNotEmpty) 'tags': tag,
-        'limit': limit,
-      },
+      body: {if (tag != null && tag.isNotEmpty) 'tags': tag, 'limit': limit},
     );
     final rawList =
         (data['study_records'] as List?) ??
         (data['records'] as List?) ??
         const [];
-    return rawList.map((raw) {
-      final m = raw as Map<String, dynamic>;
-      return MaiMemoStudyRecord(
-        vocId: m['voc_id']?.toString() ?? '',
-        spelling: m['voc_spelling']?.toString() ?? '',
-        studyCount: (m['study_count'] as num?)?.toInt() ?? 0,
-        lastResponse: m['last_response']?.toString(),
-        nextStudyDate: m['next_study_date']?.toString(),
-        tags: m['tags']?.toString() ?? '',
-      );
-    }).where((e) => e.spelling.isNotEmpty).toList();
+    return rawList
+        .map((raw) {
+          final m = raw as Map<String, dynamic>;
+          return MaiMemoStudyRecord(
+            vocId: m['voc_id']?.toString() ?? '',
+            spelling: m['voc_spelling']?.toString() ?? '',
+            studyCount: (m['study_count'] as num?)?.toInt() ?? 0,
+            lastResponse: m['last_response']?.toString(),
+            nextStudyDate: m['next_study_date']?.toString(),
+            tags: m['tags']?.toString() ?? '',
+          );
+        })
+        .where((e) => e.spelling.isNotEmpty)
+        .toList();
   }
 }

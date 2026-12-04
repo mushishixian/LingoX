@@ -74,7 +74,23 @@ abstract class LingoRepository {
     int? ankiNoteId,
   });
   Future<StudyCard> updateStudyCard(StudyCard card);
-  Future<void> deleteStudyCard(int id);
+  Future<void> deleteStudyCard(int id, {bool deleteInAnki = true});
+
+  // Anki sync bookkeeping
+  /// Anki note ids of deleted cards that still have to be removed from Anki.
+  Future<List<int>> listPendingAnkiDeletions();
+  Future<void> clearPendingAnkiDeletions(Iterable<int> noteIds);
+
+  /// Sets the Anki note id and sync status without touching updatedAt.
+  Future<StudyCard?> setStudyCardAnkiState(
+    int id, {
+    int? noteId,
+    bool clearNoteId = false,
+    required String status,
+  });
+
+  /// Marks every 'synced' card as 'dirty'. Returns how many cards changed.
+  Future<int> markAllSyncedCardsDirty();
 }
 
 /// In-memory fallback repository so the UI runs out-of-the-box before
@@ -87,6 +103,21 @@ class LocalFallbackRepository implements LingoRepository {
   static const _kVocabKey = 'lingox_vocab_v1';
   static const _kCardsKey = 'lingox_cards_v1';
   static const _kNextIdKey = 'lingox_next_id_v1';
+  static const _kAnkiDeletionsKey = 'lingox_anki_deletions_v1';
+
+  /// Default instance: state is persisted through the kv store (~/.lingox).
+  LocalFallbackRepository() : _persist = true;
+
+  /// Keeps all state in memory only. Never reads or writes ~/.lingox.
+  LocalFallbackRepository.inMemory() : _persist = false;
+
+  final bool _persist;
+
+  String? _readKv(String key) => _persist ? readKv(key) : null;
+
+  void _writeKv(String key, String value) {
+    if (_persist) writeKv(key, value);
+  }
 
   int _nextId = 100;
   final List<ChatSession> _sessions = [];
@@ -95,29 +126,37 @@ class LocalFallbackRepository implements LingoRepository {
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
   final Set<int> _reviewedTodayIds = {};
+  final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
 
   void _saveAll() {
-    writeKv(_kNextIdKey, _nextId.toString());
-    writeKv(_kSettingsKey, jsonEncode(_settings.toJson()));
-    writeKv(_kSessionsKey, jsonEncode([for (final s in _sessions) s.toJson()]));
-    writeKv(_kMessagesKey, jsonEncode([for (final m in _messages) m.toJson()]));
-    writeKv(
+    _writeKv(_kNextIdKey, _nextId.toString());
+    _writeKv(_kSettingsKey, jsonEncode(_settings.toJson()));
+    _writeKv(
+      _kSessionsKey,
+      jsonEncode([for (final s in _sessions) s.toJson()]),
+    );
+    _writeKv(
+      _kMessagesKey,
+      jsonEncode([for (final m in _messages) m.toJson()]),
+    );
+    _writeKv(
       _kTranslationsKey,
       jsonEncode([for (final r in _translations) r.toJson()]),
     );
-    writeKv(_kVocabKey, jsonEncode([for (final w in _words) w.toJson()]));
-    writeKv(_kCardsKey, jsonEncode([for (final c in _cards) c.toJson()]));
+    _writeKv(_kVocabKey, jsonEncode([for (final w in _words) w.toJson()]));
+    _writeKv(_kCardsKey, jsonEncode([for (final c in _cards) c.toJson()]));
+    _writeKv(_kAnkiDeletionsKey, jsonEncode(_ankiDeletions));
   }
 
   @override
   Future<void> init() async {
-    final savedNextId = int.tryParse(readKv(_kNextIdKey) ?? '');
+    final savedNextId = int.tryParse(_readKv(_kNextIdKey) ?? '');
     if (savedNextId != null && savedNextId > _nextId) {
       _nextId = savedNextId;
     }
 
-    final rawSettings = readKv(_kSettingsKey);
+    final rawSettings = _readKv(_kSettingsKey);
     if (rawSettings != null && rawSettings.isNotEmpty) {
       try {
         _settings = AppSettings.fromJson(
@@ -126,7 +165,7 @@ class LocalFallbackRepository implements LingoRepository {
       } catch (_) {}
     }
 
-    final rawSessions = readKv(_kSessionsKey);
+    final rawSessions = _readKv(_kSessionsKey);
     if (rawSessions != null && rawSessions.isNotEmpty) {
       try {
         final list = jsonDecode(rawSessions) as List;
@@ -138,7 +177,7 @@ class LocalFallbackRepository implements LingoRepository {
       } catch (_) {}
     }
 
-    final rawMessages = readKv(_kMessagesKey);
+    final rawMessages = _readKv(_kMessagesKey);
     if (rawMessages != null && rawMessages.isNotEmpty) {
       try {
         final list = jsonDecode(rawMessages) as List;
@@ -150,7 +189,7 @@ class LocalFallbackRepository implements LingoRepository {
       } catch (_) {}
     }
 
-    final rawTranslations = readKv(_kTranslationsKey);
+    final rawTranslations = _readKv(_kTranslationsKey);
     if (rawTranslations != null && rawTranslations.isNotEmpty) {
       try {
         final list = jsonDecode(rawTranslations) as List;
@@ -164,7 +203,7 @@ class LocalFallbackRepository implements LingoRepository {
       } catch (_) {}
     }
 
-    final rawVocab = readKv(_kVocabKey);
+    final rawVocab = _readKv(_kVocabKey);
     if (rawVocab != null && rawVocab.isNotEmpty) {
       try {
         final list = jsonDecode(rawVocab) as List;
@@ -176,7 +215,7 @@ class LocalFallbackRepository implements LingoRepository {
       } catch (_) {}
     }
 
-    final rawCards = readKv(_kCardsKey);
+    final rawCards = _readKv(_kCardsKey);
     if (rawCards != null && rawCards.isNotEmpty) {
       try {
         final list = jsonDecode(rawCards) as List;
@@ -185,6 +224,16 @@ class LocalFallbackRepository implements LingoRepository {
           ..addAll(
             list.map((e) => StudyCard.fromJson(e as Map<String, dynamic>)),
           );
+      } catch (_) {}
+    }
+
+    final rawAnkiDeletions = _readKv(_kAnkiDeletionsKey);
+    if (rawAnkiDeletions != null && rawAnkiDeletions.isNotEmpty) {
+      try {
+        final list = jsonDecode(rawAnkiDeletions) as List;
+        _ankiDeletions
+          ..clear()
+          ..addAll(list.map((e) => (e as num).toInt()));
       } catch (_) {}
     }
 
@@ -197,7 +246,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/ɑːrˈtɪkjuleɪt/',
           partOfSpeech: 'v. / adj.',
           meaningZh: '清晰地表达；善于表达的',
-          exampleEn: 'She was able to articulate her ideas clearly during the meeting.',
+          exampleEn:
+              'She was able to articulate her ideas clearly during the meeting.',
           exampleZh: '她在会议期间能够清晰地表达自己的想法。',
           familiarity: 0,
           easeFactor: 2.5,
@@ -212,7 +262,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/rɪˈzɪliənt/',
           partOfSpeech: 'adj.',
           meaningZh: '有韧性的；能迅速恢复的',
-          exampleEn: 'Building a resilient learning habit takes patience and consistency.',
+          exampleEn:
+              'Building a resilient learning habit takes patience and consistency.',
           exampleZh: '养成有韧性的学习习惯需要耐心和坚持。',
           familiarity: 0,
           easeFactor: 2.5,
@@ -227,7 +278,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/ˈnjuːɑːns/',
           partOfSpeech: 'n.',
           meaningZh: '细微差别；微妙之处',
-          exampleEn: 'Understanding cultural nuances helps you sound much more natural.',
+          exampleEn:
+              'Understanding cultural nuances helps you sound much more natural.',
           exampleZh: '理解文化上的细微差别能让你说话更地道。',
           familiarity: 0,
           easeFactor: 2.5,
@@ -242,7 +294,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/præɡˈmætɪk/',
           partOfSpeech: 'adj.',
           meaningZh: '务实的；实用主义的',
-          exampleEn: "Let's take a pragmatic approach to solving this performance issue.",
+          exampleEn:
+              "Let's take a pragmatic approach to solving this performance issue.",
           exampleZh: '让我们用务实的方法来解决这个性能问题。',
           familiarity: 0,
           easeFactor: 2.5,
@@ -257,7 +310,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/koʊˈhɪrənt/',
           partOfSpeech: 'adj.',
           meaningZh: '连贯的；条理清晰的',
-          exampleEn: 'Your essay needs a more coherent structure between paragraphs.',
+          exampleEn:
+              'Your essay needs a more coherent structure between paragraphs.',
           exampleZh: '你的文章段落之间需要更连贯的结构。',
           familiarity: 0,
           easeFactor: 2.5,
@@ -272,7 +326,8 @@ class LocalFallbackRepository implements LingoRepository {
           phonetic: '/ɪˈlæbəreɪt/',
           partOfSpeech: 'v. / adj.',
           meaningZh: '详细阐述；精心制作的',
-          exampleEn: 'Could you elaborate on how your team handled that deadline?',
+          exampleEn:
+              'Could you elaborate on how your team handled that deadline?',
           exampleZh: '你能详细说明你们团队当时是如何应对那个截止日期的吗？',
           familiarity: 0,
           easeFactor: 2.5,
@@ -323,7 +378,8 @@ class LocalFallbackRepository implements LingoRepository {
   }
 
   @override
-  Future<List<ChatSession>> listChatSessions() async => List.unmodifiable(_sessions);
+  Future<List<ChatSession>> listChatSessions() async =>
+      List.unmodifiable(_sessions);
 
   @override
   Future<void> deleteChatSession(int sessionId) async {
@@ -412,13 +468,15 @@ class LocalFallbackRepository implements LingoRepository {
     final due = _words.where((w) {
       final dt = DateTime.tryParse(w.nextReviewAt) ?? now;
       return !dt.isAfter(now);
-    }).toList()
-      ..sort((a, b) => a.familiarity.compareTo(b.familiarity));
+    }).toList()..sort((a, b) => a.familiarity.compareTo(b.familiarity));
     return due.take(limit).toList();
   }
 
   @override
-  Future<ReviewResult> submitVocabReview(int wordId, ReviewRating rating) async {
+  Future<ReviewResult> submitVocabReview(
+    int wordId,
+    ReviewRating rating,
+  ) async {
     final idx = _words.indexWhere((w) => w.id == wordId);
     if (idx == -1) {
       throw StateError('Word $wordId not found');
@@ -446,7 +504,9 @@ class LocalFallbackRepository implements LingoRepository {
           easeFactor: ef,
           intervalDays: days,
           repetitions: reps,
-          nextReviewAt: now.add(Duration(seconds: (days * 86400).toInt())).toIso8601String(),
+          nextReviewAt: now
+              .add(Duration(seconds: (days * 86400).toInt()))
+              .toIso8601String(),
           lastReviewedAt: now.toIso8601String(),
         );
       case ReviewRating.fuzzy:
@@ -510,7 +570,9 @@ class LocalFallbackRepository implements LingoRepository {
     final q = query?.trim().toLowerCase();
     if (q == null || q.isEmpty) return List.unmodifiable(_words);
     return _words
-        .where((w) => w.word.toLowerCase().contains(q) || w.meaningZh.contains(q))
+        .where(
+          (w) => w.word.toLowerCase().contains(q) || w.meaningZh.contains(q),
+        )
         .toList();
   }
 
@@ -582,13 +644,11 @@ class LocalFallbackRepository implements LingoRepository {
   Future<StudyCard> updateStudyCard(StudyCard card) async {
     final idx = _cards.indexWhere((c) => c.id == card.id);
     final now = DateTime.now().toUtc().toIso8601String();
-    final nextStatus = card.ankiNoteId != null && card.ankiSyncStatus == 'synced'
+    final nextStatus =
+        card.ankiNoteId != null && card.ankiSyncStatus == 'synced'
         ? 'dirty'
         : card.ankiSyncStatus;
-    final updated = card.copyWith(
-      ankiSyncStatus: nextStatus,
-      updatedAt: now,
-    );
+    final updated = card.copyWith(ankiSyncStatus: nextStatus, updatedAt: now);
     if (idx != -1) {
       _cards[idx] = updated;
     } else {
@@ -599,8 +659,59 @@ class LocalFallbackRepository implements LingoRepository {
   }
 
   @override
-  Future<void> deleteStudyCard(int id) async {
+  Future<void> deleteStudyCard(int id, {bool deleteInAnki = true}) async {
+    final idx = _cards.indexWhere((c) => c.id == id);
+    if (deleteInAnki && idx != -1) {
+      final noteId = _cards[idx].ankiNoteId;
+      if (noteId != null && !_ankiDeletions.contains(noteId)) {
+        _ankiDeletions.add(noteId);
+      }
+    }
     _cards.removeWhere((c) => c.id == id);
     _saveAll();
+  }
+
+  @override
+  Future<List<int>> listPendingAnkiDeletions() async =>
+      List.unmodifiable(_ankiDeletions);
+
+  @override
+  Future<void> clearPendingAnkiDeletions(Iterable<int> noteIds) async {
+    final ids = noteIds.toSet();
+    _ankiDeletions.removeWhere(ids.contains);
+    _saveAll();
+  }
+
+  @override
+  Future<StudyCard?> setStudyCardAnkiState(
+    int id, {
+    int? noteId,
+    bool clearNoteId = false,
+    required String status,
+  }) async {
+    final idx = _cards.indexWhere((c) => c.id == id);
+    if (idx == -1) return null;
+    final updated = _cards[idx].copyWith(
+      ankiNoteId: noteId,
+      clearAnkiNoteId: clearNoteId,
+      ankiSyncStatus: status,
+    );
+    _cards[idx] = updated;
+    _saveAll();
+    return updated;
+  }
+
+  @override
+  Future<int> markAllSyncedCardsDirty() async {
+    var count = 0;
+    for (var i = 0; i < _cards.length; i++) {
+      final card = _cards[i];
+      if (card.ankiSyncStatus == 'synced') {
+        _cards[i] = card.copyWith(ankiSyncStatus: 'dirty');
+        count++;
+      }
+    }
+    _saveAll();
+    return count;
   }
 }

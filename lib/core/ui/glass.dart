@@ -1,26 +1,28 @@
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
-import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/ui/tokens.dart';
 
 bool isGlassMode(AppSettings settings) => settings.themeMode == 'glass';
 
 bool isLightSurface(BuildContext context, bool glass) =>
-    !glass && context.theme.colors.brightness == Brightness.light;
+    !glass && !LxColors.of(context, glass: false).isDark;
 
-const kLightCanvas = Color(0xFFF5F6F8);
+// Legacy color aliases. Kept so existing pages compile; new code should use
+// LxColors tokens instead.
+const kLightCanvas = Color(0xFFF6F7FB);
 const kLightSidebar = Color(0xFFFFFFFF);
 const kLightCard = Color(0xFFFFFFFF);
-const kLightBorder = Color(0xFFEAECEF);
-const kLightSubtleFill = Color(0xFFF3F4F6);
+const kLightBorder = Color(0xFFE6E8F0);
+const kLightSubtleFill = Color(0xFFF1F3F9);
 const kLightShadow = BoxShadow(
-  color: Color(0x0A0F172A),
-  blurRadius: 14,
-  offset: Offset(0, 3),
+  color: Color(0x0A102028),
+  blurRadius: 12,
+  offset: Offset(0, 4),
 );
 
-/// Ambient dark canvas with soft purple/indigo/blue radial glow orbs
+/// Ambient dark canvas with soft indigo/purple/blue radial glow orbs
 /// so frosted `GlassSurface` panels pick up depth and color.
 class GlassBackdrop extends StatelessWidget {
   final bool enabled;
@@ -44,7 +46,7 @@ class GlassBackdrop extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Top-left indigo/violet glow
+                      // Top-left indigo glow
                       DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
@@ -57,7 +59,7 @@ class GlassBackdrop extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // Right-center purple/magenta glow
+                      // Right-center purple glow
                       DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
@@ -70,7 +72,7 @@ class GlassBackdrop extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // Bottom-left deep cyan/blue glow
+                      // Bottom-left blue glow
                       DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
@@ -94,7 +96,8 @@ class GlassBackdrop extends StatelessWidget {
   }
 }
 
-/// Frosted Gaussian-blur container in glass mode; crisp elevated card in light/dark mode.
+/// Frosted Gaussian-blur container in glass mode; crisp elevated card in
+/// light/dark mode. Colors come from [LxColors].
 class GlassSurface extends StatelessWidget {
   final bool glass;
   final Widget child;
@@ -111,7 +114,7 @@ class GlassSurface extends StatelessWidget {
     required this.glass,
     required this.child,
     this.blur = 18.0,
-    this.radius = 14.0,
+    this.radius = LxRadius.lg,
     this.padding,
     this.tint,
     this.constraints,
@@ -121,11 +124,10 @@ class GlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final isLight = colors.brightness == Brightness.light;
+    final lx = LxColors.of(context, glass: glass);
     final effectiveBorder = glass
-        ? Border.all(color: const Color(0xFFFFFFFF).withValues(alpha: 0.11))
-        : (border ?? Border.all(color: isLight ? kLightBorder : colors.border));
+        ? Border.all(color: lx.border)
+        : (border ?? Border.all(color: lx.border));
     final effectiveRadius = (radius > 0 && effectiveBorder.isUniform)
         ? BorderRadius.circular(radius)
         : null;
@@ -133,10 +135,10 @@ class GlassSurface extends StatelessWidget {
     return Container(
       constraints: constraints,
       decoration: BoxDecoration(
-        color: glass ? null : (tint ?? (isLight ? kLightCard : colors.background)),
+        color: glass ? null : (tint ?? lx.surface),
         border: effectiveBorder,
         borderRadius: effectiveRadius,
-        boxShadow: !glass && isLight && elevated ? const [kLightShadow] : null,
+        boxShadow: !glass && !lx.isDark && elevated ? lxCardShadow : null,
       ),
       child: Stack(
         fit: StackFit.passthrough,

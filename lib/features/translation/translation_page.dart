@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/state/app_controller.dart';
-import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
 class _TranslationPrompt {
@@ -66,6 +66,22 @@ const _builtInPrompts = [
   ),
 ];
 
+/// Text style helper: the forui body style with explicit size and color.
+TextStyle _ts(
+  BuildContext context, {
+  required double size,
+  required Color color,
+  FontWeight weight = FontWeight.w400,
+  double? height,
+}) {
+  return context.theme.typography.sm.copyWith(
+    fontSize: size,
+    color: color,
+    fontWeight: weight,
+    height: height,
+  );
+}
+
 class TranslationPage extends StatefulWidget {
   final AppController controller;
 
@@ -89,7 +105,6 @@ class _TranslationPageState extends State<TranslationPage> {
   bool _referenceRevealed = false;
   bool _correcting = false;
   bool _onlyFavorites = false;
-  bool _mobileHistoryExpanded = false;
 
   String? _currentReference;
   WritingCorrectionResult? _correction;
@@ -150,6 +165,16 @@ class _TranslationPageState extends State<TranslationPage> {
     return byLevel.isNotEmpty ? byLevel : pool;
   }
 
+  List<TranslationRecord> get _filteredHistory {
+    final query = _historySearchCtrl.text.trim().toLowerCase();
+    return _history.where((item) {
+      if (_onlyFavorites && !item.isFavorite) return false;
+      if (query.isEmpty) return true;
+      return item.sourceText.toLowerCase().contains(query) ||
+          item.userTranslation.toLowerCase().contains(query);
+    }).toList();
+  }
+
   void _applyPrompt(_TranslationPrompt prompt) {
     _sourceController.text = prompt.source;
     _currentReference = prompt.reference;
@@ -186,6 +211,19 @@ class _TranslationPageState extends State<TranslationPage> {
     });
   }
 
+  void _toggleDirection() {
+    setState(() {
+      _direction = _direction == 'zh2en' ? 'en2zh' : 'zh2en';
+      if (_selectedLevel != '自定义') {
+        _promptIndex = 0;
+        final pool = _filteredPrompts;
+        if (pool.isNotEmpty) {
+          _applyPrompt(pool.first);
+        }
+      }
+    });
+  }
+
   void _newPrompt() {
     final pool = _filteredPrompts;
     if (pool.isEmpty) return;
@@ -202,14 +240,12 @@ class _TranslationPageState extends State<TranslationPage> {
       _correction = null;
       _correctedBodySnapshot = null;
       _referenceRevealed = false;
-      _mobileHistoryExpanded = false;
     });
   }
 
   void _openRecord(TranslationRecord record, {bool retryMode = false}) {
     setState(() {
       _selectedRecordId = record.id;
-      _mobileHistoryExpanded = false;
       _direction = record.direction;
       _sourceController.text = record.sourceText;
       _currentReference = record.referenceTranslation;
@@ -231,7 +267,6 @@ class _TranslationPageState extends State<TranslationPage> {
         _correctedBodySnapshot = null;
       }
       _referenceRevealed = false;
-      _mobileHistoryExpanded = false;
     });
   }
 
@@ -269,239 +304,202 @@ class _TranslationPageState extends State<TranslationPage> {
     await _loadHistory();
   }
 
+  // ---------------------------------------------------------------------------
+  // Layout
+  // ---------------------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 1024;
-        if (isWide) {
-          return Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                GlassSurface(
-                  glass: isGlassMode(widget.controller.settings),
-                  blur: 14,
-                  radius: 12,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: _buildTopPicker(context),
-                ),
-                const SizedBox(height: 12),
-                Expanded(
+        // Desktop shows the history rail from 1024 px; narrower desktop keeps
+        // history in the header sheet. Phone always uses the single column.
+        final wide = !compact && constraints.maxWidth >= 1024;
+
+        final header = _buildHeader(context, compact: compact, wide: wide);
+
+        if (wide) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              header,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 20),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SizedBox(
-                        width: 264,
-                        child: _buildHistoryPanel(context, maxListHeight: null),
-                      ),
-                      const SizedBox(width: 12),
+                      SizedBox(width: 300, child: _buildHistoryRail(context)),
+                      const SizedBox(width: 16),
                       Expanded(
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 220),
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: Tween<Offset>(
-                                    begin: const Offset(0.015, 0),
-                                    end: Offset.zero,
-                                  ).animate(animation),
-                                  child: child,
-                                ),
-                              ),
-                          child: _correction == null
-                              ? Column(
-                                  key: const ValueKey('editor-only'),
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _buildTaskCard(context),
-                                    const SizedBox(height: 12),
-                                    Expanded(child: _buildEditorCard(context)),
-                                  ],
-                                )
-                              : Row(
-                                  key: ValueKey(
-                                    'split-${identityHashCode(_correction)}',
-                                  ),
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          _buildTaskCard(context),
-                                          const SizedBox(height: 12),
-                                          Expanded(
-                                            child: _buildEditorCard(context),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: _buildCorrectionPanel(context),
-                                    ),
-                                  ],
-                                ),
+                        child: _buildWorkspace(
+                          context,
+                          compact: false,
+                          maxWidth: 880,
+                          padding: const EdgeInsets.only(bottom: 4),
                         ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         }
 
-        // Mobile / narrow tablet stacked layout
-        final isPhone = constraints.maxWidth < 640;
-        return SingleChildScrollView(
-          padding: EdgeInsets.all(isPhone ? 10 : 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              isPhone
-                  ? SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: _buildTopPicker(context),
-                    )
-                  : _buildTopPicker(context),
-              const SizedBox(height: 12),
-              _buildTaskCard(context),
-              const SizedBox(height: 12),
-              _buildEditorCard(context, minHeight: isPhone ? 150 : 190),
-              if (_correction != null) ...[
-                const SizedBox(height: 12),
-                _buildCorrectionPanel(context, scrollable: false),
-              ],
-              const SizedBox(height: 12),
-              FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: isPhone ? MainAxisSize.max : MainAxisSize.min,
-                variant: _mobileHistoryExpanded
-                    ? FButtonVariant.primary
-                    : FButtonVariant.outline,
-                prefix: const Icon(FIcons.history, size: 15),
-                onPress: () => setState(
-                  () => _mobileHistoryExpanded = !_mobileHistoryExpanded,
-                ),
-                child: Text(
-                  _mobileHistoryExpanded
-                      ? '收起练习历史 (${_history.length})'
-                      : '展开练习历史 (${_history.length})',
-                ),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            Expanded(
+              child: _buildWorkspace(
+                context,
+                compact: compact,
+                maxWidth: 880,
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(16, 8, 16, 16)
+                    : const EdgeInsets.fromLTRB(28, 8, 28, 20),
               ),
-              if (_mobileHistoryExpanded) ...[
-                const SizedBox(height: 10),
-                _buildHistoryPanel(context, maxListHeight: 280),
-              ],
-            ],
-          ),
+            ),
+          ],
         );
       },
     );
   }
 
-  Widget _buildTopPicker(BuildContext context) {
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final level in _levels)
-          FButton(
-            size: FButtonSizeVariant.xs,
-            mainAxisSize: MainAxisSize.min,
-            variant: _selectedLevel == level
-                ? FButtonVariant.primary
-                : FButtonVariant.outline,
-            onPress: () => _selectLevel(level),
-            child: Text(level),
+  Widget _buildHeader(
+    BuildContext context, {
+    required bool compact,
+    required bool wide,
+  }) {
+    final directionLabel = _direction == 'zh2en' ? '中译英' : '英译中';
+    final levelLabel = _selectedLevel == '全部' ? '全部级别' : _selectedLevel;
+    final canShuffle = _selectedLevel != '自定义';
+
+    final List<Widget> actions;
+    if (compact) {
+      actions = [
+        LxIconAction(
+          icon: FIcons.arrowLeftRight,
+          tooltip: '切换方向',
+          onPress: _toggleDirection,
+        ),
+        if (canShuffle)
+          LxIconAction(
+            icon: FIcons.shuffle,
+            tooltip: '换一题',
+            onPress: _newPrompt,
           ),
-        const SizedBox(width: 4),
+        LxIconAction(
+          icon: FIcons.history,
+          tooltip: '练习历史',
+          badge: _history.isEmpty ? null : '${_history.length}',
+          onPress: _openHistorySheet,
+        ),
+      ];
+    } else {
+      actions = [
         FButton(
           size: FButtonSizeVariant.sm,
           mainAxisSize: MainAxisSize.min,
           variant: FButtonVariant.outline,
           prefix: const Icon(FIcons.arrowLeftRight, size: 15),
-          onPress: () => setState(() {
-            _direction = _direction == 'zh2en' ? 'en2zh' : 'zh2en';
-            if (_selectedLevel != '自定义') {
-              _promptIndex = 0;
-              final pool = _filteredPrompts;
-              if (pool.isNotEmpty) {
-                _applyPrompt(pool.first);
-              }
-            }
-          }),
-          child: Text(_direction == 'zh2en' ? '中译英' : '英译中'),
+          onPress: _toggleDirection,
+          child: const Text('切换方向'),
         ),
-        if (_selectedLevel != '自定义')
+        if (canShuffle)
           FButton(
             size: FButtonSizeVariant.sm,
             mainAxisSize: MainAxisSize.min,
-            variant: FButtonVariant.secondary,
+            variant: FButtonVariant.outline,
             prefix: const Icon(FIcons.shuffle, size: 15),
             onPress: _newPrompt,
             child: const Text('换一题'),
           ),
-      ],
+        if (!wide)
+          LxIconAction(
+            icon: FIcons.history,
+            tooltip: '练习历史',
+            badge: _history.isEmpty ? null : '${_history.length}',
+            onPress: _openHistorySheet,
+          ),
+      ];
+    }
+
+    return LxPageHeader(
+      title: '翻译练习',
+      subtitle: '$directionLabel · $levelLabel',
+      actions: actions,
+      bottom: LxChipBar(
+        children: [
+          for (final level in _levels)
+            LxChip(
+              label: level,
+              selected: _selectedLevel == level,
+              onTap: () => _selectLevel(level),
+            ),
+        ],
+      ),
     );
   }
 
-  Widget _buildTaskCard(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final hasCorrection = _correction != null;
-    final showReference =
-        (_referenceRevealed || hasCorrection) &&
-        _currentReference != null &&
-        _currentReference!.isNotEmpty;
-
-    return FCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+  /// Scrollable column holding the task card, editor and correction results.
+  Widget _buildWorkspace(
+    BuildContext context, {
+    required bool compact,
+    required double maxWidth,
+    required EdgeInsetsGeometry padding,
+  }) {
+    return SingleChildScrollView(
+      padding: padding,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(FIcons.languages, size: 15),
-              const SizedBox(width: 6),
-              Text(
-                '翻译练习题目',
-                style: typography.xs.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: colors.mutedForeground,
-                ),
-              ),
-              const Spacer(),
-              if (_currentReference != null &&
-                  _currentReference!.isNotEmpty &&
-                  !hasCorrection)
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  variant: FButtonVariant.ghost,
-                  prefix: Icon(
-                    showReference ? FIcons.eyeOff : FIcons.eye,
-                    size: 13,
-                  ),
-                  onPress: () =>
-                      setState(() => _referenceRevealed = !_referenceRevealed),
-                  child: Text(showReference ? '隐藏参考' : '显示参考'),
-                ),
+              _buildTaskCard(context),
+              const SizedBox(height: 12),
+              _buildEditorCard(context, compact: compact),
+              if (_correction != null) ...[
+                const SizedBox(height: 12),
+                _buildCorrectionPanel(context),
+              ],
             ],
           ),
-          const SizedBox(height: 8),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Task card
+  // ---------------------------------------------------------------------------
+
+  Widget _buildTaskCard(BuildContext context) {
+    final lx = LxColors.of(context);
+    final hasCorrection = _correction != null;
+    final hasReference =
+        _currentReference != null && _currentReference!.isNotEmpty;
+    final showReference = (_referenceRevealed || hasCorrection) && hasReference;
+
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LxSectionTitle(
+            '题目',
+            trailing: hasReference && !hasCorrection
+                ? _ReferenceToggle(
+                    label: showReference ? '隐藏参考' : '显示参考',
+                    icon: showReference ? FIcons.eyeOff : FIcons.eye,
+                    onTap: () =>
+                        setState(() => _referenceRevealed = !_referenceRevealed),
+                  )
+                : null,
+          ),
           if (_selectedLevel == '自定义')
             FTextField.multiline(
               control: FTextFieldControl.managed(controller: _sourceController),
@@ -524,152 +522,141 @@ class _TranslationPageState extends State<TranslationPage> {
                   child: child,
                 ),
               ),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.secondary.withValues(alpha: 0.45),
-                  border: Border(
-                    left: BorderSide(color: colors.primary, width: 3),
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  _sourceController.text,
-                  style: typography.md.copyWith(height: 1.5),
-                ),
-              ),
+              child: _buildPromptBlock(context, lx),
             ),
           if (showReference) ...[
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: colors.secondary.withValues(alpha: 0.6),
-                border: Border.all(color: colors.border),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '参考译文',
-                    style: typography.xs.copyWith(
-                      color: colors.mutedForeground,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _currentReference!,
-                    style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
+            const SizedBox(height: 12),
+            _buildReferenceBox(context, lx),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildEditorCard(BuildContext context, {double? minHeight}) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final glass = isGlassMode(widget.controller.settings);
-    final stats = computeTextStats(_userController.text);
-    final canCorrect =
-        _sourceController.text.trim().isNotEmpty &&
-        _userController.text.trim().isNotEmpty &&
-        !_correcting;
-
-    return GlassSurface(
-      glass: glass,
-      blur: 14,
-      radius: 12,
-      constraints: minHeight != null ? BoxConstraints(minHeight: minHeight) : null,
-      child: Column(
+  Widget _buildPromptBlock(BuildContext context, LxColors lx) {
+    return IntrinsicHeight(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            width: 3,
             decoration: BoxDecoration(
-              color: colors.secondary.withValues(alpha: 0.35),
-              border: Border(bottom: BorderSide(color: colors.border)),
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(11),
-              ),
-            ),
-            child: Row(
-              children: [
-                Text(
-                  '译文编辑区',
-                  style: typography.xs.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  onPress: canCorrect ? _requestCorrection : null,
-                  prefix: _correcting
-                      ? const FCircularProgress(
-                          size: FCircularProgressSizeVariant.sm,
-                        )
-                      : const Icon(FIcons.sparkles, size: 13),
-                  child: Text(_correcting ? '批改中...' : 'AI 批改'),
-                ),
-              ],
+              color: lx.accent,
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: FTextField.multiline(
-              control: FTextFieldControl.managed(
-                controller: _userController,
-                onChange: (_) => setState(() {}),
-              ),
-              minLines: 5,
-              maxLines: 10,
-              hint: _direction == 'zh2en'
-                  ? '在这里输入你的英文译文，然后点击右上角「AI 批改」...'
-                  : '在这里输入你的中文译文，然后点击右上角「AI 批改」...',
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: colors.secondary.withValues(alpha: 0.35),
-              border: Border(top: BorderSide(color: colors.border)),
-              borderRadius: const BorderRadius.vertical(
-                bottom: Radius.circular(11),
-              ),
-            ),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Text(
-                  '词数 ${stats.words}',
-                  style: typography.xs.copyWith(color: colors.mutedForeground),
-                ),
-                Text(
-                  '字符 ${stats.characters}',
-                  style: typography.xs.copyWith(color: colors.mutedForeground),
-                ),
-                Text(
-                  '句数 ${stats.sentences}',
-                  style: typography.xs.copyWith(color: colors.mutedForeground),
-                ),
-              ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              _sourceController.text,
+              style: _ts(context, size: 17, color: lx.text, height: 1.6),
             ),
           ),
         ],
       ),
     );
   }
+
+  Widget _buildReferenceBox(BuildContext context, LxColors lx) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '参考译文',
+            style: _ts(context, size: 12, color: lx.textSubtle),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _currentReference!,
+            style: _ts(
+              context,
+              size: 15,
+              color: lx.textMuted,
+              weight: FontWeight.w500,
+              height: 1.6,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Editor card
+  // ---------------------------------------------------------------------------
+
+  Widget _buildEditorCard(BuildContext context, {required bool compact}) {
+    final stats = computeTextStats(_userController.text);
+    final canCorrect =
+        _sourceController.text.trim().isNotEmpty &&
+        _userController.text.trim().isNotEmpty &&
+        !_correcting;
+    final lx = LxColors.of(context);
+
+    final counters = Wrap(
+      spacing: 14,
+      runSpacing: 4,
+      children: [
+        Text('词数 ${stats.words}', style: _ts(context, size: 12, color: lx.textSubtle)),
+        Text('字符 ${stats.characters}', style: _ts(context, size: 12, color: lx.textSubtle)),
+        Text('句数 ${stats.sentences}', style: _ts(context, size: 12, color: lx.textSubtle)),
+      ],
+    );
+
+    final correctButton = FButton(
+      size: compact ? FButtonSizeVariant.lg : FButtonSizeVariant.sm,
+      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+      onPress: canCorrect ? _requestCorrection : null,
+      prefix: _correcting
+          ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+          : const Icon(FIcons.sparkles, size: 15),
+      child: Text(_correcting ? '批改中...' : 'AI 批改'),
+    );
+
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LxSectionTitle('你的译文'),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(
+              controller: _userController,
+              onChange: (_) => setState(() {}),
+            ),
+            minLines: 6,
+            maxLines: 10,
+            hint: _direction == 'zh2en'
+                ? '在这里输入你的英文译文，然后点击「AI 批改」...'
+                : '在这里输入你的中文译文，然后点击「AI 批改」...',
+          ),
+          const SizedBox(height: 10),
+          if (compact) ...[
+            counters,
+            const SizedBox(height: 12),
+            SizedBox(height: 48, width: double.infinity, child: correctButton),
+          ] else
+            Row(
+              children: [
+                Expanded(child: counters),
+                const SizedBox(width: 12),
+                SizedBox(height: 40, child: correctButton),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Save-as-card actions (unchanged behaviour)
+  // ---------------------------------------------------------------------------
 
   Future<void> _saveIssueAsCard(WritingIssue issue) async {
     if (_isIssueAdded(issue)) return;
@@ -733,13 +720,19 @@ class _TranslationPageState extends State<TranslationPage> {
     );
   }
 
-  Widget _buildCorrectionPanel(BuildContext context, {bool scrollable = true}) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
+  // ---------------------------------------------------------------------------
+  // Correction results
+  // ---------------------------------------------------------------------------
+
+  Widget _buildCorrectionPanel(BuildContext context) {
+    final lx = LxColors.of(context);
     final correction = _correction!;
     final isStale =
         _correctedBodySnapshot != null &&
         _correctedBodySnapshot != _userController.text;
+    final issueCount = correction.issues.length;
+    final allAdded =
+        correction.issues.isNotEmpty && correction.issues.every(_isIssueAdded);
 
     final yourSegments = annotateUserText(
       _correctedBodySnapshot ?? _userController.text,
@@ -750,220 +743,272 @@ class _TranslationPageState extends State<TranslationPage> {
       correction.corrected,
     );
 
-    final bodyContent = Column(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (isStale) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: Colors.amber.withValues(alpha: 0.12),
-              border: Border.all(color: Colors.amber.withValues(alpha: 0.45)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '正文已修改，当前批改结果已过时',
-                    style: typography.xs.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  variant: FButtonVariant.outline,
-                  prefix: const Icon(FIcons.rotateCw, size: 12),
-                  onPress: _requestCorrection,
-                  child: const Text('重新批改'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (correction.comment.isNotEmpty) ...[
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: colors.secondary.withValues(alpha: 0.5),
-              border: Border.all(color: colors.border),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '总评',
-                  style: typography.xs.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: colors.mutedForeground,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(correction.comment, style: typography.sm),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-        ],
-        // Side-by-side: Your text (underlined issues) vs Corrected diff
-        LayoutBuilder(
-          builder: (context, c) {
-            final twoCol = c.maxWidth >= 500;
-            final yourBox = _buildAnnotatedYourTextBox(
-              context,
-              yourSegments,
-            );
-            final diffBox = _buildDiffCorrectedBox(context, diffSegments);
-            if (twoCol) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: yourBox),
-                  const SizedBox(width: 10),
-                  Expanded(child: diffBox),
-                ],
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                yourBox,
-                const SizedBox(height: 10),
-                diffBox,
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Text(
-              '问题详情',
-              style: typography.xs.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colors.mutedForeground,
-              ),
-            ),
-            const SizedBox(width: 6),
-            FBadge(
-              variant: FBadgeVariant.secondary,
-              child: Text('${correction.issues.length}'),
-            ),
-            const Spacer(),
-            if (correction.issues.isNotEmpty)
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: correction.issues.every(_isIssueAdded)
-                    ? FButtonVariant.secondary
-                    : FButtonVariant.outline,
-                prefix: Icon(
-                  correction.issues.every(_isIssueAdded)
-                      ? FIcons.check
-                      : FIcons.plus,
-                  size: 12,
-                ),
-                onPress: correction.issues.every(_isIssueAdded)
-                    ? null
-                    : () => _saveAllIssuesAsCards(correction.issues),
-                child: Text(
-                  correction.issues.every(_isIssueAdded)
-                      ? '已全部加入卡片'
-                      : '全部收入卡片',
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (correction.issues.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.green.withValues(alpha: 0.1),
-              border: Border.all(color: Colors.green.withValues(alpha: 0.35)),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                const Icon(FIcons.check, size: 15),
-                const SizedBox(width: 6),
-                Text('未发现明显语法或表达问题', style: typography.xs),
-              ],
-            ),
-          )
-        else
-          for (var i = 0; i < correction.issues.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _buildIssueItem(context, i, correction.issues[i]),
-            ),
-        // Note: "加入卡片" is intentionally omitted; Anki integration will be added later.
-      ],
-    );
-
-    return GlassSurface(
-      glass: isGlassMode(widget.controller.settings),
-      blur: 16,
-      radius: 12,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
+        LxCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Icon(FIcons.sparkles, size: 15),
-              const SizedBox(width: 6),
-              Text(
-                '批改结果',
-                style: typography.xs.copyWith(fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  Icon(FIcons.sparkles, size: 16, color: lx.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '批改结果',
+                      style: _ts(
+                        context,
+                        size: 16,
+                        color: lx.text,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  _CountPill(
+                    label: issueCount == 0
+                        ? '零问题'
+                        : '$issueCount 个问题 · $issueCount 条问答',
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
-              FBadge(
-                variant: FBadgeVariant.secondary,
-                child: Text(
-                  correction.issues.isEmpty
-                      ? '零问题'
-                      : '${correction.issues.length} 个问题 · ${correction.issues.length} 条问答',
-                ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FButton(
+                    size: FButtonSizeVariant.sm,
+                    mainAxisSize: MainAxisSize.min,
+                    variant: FButtonVariant.outline,
+                    prefix: const Icon(FIcons.copy, size: 14),
+                    onPress: () {
+                      Clipboard.setData(
+                        ClipboardData(text: correction.corrected),
+                      );
+                      showFToast(
+                        context: context,
+                        title: const Text('已复制修改版'),
+                      );
+                    },
+                    child: const Text('复制'),
+                  ),
+                  FButton(
+                    size: FButtonSizeVariant.sm,
+                    mainAxisSize: MainAxisSize.min,
+                    variant: FButtonVariant.outline,
+                    onPress: () {
+                      setState(() {
+                        _userController.text = correction.corrected;
+                        _correctedBodySnapshot = correction.corrected;
+                      });
+                    },
+                    child: const Text('采用此版本'),
+                  ),
+                ],
               ),
-              const Spacer(),
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: () {
-                  Clipboard.setData(ClipboardData(text: correction.corrected));
-                  showFToast(
-                    context: context,
-                    title: const Text('已复制修改版'),
+              if (isStale) ...[
+                const SizedBox(height: 12),
+                _buildStaleNotice(context, lx),
+              ],
+              if (correction.comment.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _buildFeedbackBox(context, lx, correction.comment),
+              ],
+              const SizedBox(height: 12),
+              LayoutBuilder(
+                builder: (context, c) {
+                  final yourBox = _buildAnnotatedYourTextBox(
+                    context,
+                    lx,
+                    yourSegments,
+                  );
+                  final diffBox = _buildDiffCorrectedBox(
+                    context,
+                    lx,
+                    diffSegments,
+                  );
+                  if (c.maxWidth >= 500) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: yourBox),
+                        const SizedBox(width: 10),
+                        Expanded(child: diffBox),
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      yourBox,
+                      const SizedBox(height: 10),
+                      diffBox,
+                    ],
                   );
                 },
-                child: const Text('复制'),
-              ),
-              const SizedBox(width: 6),
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: () {
-                  setState(() {
-                    _userController.text = correction.corrected;
-                    _correctedBodySnapshot = correction.corrected;
-                  });
-                },
-                child: const Text('采用此版本'),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          const FDivider(),
-          const SizedBox(height: 10),
-          if (scrollable)
-            Expanded(child: SingleChildScrollView(child: bodyContent))
-          else
-            bodyContent,
+        ),
+        const SizedBox(height: 12),
+        LxCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LxSectionTitle(
+                '问题详情',
+                trailing: issueCount == 0
+                    ? null
+                    : FButton(
+                        size: FButtonSizeVariant.sm,
+                        mainAxisSize: MainAxisSize.min,
+                        variant: allAdded
+                            ? FButtonVariant.secondary
+                            : FButtonVariant.outline,
+                        prefix: Icon(
+                          allAdded ? FIcons.check : FIcons.plus,
+                          size: 13,
+                        ),
+                        onPress: allAdded
+                            ? null
+                            : () => _saveAllIssuesAsCards(correction.issues),
+                        child: Text(allAdded ? '已全部加入卡片' : '全部收入卡片'),
+                      ),
+              ),
+              if (issueCount == 0)
+                _buildNoIssuesBox(context, lx)
+              else
+                for (var i = 0; i < issueCount; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: _buildIssueItem(context, lx, i, correction.issues[i]),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStaleNotice(BuildContext context, LxColors lx) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: lx.warningSoft,
+        border: Border.all(color: lx.warning.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '正文已修改，当前批改结果已过时',
+              style: _ts(
+                context,
+                size: 13,
+                color: lx.warning,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FButton(
+            size: FButtonSizeVariant.sm,
+            mainAxisSize: MainAxisSize.min,
+            variant: FButtonVariant.outline,
+            prefix: const Icon(FIcons.rotateCw, size: 13),
+            onPress: _requestCorrection,
+            child: const Text('重新批改'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFeedbackBox(BuildContext context, LxColors lx, String comment) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.accentSoft,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '总评',
+            style: _ts(
+              context,
+              size: 12,
+              color: lx.accent,
+              weight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            comment,
+            style: _ts(context, size: 15, color: lx.text, height: 1.6),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNoIssuesBox(BuildContext context, LxColors lx) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.successSoft,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(FIcons.check, size: 16, color: lx.success),
+          const SizedBox(width: 8),
+          Text(
+            '未发现明显语法或表达问题',
+            style: _ts(
+              context,
+              size: 14,
+              color: lx.success,
+              weight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBoxShell(
+    BuildContext context,
+    LxColors lx, {
+    required String label,
+    required Widget body,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        border: Border.all(color: lx.border),
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: _ts(
+              context,
+              size: 12,
+              color: lx.textSubtle,
+              weight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          body,
         ],
       ),
     );
@@ -971,144 +1016,116 @@ class _TranslationPageState extends State<TranslationPage> {
 
   Widget _buildAnnotatedYourTextBox(
     BuildContext context,
+    LxColors lx,
     List<AnnotatedSegment> segments,
   ) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.secondary.withValues(alpha: 0.3),
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '你的译文',
-            style: typography.xs.copyWith(
-              fontWeight: FontWeight.w600,
-              color: colors.mutedForeground,
-            ),
-          ),
-          const SizedBox(height: 6),
-          RichText(
-            text: TextSpan(
-              style: typography.sm.copyWith(height: 1.6),
-              children: [
-                for (final seg in segments)
-                  if (seg.issueIndex == null)
-                    TextSpan(text: seg.text)
-                  else ...[
-                    TextSpan(
-                      text: seg.text,
-                      style: typography.sm.copyWith(
-                        height: 1.6,
-                        decoration: TextDecoration.underline,
-                        decorationColor: Colors.amber.shade700,
-                        decorationThickness: 2,
-                      ),
-                    ),
-                    TextSpan(
-                      text: ' [${seg.issueIndex! + 1}] ',
-                      style: typography.xs.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: Colors.amber.shade700,
-                      ),
-                    ),
-                  ],
+    final base = _ts(context, size: 15, color: lx.text, height: 1.6);
+    return _buildBoxShell(
+      context,
+      lx,
+      label: '你的译文',
+      body: RichText(
+        text: TextSpan(
+          style: base,
+          children: [
+            for (final seg in segments)
+              if (seg.issueIndex == null)
+                TextSpan(text: seg.text)
+              else ...[
+                TextSpan(
+                  text: seg.text,
+                  style: base.copyWith(
+                    decoration: TextDecoration.underline,
+                    decorationColor: lx.warning,
+                    decorationThickness: 2,
+                  ),
+                ),
+                TextSpan(
+                  text: ' [${seg.issueIndex! + 1}] ',
+                  style: _ts(
+                    context,
+                    size: 12,
+                    color: lx.warning,
+                    weight: FontWeight.w700,
+                  ),
+                ),
               ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildDiffCorrectedBox(
     BuildContext context,
+    LxColors lx,
     List<DiffSegment> segments,
   ) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.secondary.withValues(alpha: 0.3),
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '批改后（差异高亮）',
-            style: typography.xs.copyWith(
-              fontWeight: FontWeight.w600,
-              color: colors.mutedForeground,
-            ),
-          ),
-          const SizedBox(height: 6),
-          RichText(
-            text: TextSpan(
-              style: typography.sm.copyWith(height: 1.6),
-              children: [
-                for (final seg in segments)
-                  switch (seg.kind) {
-                    DiffKind.same => TextSpan(text: seg.text),
-                    DiffKind.removed => TextSpan(
-                      text: seg.text,
-                      style: typography.sm.copyWith(
-                        height: 1.6,
-                        decoration: TextDecoration.lineThrough,
-                        color: Colors.red.shade600,
-                        backgroundColor: Colors.red.withValues(alpha: 0.12),
-                      ),
-                    ),
-                    DiffKind.added => TextSpan(
-                      text: seg.text,
-                      style: typography.sm.copyWith(
-                        height: 1.6,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.green.shade700,
-                        backgroundColor: Colors.green.withValues(alpha: 0.15),
-                      ),
-                    ),
-                  },
-              ],
-            ),
-          ),
-        ],
+    final base = _ts(context, size: 15, color: lx.text, height: 1.6);
+    return _buildBoxShell(
+      context,
+      lx,
+      label: '批改后（差异高亮）',
+      body: RichText(
+        text: TextSpan(
+          style: base,
+          children: [
+            for (final seg in segments)
+              switch (seg.kind) {
+                DiffKind.same => TextSpan(text: seg.text),
+                DiffKind.removed => TextSpan(
+                  text: seg.text,
+                  style: base.copyWith(
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: lx.danger,
+                    color: lx.danger,
+                    backgroundColor: lx.dangerSoft,
+                  ),
+                ),
+                DiffKind.added => TextSpan(
+                  text: seg.text,
+                  style: base.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: lx.success,
+                    backgroundColor: lx.successSoft,
+                  ),
+                ),
+              },
+          ],
+        ),
       ),
     );
   }
 
+  /// Tone for an issue category: grammar-type errors danger, word choice
+  /// warning, style accent, anything else neutral.
+  ({Color fg, Color bg}) _categoryTone(LxColors lx, WritingIssueCategory c) {
+    return switch (c) {
+      WritingIssueCategory.grammar ||
+      WritingIssueCategory.tense ||
+      WritingIssueCategory.preposition ||
+      WritingIssueCategory.spelling => (fg: lx.danger, bg: lx.dangerSoft),
+      WritingIssueCategory.vocabulary => (fg: lx.warning, bg: lx.warningSoft),
+      WritingIssueCategory.style => (fg: lx.accent, bg: lx.accentSoft),
+      WritingIssueCategory.other => (fg: lx.textMuted, bg: lx.surface),
+    };
+  }
+
   Widget _buildIssueItem(
     BuildContext context,
+    LxColors lx,
     int index,
     WritingIssue issue,
   ) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
     final qa = ensureIssueQa(issue);
-    final isLight = colors.brightness == Brightness.light;
-    final isFix = issue.kind == WritingIssueKind.correction;
-    final kindBg = isFix
-        ? (isLight ? const Color(0xFFFFF1F2) : const Color(0x33E11D48))
-        : (isLight ? const Color(0xFFEEF2FF) : const Color(0x336366F1));
-    final kindText = isFix
-        ? (isLight ? const Color(0xFFBE123C) : const Color(0xFFFDA4AF))
-        : (isLight ? const Color(0xFF4338CA) : const Color(0xFFA5B4FC));
+    final added = _isIssueAdded(issue);
+    final tone = _categoryTone(lx, issue.category);
 
     return Container(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.secondary.withValues(alpha: 0.3),
-        border: Border.all(color: colors.border),
-        borderRadius: BorderRadius.circular(8),
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.md),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1118,121 +1135,91 @@ class _TranslationPageState extends State<TranslationPage> {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              FBadge(
-                variant: FBadgeVariant.secondary,
-                child: Text('${index + 1}'),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: kindBg,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  issue.kind.labelZh,
-                  style: typography.xs.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: kindText,
-                  ),
+              Text(
+                '${index + 1}',
+                style: _ts(
+                  context,
+                  size: 13,
+                  color: lx.textSubtle,
+                  weight: FontWeight.w700,
                 ),
               ),
-              FBadge(
-                variant: FBadgeVariant.outline,
-                child: Text(issue.category.labelZh),
+              _Pill(
+                label: issue.category.labelZh,
+                fg: tone.fg,
+                bg: tone.bg,
               ),
+              Text(
+                issue.kind.labelZh,
+                style: _ts(context, size: 12, color: lx.textSubtle),
+              ),
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: added
+                    ? FButtonVariant.secondary
+                    : FButtonVariant.ghost,
+                prefix: Icon(added ? FIcons.check : FIcons.plus, size: 13),
+                onPress: added ? null : () => _saveIssueAsCard(issue),
+                child: Text(added ? '已加入卡片' : '收入卡片'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
               if (issue.original.isNotEmpty)
                 Text(
                   issue.original,
-                  style: typography.xs.copyWith(
+                  style: _ts(context, size: 14, color: lx.danger).copyWith(
                     decoration: TextDecoration.lineThrough,
-                    color: colors.mutedForeground,
+                    decorationColor: lx.danger,
                   ),
                 ),
-              const Icon(FIcons.arrowRight, size: 12),
+              Icon(FIcons.arrowRight, size: 13, color: lx.textSubtle),
               if (issue.suggestion.isNotEmpty)
                 Text(
                   issue.suggestion,
-                  style: typography.xs.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: Colors.green.shade700,
+                  style: _ts(
+                    context,
+                    size: 14,
+                    color: lx.success,
+                    weight: FontWeight.w700,
                   ),
                 ),
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: _isIssueAdded(issue)
-                    ? FButtonVariant.secondary
-                    : FButtonVariant.ghost,
-                prefix: Icon(
-                  _isIssueAdded(issue) ? FIcons.check : FIcons.plus,
-                  size: 12,
-                ),
-                onPress:
-                    _isIssueAdded(issue) ? null : () => _saveIssueAsCard(issue),
-                child: Text(_isIssueAdded(issue) ? '已加入卡片' : '收入卡片'),
-              ),
             ],
           ),
           if (issue.explanation.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               issue.explanation,
-              style: typography.xs.copyWith(color: colors.mutedForeground),
+              style: _ts(context, size: 13, color: lx.textMuted, height: 1.5),
             ),
           ],
           const SizedBox(height: 8),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: Colors.deepPurple.withValues(alpha: 0.06),
-              border: Border.all(
-                color: Colors.deepPurple.withValues(alpha: 0.25),
-              ),
-              borderRadius: BorderRadius.circular(6),
+              color: lx.surface,
+              border: Border.all(color: lx.border),
+              borderRadius: BorderRadius.circular(LxRadius.sm),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  TextSpan(
-                    style: typography.xs,
-                    children: [
-                      TextSpan(
-                        text: '问  ',
-                        style: typography.xs.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.deepPurple,
-                        ),
-                      ),
-                      TextSpan(text: qa.question),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text.rich(
-                  TextSpan(
-                    style: typography.xs,
-                    children: [
-                      TextSpan(
-                        text: '答  ',
-                        style: typography.xs.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.deepPurple,
-                        ),
-                      ),
-                      TextSpan(text: qa.answer),
-                    ],
-                  ),
-                ),
+                _qaLine(context, lx, '问', qa.question),
+                const SizedBox(height: 4),
+                _qaLine(context, lx, '答', qa.answer),
                 if (qa.typingAnswer != null) ...[
                   const SizedBox(height: 6),
-                  FBadge(
-                    variant: FBadgeVariant.outline,
-                    child: Text('Anki 拼写答案：${qa.typingAnswer}'),
+                  _Pill(
+                    label: 'Anki 拼写答案：${qa.typingAnswer}',
+                    fg: lx.accent,
+                    bg: lx.accentSoft,
                   ),
                 ],
               ],
@@ -1243,186 +1230,384 @@ class _TranslationPageState extends State<TranslationPage> {
     );
   }
 
-  Widget _buildHistoryPanel(
-    BuildContext context, {
-    required double? maxListHeight,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final query = _historySearchCtrl.text.trim().toLowerCase();
-
-    final filtered = _history.where((item) {
-      if (_onlyFavorites && !item.isFavorite) return false;
-      if (query.isEmpty) return true;
-      return item.sourceText.toLowerCase().contains(query) ||
-          item.userTranslation.toLowerCase().contains(query);
-    }).toList();
-
-    final listWidget = filtered.isEmpty
-        ? Padding(
-            padding: const EdgeInsets.symmetric(vertical: 18),
-            child: Center(
-              child: Text(
-                '暂无匹配历史记录',
-                style: typography.xs.copyWith(color: colors.mutedForeground),
-              ),
+  Widget _qaLine(BuildContext context, LxColors lx, String tag, String text) {
+    return Text.rich(
+      TextSpan(
+        style: _ts(context, size: 13, color: lx.text, height: 1.5),
+        children: [
+          TextSpan(
+            text: '$tag  ',
+            style: _ts(
+              context,
+              size: 13,
+              color: lx.accent,
+              weight: FontWeight.w700,
             ),
-          )
-        : ListView.separated(
-            shrinkWrap: maxListHeight != null,
-            itemCount: filtered.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = filtered[index];
-              final isSelected = item.id == _selectedRecordId;
-              return GestureDetector(
-                onTap: () => _openRecord(item),
-                behavior: HitTestBehavior.opaque,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? colors.primary.withValues(alpha: 0.12)
-                        : colors.secondary.withValues(alpha: 0.28),
-                    border: Border.all(
-                      color: isSelected ? colors.primary : colors.border,
-                    ),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                FBadge(
-                                  variant: FBadgeVariant.secondary,
-                                  child: Text(
-                                    item.direction == 'zh2en' ? '中译英' : '英译中',
-                                  ),
-                                ),
-                                if (item.issues.isNotEmpty)
-                                  FBadge(
-                                    variant: FBadgeVariant.outline,
-                                    child: Text('${item.issues.length}问答'),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          FButton.icon(
-                            size: FButtonSizeVariant.xs,
-                            variant: FButtonVariant.ghost,
-                            onPress: () => _openRecord(item, retryMode: true),
-                            child: const Icon(FIcons.rotateCw, size: 13),
-                          ),
-                          const SizedBox(width: 2),
-                          FButton.icon(
-                            size: FButtonSizeVariant.xs,
-                            variant: item.isFavorite
-                                ? FButtonVariant.primary
-                                : FButtonVariant.ghost,
-                            onPress: () async {
-                              await widget.controller.repository
-                                  .toggleFavoriteTranslation(item.id);
-                              await _loadHistory();
-                            },
-                            child: const Icon(FIcons.star, size: 13),
-                          ),
-                          const SizedBox(width: 2),
-                          FButton.icon(
-                            size: FButtonSizeVariant.xs,
-                            variant: FButtonVariant.ghost,
-                            onPress: () async {
-                              await widget.controller.repository
-                                  .deleteTranslationRecord(item.id);
-                              await _loadHistory();
-                            },
-                            child: const Icon(FIcons.trash2, size: 13),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        item.sourceText,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.xs.copyWith(
-                          fontWeight: FontWeight.w600,
-                          height: 1.45,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        item.userTranslation,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: typography.xs.copyWith(
-                          color: colors.mutedForeground,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
-          );
+          ),
+          TextSpan(text: text),
+        ],
+      ),
+    );
+  }
 
-    return GlassSurface(
-      glass: isGlassMode(widget.controller.settings),
-      blur: 16,
-      radius: 12,
-      padding: const EdgeInsets.all(12),
+  // ---------------------------------------------------------------------------
+  // History: desktop rail and phone sheet share the same list builders
+  // ---------------------------------------------------------------------------
+
+  Widget _buildHistoryRail(BuildContext context) {
+    final lx = LxColors.of(context);
+    return LxCard(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Text(
-                '练习历史 (${filtered.length})',
-                style: typography.xs.copyWith(fontWeight: FontWeight.w600),
+              Expanded(
+                child: Text(
+                  '练习历史 (${_filteredHistory.length})',
+                  style: _ts(
+                    context,
+                    size: 15,
+                    color: lx.text,
+                    weight: FontWeight.w700,
+                  ),
+                ),
               ),
-              const Spacer(),
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: _onlyFavorites
-                    ? FButtonVariant.primary
-                    : FButtonVariant.ghost,
-                onPress: () => setState(() => _onlyFavorites = !_onlyFavorites),
-                child: Text(_onlyFavorites ? '仅收藏' : '全部'),
-              ),
-              const SizedBox(width: 4),
-              FButton(
-                size: FButtonSizeVariant.xs,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: _newBlankDraft,
-                child: const Text('新建'),
-              ),
+              _historyFilterChips(context, update: setState),
             ],
           ),
-          const SizedBox(height: 8),
-          FTextField(
-            control: FTextFieldControl.managed(
-              controller: _historySearchCtrl,
-              onChange: (_) => setState(() {}),
+          const SizedBox(height: 12),
+          _historySearchField(update: setState),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _historyList(
+              context,
+              shrink: false,
+              update: setState,
             ),
-            hint: '搜索历史题目或译文...',
           ),
-          const SizedBox(height: 8),
-          if (maxListHeight != null)
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxListHeight),
-              child: listWidget,
-            )
-          else
-            Expanded(child: listWidget),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openHistorySheet() async {
+    var sheetOpen = true;
+    await showLxSheet<void>(
+      context,
+      title: '练习历史',
+      builder: (_) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          void update(VoidCallback fn) {
+            setState(fn);
+            if (sheetOpen) setSheetState(() {});
+          }
+
+          void close() => Navigator.of(sheetContext).maybePop();
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _historyFilterChips(
+                  sheetContext,
+                  update: update,
+                  afterNew: close,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _historySearchField(update: update),
+              const SizedBox(height: 12),
+              _historyList(
+                sheetContext,
+                shrink: true,
+                update: update,
+                afterOpen: close,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    sheetOpen = false;
+  }
+
+  Widget _historyFilterChips(
+    BuildContext context, {
+    required void Function(VoidCallback) update,
+    VoidCallback? afterNew,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LxChip(
+          label: _onlyFavorites ? '仅收藏' : '全部',
+          selected: _onlyFavorites,
+          onTap: () => update(() => _onlyFavorites = !_onlyFavorites),
+        ),
+        const SizedBox(width: 6),
+        LxChip(
+          label: '新建',
+          onTap: () {
+            _newBlankDraft();
+            afterNew?.call();
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _historySearchField({required void Function(VoidCallback) update}) {
+    return FTextField(
+      control: FTextFieldControl.managed(
+        controller: _historySearchCtrl,
+        onChange: (_) => update(() {}),
+      ),
+      hint: '搜索历史题目或译文...',
+    );
+  }
+
+  Widget _historyList(
+    BuildContext context, {
+    required bool shrink,
+    required void Function(VoidCallback) update,
+    VoidCallback? afterOpen,
+  }) {
+    if (_history.isEmpty) {
+      return const LxEmptyState(
+        icon: FIcons.history,
+        title: '还没有练习记录',
+        message: '完成一次 AI 批改后，练习会自动保存在这里。',
+      );
+    }
+    final items = _filteredHistory;
+    if (items.isEmpty) {
+      return const LxEmptyState(
+        icon: FIcons.search,
+        title: '暂无匹配历史记录',
+      );
+    }
+
+    Widget tile(TranslationRecord item) => _historyTile(
+      context,
+      item,
+      update: update,
+      afterOpen: afterOpen,
+    );
+
+    if (shrink) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            tile(items[i]),
+          ],
+        ],
+      );
+    }
+
+    return ListView.separated(
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) => tile(items[index]),
+    );
+  }
+
+  Widget _historyTile(
+    BuildContext context,
+    TranslationRecord item, {
+    required void Function(VoidCallback) update,
+    VoidCallback? afterOpen,
+  }) {
+    final lx = LxColors.of(context);
+    final selected = item.id == _selectedRecordId;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        _openRecord(item);
+        afterOpen?.call();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 12),
+        decoration: BoxDecoration(
+          color: selected ? lx.accentSoft : lx.surfaceMuted,
+          borderRadius: BorderRadius.circular(LxRadius.md),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _Pill(
+                        label: item.direction == 'zh2en' ? '中译英' : '英译中',
+                        fg: lx.accent,
+                        bg: lx.surface,
+                      ),
+                      if (item.issues.isNotEmpty)
+                        _Pill(
+                          label: '${item.issues.length} 问答',
+                          fg: lx.textMuted,
+                          bg: lx.surface,
+                        ),
+                    ],
+                  ),
+                ),
+                LxIconAction(
+                  icon: FIcons.rotateCw,
+                  tooltip: '重新练习',
+                  onPress: () {
+                    _openRecord(item, retryMode: true);
+                    afterOpen?.call();
+                  },
+                ),
+                LxIconAction(
+                  icon: FIcons.star,
+                  tooltip: item.isFavorite ? '取消收藏' : '收藏',
+                  active: item.isFavorite,
+                  onPress: () async {
+                    await widget.controller.repository
+                        .toggleFavoriteTranslation(item.id);
+                    await _loadHistory();
+                    update(() {});
+                  },
+                ),
+                LxIconAction(
+                  icon: FIcons.trash2,
+                  tooltip: '删除',
+                  onPress: () async {
+                    await widget.controller.repository
+                        .deleteTranslationRecord(item.id);
+                    await _loadHistory();
+                    update(() {});
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                item.sourceText,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: _ts(
+                  context,
+                  size: 14,
+                  color: lx.text,
+                  weight: FontWeight.w600,
+                  height: 1.45,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                item.userTranslation,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: _ts(context, size: 13, color: lx.textMuted, height: 1.45),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Small text tag used for direction, issue count and category labels.
+class _Pill extends StatelessWidget {
+  final String label;
+  final Color fg;
+  final Color bg;
+
+  const _Pill({required this.label, required this.fg, required this.bg});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Text(
+        label,
+        style: _ts(context, size: 12, color: fg, weight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// Muted count label in the results header.
+class _CountPill extends StatelessWidget {
+  final String label;
+
+  const _CountPill({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return _Pill(label: label, fg: lx.textMuted, bg: lx.surfaceMuted);
+  }
+}
+
+/// Text-style "show / hide reference" toggle in the task card header.
+class _ReferenceToggle extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _ReferenceToggle({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Semantics(
+      button: true,
+      label: label,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: lx.accent),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: _ts(
+                    context,
+                    size: 13,
+                    color: lx.accent,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

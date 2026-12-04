@@ -1,0 +1,5 @@
+# Test tags. Screenshot capture is tagged `screenshots` and is additionally
+# skipped unless SCREENSHOT_DIR is set; run it via test/screenshots/run.sh.
+tags:
+  screenshots:
+    description: Renders full-app PNGs for UI review (needs SCREENSHOT_DIR).

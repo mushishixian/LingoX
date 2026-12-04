@@ -1,10 +1,14 @@
-import 'package:flutter/material.dart' show Colors;
+import 'dart:math' show min;
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
-import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
 class AiChatPage extends StatefulWidget {
@@ -118,10 +122,9 @@ class _AiChatPageState extends State<AiChatPage> {
     String groupName = '默认分组',
     String systemPrompt = '',
   }) async {
-    final sessionTitle =
-        (title != null && title.trim().isNotEmpty)
-            ? title.trim()
-            : '$scenario · ${_sessions.length + 1}';
+    final sessionTitle = (title != null && title.trim().isNotEmpty)
+        ? title.trim()
+        : '$scenario · ${_sessions.length + 1}';
     final session = await widget.controller.repository.createChatSession(
       sessionTitle,
       scenario,
@@ -194,15 +197,13 @@ class _AiChatPageState extends State<AiChatPage> {
       text: editing?.title ?? '自定义对话 · ${_sessions.length + 1}',
     );
     final groupCtrl = TextEditingController(
-      text: editing?.groupName ??
+      text:
+          editing?.groupName ??
           (_selectedGroup == '全部' ? '默认分组' : _selectedGroup),
     );
-    final promptCtrl = TextEditingController(
-      text: editing?.systemPrompt ?? '',
-    );
+    final promptCtrl = TextEditingController(text: editing?.systemPrompt ?? '');
     var scenario = editing?.scenario ?? _selectedScenario;
-    final existingGroups =
-        _allGroups.where((g) => g != '全部').toList();
+    final existingGroups = _allGroups.where((g) => g != '全部').toList();
 
     await showFDialog<void>(
       context: context,
@@ -269,7 +270,8 @@ class _AiChatPageState extends State<AiChatPage> {
                   label: const Text('自定义角色 / Prompt（可选）'),
                   minLines: 3,
                   maxLines: 5,
-                  hint: '例如：You are a senior backend interviewer at a US tech company. Ask follow-up questions one at a time.',
+                  hint:
+                      '例如：You are a senior backend interviewer at a US tech company. Ask follow-up questions one at a time.',
                 ),
               ],
             ),
@@ -299,8 +301,8 @@ class _AiChatPageState extends State<AiChatPage> {
                           systemPrompt: prompt,
                         ),
                       );
-                  final list =
-                      await widget.controller.repository.listChatSessions();
+                  final list = await widget.controller.repository
+                      .listChatSessions();
                   if (!mounted) return;
                   setState(() {
                     _sessions = list;
@@ -538,7 +540,9 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _showQuickAddWordDialog(String contextSentence) async {
     final wordCtrl = TextEditingController();
     final meaningCtrl = TextEditingController();
-    var syncToMaiMemo = widget.controller.settings.maimemoToken.trim().isNotEmpty;
+    var syncToMaiMemo = widget.controller.settings.maimemoToken
+        .trim()
+        .isNotEmpty;
 
     await showFDialog<void>(
       context: context,
@@ -657,8 +661,9 @@ class _AiChatPageState extends State<AiChatPage> {
     required List<WritingIssue> issues,
     String? feedback,
   }) async {
-    final fixCount =
-        issues.where((i) => i.kind == WritingIssueKind.correction).length;
+    final fixCount = issues
+        .where((i) => i.kind == WritingIssueKind.correction)
+        .length;
     final impCount = issues.length - fixCount;
     final summary = (fixCount > 0 && impCount > 0)
         ? '共 $fixCount 处纠正 · $impCount 处改进'
@@ -670,7 +675,7 @@ class _AiChatPageState extends State<AiChatPage> {
         builder: (context, setDialogState) {
           final colors = context.theme.colors;
           final typography = context.theme.typography;
-          final isLight = colors.brightness == Brightness.light;
+          final lx = LxColors.of(context);
           final maxH = MediaQuery.sizeOf(context).height * 0.78;
 
           return FDialog(
@@ -698,7 +703,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     Container(
                       padding: const EdgeInsets.all(11),
                       decoration: BoxDecoration(
-                        color: isLight ? kLightSubtleFill : colors.secondary,
+                        color: lx.surfaceMuted,
                         border: Border(
                           left: BorderSide(color: colors.primary, width: 3),
                         ),
@@ -838,10 +843,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final pending = issues.where((i) => !_isIssueAdded(i)).toList();
     if (pending.isEmpty) {
       if (!mounted) return;
-      showFToast(
-        context: context,
-        title: const Text('这些问答均已加入卡片'),
-      );
+      showFToast(context: context, title: const Text('这些问答均已加入卡片'));
       return;
     }
     for (final issue in pending) {
@@ -936,131 +938,136 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Future<void> _showSessionSwitcherDialog() async {
-    await showFDialog<void>(
-      context: context,
-      builder: (context, style, animation) => StatefulBuilder(
-        builder: (context, setDialogState) => FDialog(
-          style: style,
-          animation: animation,
-          title: const Text('切换或新建对话'),
-          body: SizedBox(
-            width: 360,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('快速开局', style: context.theme.typography.xs),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final sc in _scenarios)
-                        FButton(
-                          size: FButtonSizeVariant.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          variant: FButtonVariant.outline,
-                          onPress: () {
-                            Navigator.of(context).pop();
-                            _createSession(
-                              sc,
-                              groupName: _selectedGroup == '全部'
-                                  ? '默认分组'
-                                  : _selectedGroup,
-                            );
-                          },
-                          child: Text('+ $sc'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      for (final g in _allGroups)
-                        FButton(
-                          size: FButtonSizeVariant.xs,
-                          mainAxisSize: MainAxisSize.min,
-                          variant: _selectedGroup == g
-                              ? FButtonVariant.primary
-                              : FButtonVariant.ghost,
-                          onPress: () {
-                            setState(() => _selectedGroup = g);
-                            setDialogState(() {});
-                          },
-                          child: Text(g),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  for (final s in _visibleSessions)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: FButton(
-                        size: FButtonSizeVariant.sm,
-                        variant: s.id == _activeSession?.id
-                            ? FButtonVariant.primary
-                            : FButtonVariant.outline,
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        onPress: () {
-                          setState(() {
-                            _activeSession = s;
-                            _selectedScenario = s.scenario;
-                            _clearAssistantPanel();
-                          });
-                          _loadMessages(s.id);
-                          Navigator.of(context).pop();
-                        },
-                        child: Expanded(
-                          child: Text(
-                            '${s.title} · ${s.scenario}',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+  void _selectSession(ChatSession s) {
+    setState(() {
+      _activeSession = s;
+      _selectedScenario = s.scenario;
+      _clearAssistantPanel();
+    });
+    _loadMessages(s.id);
+  }
+
+  Future<void> _quickStart(String scenario) => _createSession(
+    scenario,
+    groupName: _selectedGroup == '全部' ? '默认分组' : _selectedGroup,
+  );
+
+  int _groupCount(String group) => group == '全部'
+      ? _sessions.length
+      : _sessions.where((s) => s.groupName == group).length;
+
+  Future<void> _showSessionSheet() {
+    return showLxSheet<void>(
+      context,
+      title: '对话列表',
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final active = _activeSession;
+          final sessions = _visibleSessions;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _groupChips(onChanged: () => setSheetState(() {})),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 48,
+                child: FButton(
+                  onPress: () {
+                    Navigator.of(sheetContext).pop();
+                    _showCustomSessionDialog();
+                  },
+                  prefix: const Icon(FIcons.plus, size: 16),
+                  child: const Text('新建对话'),
+                ),
               ),
-            ),
-          ),
-          actions: [
-            FButton(
-              variant: FButtonVariant.outline,
-              onPress: () => Navigator.of(context).pop(),
-              child: const Text('关闭'),
-            ),
-            FButton(
-              onPress: () {
-                Navigator.of(context).pop();
-                _showCustomSessionDialog();
-              },
-              child: const Text('自定义对话'),
-            ),
-          ],
-        ),
+              const SizedBox(height: 12),
+              for (final s in sessions)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _SessionTile(
+                    session: s,
+                    selected: s.id == active?.id,
+                    compact: true,
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      _selectSession(s);
+                    },
+                    onDelete: s.id == active?.id && _sessions.length > 1
+                        ? () {
+                            Navigator.of(sheetContext).pop();
+                            _deleteCurrentSession();
+                          }
+                        : null,
+                  ),
+                ),
+              const SizedBox(height: 12),
+              const LxSectionTitle('快速开局'),
+              _scenarioChips(afterPick: () => Navigator.of(sheetContext).pop()),
+            ],
+          );
+        },
       ),
+    );
+  }
+
+  KeyEventResult _handleComposerKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter || HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    // Let IME composition commit with Enter instead of sending.
+    if (_inputController.value.composing.isValid) {
+      return KeyEventResult.ignored;
+    }
+    _sendMessage();
+    return KeyEventResult.handled;
+  }
+
+  Widget _groupChips({VoidCallback? onChanged}) {
+    return LxChipBar(
+      children: [
+        for (final g in _allGroups)
+          LxChip(
+            label: g,
+            count: _groupCount(g),
+            selected: _selectedGroup == g,
+            onTap: () {
+              setState(() => _selectedGroup = g);
+              onChanged?.call();
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _scenarioChips({VoidCallback? afterPick}) {
+    return LxChipBar(
+      children: [
+        for (final sc in _scenarios)
+          LxChip(
+            label: sc,
+            icon: FIcons.plus,
+            onTap: () {
+              afterPick?.call();
+              _quickStart(sc);
+            },
+          ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final glass = isGlassMode(widget.controller.settings);
-    final isLight = isLightSurface(context, glass);
-    final level = widget.controller.settings.englishLevel;
-    final hasCustomPrompt =
-        (_activeSession?.systemPrompt.trim().isNotEmpty ?? false);
-
+    final compact = LxScope.of(context).compact;
     return LayoutBuilder(
       builder: (context, constraints) {
         final isWide = constraints.maxWidth >= 960;
-        final isMobile = constraints.maxWidth < 640;
-        final streamPadH = isWide ? 24.0 : 12.0;
-
+        final showRail = !compact && isWide && _showSessionRail;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1068,157 +1075,18 @@ class _AiChatPageState extends State<AiChatPage> {
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               alignment: Alignment.centerLeft,
-              child: isWide && _showSessionRail
-                  ? _buildSessionRail(context, glass: glass, isLight: isLight)
+              child: showRail
+                  ? _buildSessionRail(context)
                   : const SizedBox.shrink(),
             ),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildTopHeader(
-                    context,
-                    isWide: isWide,
-                    isMobile: isMobile,
-                    glass: glass,
-                    isLight: isLight,
-                    level: level,
-                    hasCustomPrompt: hasCustomPrompt,
-                  ),
-                  if (_maimemoTargetWords.isNotEmpty)
-                    Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: streamPadH,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isLight
-                            ? const Color(0xFFF8FAFC)
-                            : colors.secondary.withValues(alpha: 0.25),
-                        border: Border(
-                          bottom: BorderSide(
-                            color: isLight ? kLightBorder : colors.border,
-                          ),
-                        ),
-                      ),
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 780),
-                          child: Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                '本轮目标词汇：',
-                                style: typography.xs.copyWith(
-                                  color: colors.mutedForeground,
-                                ),
-                              ),
-                              for (final w in _maimemoTargetWords)
-                                FBadge(
-                                  variant: FBadgeVariant.outline,
-                                  child: Text(w),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  Expanded(
-                    child: TweenAnimationBuilder<double>(
-                      key: ValueKey(_activeSession?.id ?? -1),
-                      tween: Tween(begin: 0.0, end: 1.0),
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      builder: (context, value, child) => Opacity(
-                        opacity: value,
-                        child: Transform.translate(
-                          offset: Offset(0, (1 - value) * 10),
-                          child: child,
-                        ),
-                      ),
-                      child: ListView.separated(
-                        controller: _scrollController,
-                        padding: EdgeInsets.symmetric(
-                          horizontal: streamPadH,
-                          vertical: 20,
-                        ),
-                        itemCount: _messages.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 18),
-                        itemBuilder: (context, index) {
-                          String? prevUser;
-                          for (var k = index - 1; k >= 0; k--) {
-                            if (_messages[k].role == 'user') {
-                              prevUser = _messages[k].content;
-                              break;
-                            }
-                          }
-                          return Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 780),
-                              child: _buildBubble(
-                                context,
-                                _messages[index],
-                                isMobile: isMobile,
-                                viewportWidth: constraints.maxWidth,
-                                precedingUserText: prevUser,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.bottomCenter,
-                    child: (_assisting ||
-                            _polishResult != null ||
-                            _evalResult != null ||
-                            _suggestions.isNotEmpty)
-                        ? Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              streamPadH,
-                              6,
-                              streamPadH,
-                              4,
-                            ),
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 780),
-                                child: _buildAssistantPanel(
-                                  context,
-                                  colors,
-                                  typography,
-                                ),
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      streamPadH,
-                      6,
-                      streamPadH,
-                      16,
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 780),
-                        child: _buildComposer(
-                          context,
-                          glass: glass,
-                          isLight: isLight,
-                          isMobile: isMobile,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, chat) => _buildChatColumn(
+                  context,
+                  width: chat.maxWidth,
+                  compact: compact,
+                  isWide: isWide,
+                ),
               ),
             ),
           ],
@@ -1227,356 +1095,283 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Widget _buildSessionRail(
+  Widget _buildChatColumn(
     BuildContext context, {
-    required bool glass,
-    required bool isLight,
+    required double width,
+    required bool compact,
+    required bool isWide,
   }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final visibleSessions = _visibleSessions;
-    final borderColor = isLight ? kLightBorder : colors.border;
+    final pad = compact ? 16.0 : 28.0;
+    final contentWidth = min(width - pad * 2, _kChatMaxWidth);
+    final bubbleMaxWidth = compact ? contentWidth * 0.85 : contentWidth * 0.7;
+    final level = widget.controller.settings.englishLevel;
+    final session = _activeSession;
+    final hasCustomPrompt = session?.systemPrompt.trim().isNotEmpty ?? false;
+    final scenarioLabel =
+        '${session?.scenario ?? _selectedScenario} · $level'
+        '${hasCustomPrompt ? ' · Prompt' : ''}';
 
-    return Container(
-      width: 232,
-      decoration: BoxDecoration(
-        color: glass
-            ? Colors.transparent
-            : (isLight ? const Color(0xFFFAFBFD) : colors.background),
-        border: Border(right: BorderSide(color: borderColor)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeader(
+          context,
+          compact: compact,
+          isWide: isWide,
+          scenarioLabel: scenarioLabel,
+        ),
+        if (_maimemoTargetWords.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
-            child: Row(
-              children: [
-                Text(
-                  '对话列表',
-                  style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  variant: FButtonVariant.outline,
-                  prefix: const Icon(FIcons.plus, size: 12),
-                  onPress: () => _showCustomSessionDialog(),
-                  child: const Text('新建'),
-                ),
-              ],
-            ),
+            padding: EdgeInsets.fromLTRB(pad, 4, pad, 8),
+            child: _centered(_buildTargetWords(context)),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                for (final g in _allGroups)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: _selectedGroup == g
-                          ? FButtonVariant.secondary
-                          : FButtonVariant.ghost,
-                      onPress: () => setState(() => _selectedGroup = g),
-                      child: Text(g),
+        Expanded(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey(session?.id ?? -1),
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Opacity(
+              opacity: value,
+              child: Transform.translate(
+                offset: Offset(0, (1 - value) * 10),
+                child: child,
+              ),
+            ),
+            child: _messages.isEmpty
+                ? _buildEmptyConversation(context, pad: pad)
+                : ListView.separated(
+                    controller: _scrollController,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: pad,
+                      vertical: 16,
                     ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Container(height: 1, color: borderColor),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(10),
-              itemCount: visibleSessions.length,
-              separatorBuilder: (_, _) => const SizedBox(height: 4),
-              itemBuilder: (context, index) {
-                final s = visibleSessions[index];
-                final selected = s.id == _activeSession?.id;
-                return MouseRegion(
-                  cursor: SystemMouseCursors.click,
-                  child: GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _activeSession = s;
-                        _selectedScenario = s.scenario;
-                        _clearAssistantPanel();
-                      });
-                      _loadMessages(s.id);
-                    },
-                    behavior: HitTestBehavior.opaque,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? (isLight
-                                ? const Color(0xFFEEF4FF)
-                                : colors.secondary)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  s.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: typography.sm.copyWith(
-                                    fontWeight: selected
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: selected && isLight
-                                        ? const Color(0xFF1D4ED8)
-                                        : colors.foreground,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${s.scenario} · ${s.groupName}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: typography.xs.copyWith(
-                                    color: colors.mutedForeground,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (selected && _sessions.length > 1)
-                            FButton.icon(
-                              size: FButtonSizeVariant.xs,
-                              variant: FButtonVariant.ghost,
-                              onPress: _deleteCurrentSession,
-                              child: Icon(
-                                FIcons.trash2,
-                                size: 13,
-                                color: colors.mutedForeground,
+                    itemCount: _messages.length,
+                    separatorBuilder: (_, _) =>
+                        SizedBox(height: compact ? 16 : 20),
+                    itemBuilder: (context, index) {
+                      String? prevUser;
+                      for (var k = index - 1; k >= 0; k--) {
+                        if (_messages[k].role == 'user') {
+                          prevUser = _messages[k].content;
+                          break;
+                        }
+                      }
+                      final msg = _messages[index];
+                      return _centered(
+                        msg.role == 'user'
+                            ? _buildUserMessage(
+                                context,
+                                msg,
+                                maxBubbleWidth: bubbleMaxWidth,
+                              )
+                            : _buildAiMessage(
+                                context,
+                                msg,
+                                maxBubbleWidth: bubbleMaxWidth,
+                                precedingUserText: prevUser,
                               ),
-                            ),
-                        ],
-                      ),
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
-          Container(height: 1, color: borderColor),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '快速开局',
-                  style: typography.xs.copyWith(
-                    color: colors.mutedForeground,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final sc in _scenarios)
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: FButtonVariant.outline,
-                        onPress: () => _createSession(
-                          sc,
-                          groupName: _selectedGroup == '全部'
-                              ? '默认分组'
-                              : _selectedGroup,
-                        ),
-                        child: Text(sc),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.bottomCenter,
+          child:
+              (_assisting ||
+                  _polishResult != null ||
+                  _evalResult != null ||
+                  _suggestions.isNotEmpty)
+              ? Padding(
+                  padding: EdgeInsets.fromLTRB(pad, 6, pad, 4),
+                  child: _centered(_buildAssistantPanel(context)),
+                )
+              : const SizedBox.shrink(),
+        ),
+        _buildComposer(context, compact: compact, pad: pad),
+      ],
+    );
+  }
+
+  Widget _centered(Widget child) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _kChatMaxWidth),
+        child: child,
+      ),
+    );
+  }
+
+  /// "日常对话 · 1" + "日常对话 · B1" → "日常对话 · 1 · B1" (drops parts already in the title).
+  static String _compactSubtitle(String sessionTitle, String scenarioLabel) {
+    final extra = scenarioLabel
+        .split(' · ')
+        .where((p) => p.isNotEmpty && !sessionTitle.contains(p))
+        .join(' · ');
+    return extra.isEmpty ? sessionTitle : '$sessionTitle · $extra';
+  }
+
+  Widget _buildHeader(
+    BuildContext context, {
+    required bool compact,
+    required bool isWide,
+    required String scenarioLabel,
+  }) {
+    final session = _activeSession;
+    final sessionTitle = session?.title ?? 'AI 英语对话';
+    final hasWords = _maimemoTargetWords.isNotEmpty;
+    final sheetMode = compact || !isWide;
+    return LxPageHeader(
+      title: compact ? 'AI对话' : sessionTitle,
+      subtitle: compact
+          ? _compactSubtitle(sessionTitle, scenarioLabel)
+          : scenarioLabel,
+      leading: LxIconAction(
+        icon: FIcons.history,
+        tooltip: '对话列表',
+        onPress: sheetMode
+            ? _showSessionSheet
+            : () => setState(() => _showSessionRail = !_showSessionRail),
+      ),
+      actions: [
+        LxIconAction(
+          icon: FIcons.bookOpen,
+          tooltip: '墨墨词',
+          active: hasWords,
+          badge: hasWords ? '${_maimemoTargetWords.length}' : null,
+          onPress: _loadingMaiMemoWords ? null : _showMaiMemoPickerDialog,
+        ),
+        if (session != null)
+          LxIconAction(
+            icon: FIcons.settings2,
+            tooltip: '编辑',
+            onPress: () => _showCustomSessionDialog(editing: session),
           ),
+        LxIconAction(
+          icon: FIcons.plus,
+          tooltip: '新对话',
+          filled: true,
+          onPress: () => _showCustomSessionDialog(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTargetWords(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return _Panel(
+      radius: BorderRadius.circular(LxRadius.md),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      tone: lx.accentSoft,
+      borderColor: lx.accentSoft,
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('本轮目标词汇：', style: typography.xs.copyWith(color: lx.textMuted)),
+          for (final w in _maimemoTargetWords)
+            FBadge(variant: FBadgeVariant.outline, child: Text(w)),
         ],
       ),
     );
   }
 
-  Widget _buildTopHeader(
-    BuildContext context, {
-    required bool isWide,
-    required bool isMobile,
-    required bool glass,
-    required bool isLight,
-    required String level,
-    required bool hasCustomPrompt,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final borderColor = isLight ? kLightBorder : colors.border;
+  Widget _buildEmptyConversation(BuildContext context, {required double pad}) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(pad, 16, pad, 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const LxEmptyState(
+                icon: FIcons.botMessageSquare,
+                title: '开始一段英语对话',
+                message: '先选一个场景，AI 会用英语和你聊天，并在旁边给出纠错与表达建议。',
+              ),
+              const SizedBox(height: 8),
+              const LxSectionTitle('快速开局'),
+              _scenarioChips(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
-    if (isMobile) {
-      return Container(
-        height: 50,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        decoration: BoxDecoration(
-          color: glass
-              ? Colors.transparent
-              : (isLight ? kLightCard : colors.background),
-          border: Border(bottom: BorderSide(color: borderColor)),
-        ),
-        child: Row(
-          children: [
-            FButton.icon(
-              size: FButtonSizeVariant.xs,
-              variant: FButtonVariant.ghost,
-              onPress: _showSessionSwitcherDialog,
-              child: const Icon(FIcons.history, size: 16),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _activeSession?.title ?? 'AI 英语对话',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                  Text(
-                    '${_activeSession?.scenario ?? _selectedScenario} · $level',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.xs.copyWith(
-                      color: colors.mutedForeground,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            FButton(
-              size: FButtonSizeVariant.xs,
-              mainAxisSize: MainAxisSize.min,
-              variant: _maimemoTargetWords.isNotEmpty
-                  ? FButtonVariant.primary
-                  : FButtonVariant.ghost,
-              prefix: const Icon(FIcons.bookOpen, size: 13),
-              onPress: _loadingMaiMemoWords ? null : _showMaiMemoPickerDialog,
-              child: Text(
-                _maimemoTargetWords.isEmpty
-                    ? '词'
-                    : '${_maimemoTargetWords.length}',
-              ),
-            ),
-            if (_activeSession != null)
-              FButton.icon(
-                size: FButtonSizeVariant.xs,
-                variant: FButtonVariant.ghost,
-                onPress: () => _showCustomSessionDialog(editing: _activeSession),
-                child: const Icon(FIcons.settings, size: 15),
-              ),
-            FButton.icon(
-              size: FButtonSizeVariant.xs,
-              variant: FButtonVariant.outline,
-              onPress: () => _showCustomSessionDialog(),
-              child: const Icon(FIcons.plus, size: 15),
-            ),
-          ],
-        ),
-      );
-    }
+  Widget _buildSessionRail(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final sessions = _visibleSessions;
+    final active = _activeSession;
 
     return Container(
-      height: 54,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      width: 232,
       decoration: BoxDecoration(
-        color: glass
-            ? Colors.transparent
-            : (isLight ? kLightCard : colors.background),
-        border: Border(bottom: BorderSide(color: borderColor)),
+        border: Border(right: BorderSide(color: lx.border)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          FButton.icon(
-            size: FButtonSizeVariant.xs,
-            variant: FButtonVariant.ghost,
-            onPress: isWide
-                ? () => setState(() => _showSessionRail = !_showSessionRail)
-                : _showSessionSwitcherDialog,
-            child: const Icon(FIcons.history, size: 16),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              _activeSession?.title ?? 'AI 英语对话',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: typography.md.copyWith(fontWeight: FontWeight.w600),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 10, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '对话列表',
+                    style: typography.sm.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: lx.text,
+                    ),
+                  ),
+                ),
+                LxIconAction(
+                  icon: FIcons.plus,
+                  tooltip: '新建对话',
+                  onPress: () => _showCustomSessionDialog(),
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 8),
-          FBadge(
-            variant: FBadgeVariant.secondary,
-            child: Text('${_activeSession?.scenario ?? _selectedScenario} · $level'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: _groupChips(),
           ),
-          if (hasCustomPrompt) ...[
-            const SizedBox(width: 6),
-            FBadge(
-              variant: FBadgeVariant.outline,
-              child: const Text('Prompt'),
-            ),
-          ],
-          const Spacer(),
-          FButton(
-            size: FButtonSizeVariant.xs,
-            mainAxisSize: MainAxisSize.min,
-            variant: _maimemoTargetWords.isNotEmpty
-                ? FButtonVariant.primary
-                : FButtonVariant.ghost,
-            prefix: const Icon(FIcons.bookOpen, size: 13),
-            onPress: _loadingMaiMemoWords ? null : _showMaiMemoPickerDialog,
-            child: Text(
-              _loadingMaiMemoWords
-                  ? '读取中...'
-                  : (_maimemoTargetWords.isEmpty
-                      ? '墨墨词'
-                      : '墨墨词 (${_maimemoTargetWords.length})'),
+          Container(height: 1, color: lx.border),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(10),
+              itemCount: sessions.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 4),
+              itemBuilder: (context, index) {
+                final s = sessions[index];
+                final selected = s.id == active?.id;
+                return _SessionTile(
+                  session: s,
+                  selected: selected,
+                  compact: false,
+                  onTap: () => _selectSession(s),
+                  onDelete: selected && _sessions.length > 1
+                      ? _deleteCurrentSession
+                      : null,
+                );
+              },
             ),
           ),
-          if (_activeSession != null) ...[
-            const SizedBox(width: 4),
-            FButton(
-              size: FButtonSizeVariant.xs,
-              mainAxisSize: MainAxisSize.min,
-              variant: FButtonVariant.ghost,
-              onPress: () => _showCustomSessionDialog(editing: _activeSession),
-              child: const Text('编辑'),
+          Container(height: 1, color: lx.border),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [const LxSectionTitle('快速开局'), _scenarioChips()],
             ),
-          ],
-          const SizedBox(width: 6),
-          FButton(
-            size: FButtonSizeVariant.xs,
-            mainAxisSize: MainAxisSize.min,
-            variant: FButtonVariant.outline,
-            prefix: const Icon(FIcons.plus, size: 13),
-            onPress: () => _showCustomSessionDialog(),
-            child: const Text('新对话'),
           ),
         ],
       ),
@@ -1585,654 +1380,634 @@ class _AiChatPageState extends State<AiChatPage> {
 
   Widget _buildComposer(
     BuildContext context, {
-    required bool glass,
-    required bool isLight,
-    required bool isMobile,
+    required bool compact,
+    required double pad,
   }) {
-    final colors = context.theme.colors;
-    return GlassSurface(
-      glass: glass,
-      blur: 16,
-      radius: isMobile ? 16 : 20,
-      padding: isMobile
-          ? const EdgeInsets.fromLTRB(10, 8, 8, 8)
-          : const EdgeInsets.fromLTRB(14, 10, 10, 10),
-      tint: glass
-          ? const Color(0x99171B2B)
-          : (isLight ? kLightCard : colors.secondary.withValues(alpha: 0.45)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FTextField(
-            control: FTextFieldControl.managed(controller: _inputController),
-            hint: isMobile
-                ? '输入英文或中英草稿...'
-                : '输入英文或中英混合草稿，按 Enter 发送...',
-            onSubmit: (_) => _sendMessage(),
-          ),
-          const SizedBox(height: 8),
-          Row(
+    final assist = LxChipBar(
+      children: [
+        LxChip(
+          label: compact ? '润色' : '纠正润色',
+          icon: FIcons.sparkles,
+          onTap: _assisting ? null : _runPolish,
+        ),
+        LxChip(
+          label: compact ? '评估' : '表达评估',
+          icon: FIcons.check,
+          onTap: _assisting ? null : _runEvaluate,
+        ),
+        LxChip(
+          label: compact ? '接话' : '帮我接话',
+          icon: FIcons.messageSquare,
+          onTap: _assisting ? null : _runSuggestReplies,
+        ),
+      ],
+    );
+    final field = Focus(
+      onKeyEvent: _handleComposerKey,
+      child: FTextField.multiline(
+        control: FTextFieldControl.managed(controller: _inputController),
+        minLines: 1,
+        maxLines: 5,
+        hint: compact ? '输入英文或中英草稿...' : '输入英文或中英混合草稿，按 Enter 发送...',
+        textInputAction: TextInputAction.send,
+        onSubmit: (_) => _sendMessage(),
+      ),
+    );
+    final send = _SendButton(
+      busy: _sending,
+      onTap: _sending ? null : _sendMessage,
+    );
+
+    final body = compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: isMobile ? 2 : 4,
-                  runSpacing: 4,
-                  children: [
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: FButtonVariant.ghost,
-                      onPress: _assisting ? null : _runPolish,
-                      prefix: const Icon(FIcons.sparkles, size: 13),
-                      child: Text(isMobile ? '润色' : '纠正润色'),
-                    ),
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: FButtonVariant.ghost,
-                      onPress: _assisting ? null : _runEvaluate,
-                      prefix: const Icon(FIcons.check, size: 13),
-                      child: Text(isMobile ? '评估' : '表达评估'),
-                    ),
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: FButtonVariant.ghost,
-                      onPress: _assisting ? null : _runSuggestReplies,
-                      prefix: const Icon(FIcons.messageSquare, size: 13),
-                      child: Text(isMobile ? '接话' : '帮我接话'),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: MainAxisSize.min,
-                onPress: _sending ? null : _sendMessage,
-                prefix: _sending
-                    ? const FCircularProgress(
-                        size: FCircularProgressSizeVariant.sm,
-                      )
-                    : const Icon(FIcons.send, size: 14),
-                child: Text(_sending ? '回复中' : '发送'),
+              assist,
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(child: field),
+                  const SizedBox(width: 8),
+                  send,
+                ],
               ),
             ],
-          ),
-        ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field,
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: assist),
+                  const SizedBox(width: 12),
+                  send,
+                ],
+              ),
+            ],
+          );
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, compact ? 12 : 16),
+      child: _centered(
+        _Panel(
+          radius: BorderRadius.circular(LxRadius.xl),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          child: body,
+        ),
       ),
     );
   }
 
-  Widget _buildBubble(
+  Widget _avatar(LxColors lx) {
+    return Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: lx.accentSoft, shape: BoxShape.circle),
+      child: Icon(FIcons.botMessageSquare, size: 15, color: lx.accent),
+    );
+  }
+
+  Widget _buildUserMessage(
     BuildContext context,
     ChatMessage msg, {
-    required bool isMobile,
-    required double viewportWidth,
-    String? precedingUserText,
+    required double maxBubbleWidth,
   }) {
-    final colors = context.theme.colors;
+    final lx = LxColors.of(context);
     final typography = context.theme.typography;
-    final glass = isGlassMode(widget.controller.settings);
-    final isLight = isLightSurface(context, glass);
-    final isUser = msg.role == 'user';
     final time = _formatTime(msg.createdAt);
-    final translated = _translations[msg.id];
-    final isTranslating = _translatingIds.contains(msg.id);
-    final hasCorrectionSection =
-        msg.issues.isNotEmpty ||
-        (msg.feedback != null && msg.feedback!.trim().isNotEmpty);
-    final showCorrections = !_collapsedCorrectionIds.contains(msg.id);
-    final bubbleMaxW = isMobile
-        ? (viewportWidth - 44).clamp(240.0, 340.0)
-        : 560.0;
+    final extracted = _userMessagePoints[msg.id];
+    final extracting = _extractingUserMsgIds.contains(msg.id);
+    final allAdded =
+        extracted != null &&
+        extracted.isNotEmpty &&
+        extracted.every(_isIssueAdded);
 
-    if (isUser) {
-      final extracted = _userMessagePoints[msg.id];
-      final extracting = _extractingUserMsgIds.contains(msg.id);
-
-      return Align(
-        alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: bubbleMaxW),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  color: isLight ? const Color(0xFF1E293B) : colors.primary,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(18),
-                    topRight: Radius.circular(18),
-                    bottomLeft: Radius.circular(18),
-                    bottomRight: Radius.circular(6),
-                  ),
-                ),
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: _Panel(
+                radius: _userBubbleRadius,
+                tone: lx.accentFill,
+                borderColor: lx.accentFill,
+                padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
                 child: Text(
                   msg.content,
                   style: typography.md.copyWith(
-                    color: isLight ? Colors.white : colors.primaryForeground,
+                    color: lx.onAccent,
                     height: 1.55,
                   ),
                 ),
               ),
-              const SizedBox(height: 4),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FButton(
-                    size: FButtonSizeVariant.xs,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.ghost,
-                    onPress: extracting
-                        ? null
-                        : () => _extractUserKnowledgePoints(msg),
-                    prefix: extracting
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : Icon(
-                            FIcons.sparkles,
-                            size: 12,
-                            color: colors.mutedForeground,
-                          ),
-                    child: Text(
-                      extracting
-                          ? '拆解中...'
-                          : (extracted == null
-                              ? '拆解知识点'
-                              : '重新拆解 (${extracted.length})'),
-                      style: typography.xs.copyWith(
-                        color: colors.mutedForeground,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _PillAction(
+                  icon: FIcons.sparkles,
+                  label: extracting
+                      ? '拆解中...'
+                      : (extracted == null
+                            ? '拆解知识点'
+                            : '重新拆解 (${extracted.length})'),
+                  onTap: extracting
+                      ? null
+                      : () => _extractUserKnowledgePoints(msg),
+                ),
+                if (time.isNotEmpty)
+                  Text(
+                    time,
+                    style: typography.xs.copyWith(color: lx.textSubtle),
+                  ),
+              ],
+            ),
+            if (extracted != null && extracted.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              if (extracted.length >= 2)
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _PillAction(
+                      icon: FIcons.eye,
+                      label: '对照原句查看 ${extracted.length} 个知识点',
+                      onTap: () => _showIssuesInspectorDialog(
+                        originalSentence: msg.content,
+                        issues: extracted,
                       ),
                     ),
-                  ),
-                  if (time.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      time,
-                      style: typography.xs.copyWith(
-                        color: colors.mutedForeground,
-                      ),
+                    _PillAction(
+                      icon: allAdded ? FIcons.check : FIcons.plus,
+                      label: allAdded ? '已全部加入卡片' : '全部收入卡片',
+                      active: allAdded,
+                      onTap: allAdded
+                          ? null
+                          : () => _saveAllIssuesAsCards(extracted),
                     ),
                   ],
-                ],
-              ),
-              if (extracted != null && extracted.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                if (extracted.length >= 2)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    alignment: WrapAlignment.end,
-                    children: [
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: FButtonVariant.outline,
-                        prefix: const Icon(FIcons.eye, size: 12),
-                        onPress: () => _showIssuesInspectorDialog(
-                          originalSentence: msg.content,
-                          issues: extracted,
-                        ),
-                        child: Text('对照原句查看 ${extracted.length} 个知识点'),
-                      ),
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: FButtonVariant.secondary,
-                        prefix: Icon(
-                          extracted.every(_isIssueAdded)
-                              ? FIcons.check
-                              : FIcons.plus,
-                          size: 12,
-                        ),
-                        onPress: extracted.every(_isIssueAdded)
-                            ? null
-                            : () => _saveAllIssuesAsCards(extracted),
-                        child: Text(
-                          extracted.every(_isIssueAdded)
-                              ? '已全部加入卡片'
-                              : '全部收入卡片',
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  _buildChatIssueBox(context, 0, extracted.first),
-              ],
+                )
+              else
+                _buildChatIssueBox(context, 0, extracted.first),
             ],
-          ),
+          ],
         ),
-      );
-    }
+      ),
+    );
+  }
+
+  Widget _buildAiMessage(
+    BuildContext context,
+    ChatMessage msg, {
+    required double maxBubbleWidth,
+    String? precedingUserText,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final translated = _translations[msg.id];
+    final isTranslating = _translatingIds.contains(msg.id);
+    final hasCorrection =
+        msg.issues.isNotEmpty || (msg.feedback?.trim().isNotEmpty ?? false);
+    final showCorrections = !_collapsedCorrectionIds.contains(msg.id);
+    final time = _formatTime(msg.createdAt);
+    final correctionLabel = msg.issues.isNotEmpty
+        ? (showCorrections
+              ? '收起纠错 (${msg.issues.length})'
+              : '纠错 (${msg.issues.length})')
+        : (showCorrections ? '收起提示' : '提示');
 
     return Align(
       alignment: Alignment.centerLeft,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 620),
+        constraints: BoxConstraints(maxWidth: maxBubbleWidth),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: isLight
-                        ? const Color(0xFFEEF2FF)
-                        : colors.secondary,
-                    borderRadius: BorderRadius.circular(10),
-                    border: isLight ? null : Border.all(color: colors.border),
-                  ),
-                  child: Icon(
-                    FIcons.botMessageSquare,
-                    size: 15,
-                    color: isLight
-                        ? const Color(0xFF4F46E5)
-                        : colors.foreground,
-                  ),
-                ),
-                const SizedBox(width: 10),
+                _avatar(lx),
+                const SizedBox(width: 8),
                 Flexible(
-                  child: GlassSurface(
-                    glass: glass,
-                    blur: 12,
-                    radius: 16,
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                    tint: glass
-                        ? const Color(0x8A171B2A)
-                        : (isLight ? kLightCard : colors.background),
+                  child: _Panel(
+                    radius: _aiBubbleRadius,
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Pure immersive English conversation ONLY
+                        // Immersive English only; translation is opt-in.
                         Text(
                           msg.content,
-                          style: typography.md.copyWith(height: 1.6),
+                          style: typography.md.copyWith(
+                            height: 1.6,
+                            color: lx.text,
+                          ),
                         ),
                         if (translated != null) ...[
                           const SizedBox(height: 10),
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
+                              horizontal: 12,
+                              vertical: 9,
                             ),
                             decoration: BoxDecoration(
-                              color: isLight
-                                  ? kLightSubtleFill
-                                  : colors.secondary,
+                              color: lx.surfaceMuted,
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               translated,
                               style: typography.sm.copyWith(
-                                color: colors.mutedForeground,
+                                color: lx.textMuted,
+                                height: 1.5,
                               ),
                             ),
                           ),
                         ],
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 4,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            FButton(
-                              size: FButtonSizeVariant.xs,
-                              mainAxisSize: MainAxisSize.min,
-                              variant: FButtonVariant.ghost,
-                              onPress: () => _toggleTranslateMessage(msg),
-                              child: Text(
-                                isTranslating
-                                    ? '翻译中...'
-                                    : (translated == null ? '译文' : '收起译文'),
-                              ),
-                            ),
-                            FButton(
-                              size: FButtonSizeVariant.xs,
-                              mainAxisSize: MainAxisSize.min,
-                              variant: FButtonVariant.ghost,
-                              onPress: () =>
-                                  _showQuickAddWordDialog(msg.content),
-                              child: const Text('收词'),
-                            ),
-                            if (hasCorrectionSection)
-                              FButton(
-                                size: FButtonSizeVariant.xs,
-                                mainAxisSize: MainAxisSize.min,
-                                variant: showCorrections
-                                    ? FButtonVariant.secondary
-                                    : FButtonVariant.ghost,
-                                onPress: () => setState(() {
-                                  if (showCorrections) {
-                                    _collapsedCorrectionIds.add(msg.id);
-                                  } else {
-                                    _collapsedCorrectionIds.remove(msg.id);
-                                  }
-                                }),
-                                child: Text(
-                                  msg.issues.isNotEmpty
-                                      ? (showCorrections
-                                          ? '收起纠错 (${msg.issues.length})'
-                                          : '纠错 (${msg.issues.length})')
-                                      : (showCorrections ? '收起提示' : '提示'),
-                                ),
-                              ),
-                            if (time.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(left: 4),
-                                child: Text(
-                                  time,
-                                  style: typography.xs.copyWith(
-                                    color: colors.mutedForeground,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
                       ],
                     ),
                   ),
                 ),
               ],
             ),
-            // Separate correction & Q&A drawer below the immersive bubble
-            if (hasCorrectionSection && showCorrections) ...[
-              const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(left: 36, top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _PillAction(
+                    icon: FIcons.languages,
+                    label: isTranslating
+                        ? '翻译中...'
+                        : (translated == null ? '译文' : '收起译文'),
+                    active: translated != null,
+                    onTap: isTranslating
+                        ? null
+                        : () => _toggleTranslateMessage(msg),
+                  ),
+                  _PillAction(
+                    icon: FIcons.bookPlus,
+                    label: '收词',
+                    onTap: () => _showQuickAddWordDialog(msg.content),
+                  ),
+                  if (hasCorrection)
+                    _PillAction(
+                      icon: FIcons.circleAlert,
+                      label: correctionLabel,
+                      active: showCorrections,
+                      onTap: () => setState(() {
+                        if (showCorrections) {
+                          _collapsedCorrectionIds.add(msg.id);
+                        } else {
+                          _collapsedCorrectionIds.remove(msg.id);
+                        }
+                      }),
+                    ),
+                  if (time.isNotEmpty)
+                    Text(
+                      time,
+                      style: typography.xs.copyWith(color: lx.textSubtle),
+                    ),
+                ],
+              ),
+            ),
+            if (hasCorrection && showCorrections)
               Padding(
-                padding: const EdgeInsets.only(left: 40),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (msg.feedback != null &&
-                        msg.feedback!.trim().isNotEmpty) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isLight
-                              ? kLightSubtleFill
-                              : colors.secondary.withValues(alpha: 0.55),
-                          border: Border.all(
-                            color: isLight ? kLightBorder : colors.border,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '提示：${msg.feedback!}',
-                          style: typography.xs.copyWith(
-                            color: colors.mutedForeground,
-                            height: 1.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    if (msg.issues.length >= 2)
-                      Builder(
-                        builder: (context) {
-                          final fixCount = msg.issues
-                              .where(
-                                (i) => i.kind == WritingIssueKind.correction,
-                              )
-                              .length;
-                          final impCount = msg.issues.length - fixCount;
-                          final summary = (fixCount > 0 && impCount > 0)
-                              ? '共 $fixCount 处纠正 · $impCount 处改进'
-                              : (fixCount > 0
-                                  ? '共 $fixCount 处纠正'
-                                  : '共 $impCount 处改进');
-                          return GlassSurface(
-                            glass: glass,
-                            elevated: false,
-                            radius: 12,
-                            padding: const EdgeInsets.all(12),
-                            tint: glass
-                                ? const Color(0x88171B2B)
-                                : (isLight
-                                    ? kLightCard
-                                    : colors.secondary.withValues(alpha: 0.35)),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '$summary（问答条目较多，弹窗顶部固定原句对照）',
-                                  style: typography.xs.copyWith(
-                                    color: colors.mutedForeground,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 6,
-                                  children: [
-                                    FButton(
-                                      size: FButtonSizeVariant.xs,
-                                      mainAxisSize: MainAxisSize.min,
-                                      prefix: const Icon(FIcons.eye, size: 12),
-                                      onPress: () => _showIssuesInspectorDialog(
-                                        originalSentence:
-                                            precedingUserText ?? '',
-                                        issues: msg.issues,
-                                        feedback: msg.feedback,
-                                      ),
-                                      child: Text(
-                                        '对照原句查看 (${msg.issues.length})',
-                                      ),
-                                    ),
-                                    FButton(
-                                      size: FButtonSizeVariant.xs,
-                                      mainAxisSize: MainAxisSize.min,
-                                      variant: msg.issues.every(_isIssueAdded)
-                                          ? FButtonVariant.secondary
-                                          : FButtonVariant.outline,
-                                      prefix: Icon(
-                                        msg.issues.every(_isIssueAdded)
-                                            ? FIcons.check
-                                            : FIcons.plus,
-                                        size: 12,
-                                      ),
-                                      onPress: msg.issues.every(_isIssueAdded)
-                                          ? null
-                                          : () => _saveAllIssuesAsCards(
-                                                msg.issues,
-                                              ),
-                                      child: Text(
-                                        msg.issues.every(_isIssueAdded)
-                                            ? '已全部加入卡片'
-                                            : '全部收入卡片',
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      )
-                    else
-                      for (var i = 0; i < msg.issues.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 6),
-                          child: _buildChatIssueBox(context, i, msg.issues[i]),
-                        ),
-                  ],
+                padding: const EdgeInsets.only(left: 36, top: 8),
+                child: _buildCorrectionDetails(
+                  context,
+                  msg,
+                  precedingUserText: precedingUserText,
                 ),
               ),
-            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _buildAssistantPanel(
+  Widget _buildCorrectionDetails(
     BuildContext context,
-    FColors colors,
-    FTypography typography,
-  ) {
-    return FCard(
+    ChatMessage msg, {
+    String? precedingUserText,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final feedback = msg.feedback?.trim() ?? '';
+    final fixCount = msg.issues
+        .where((i) => i.kind == WritingIssueKind.correction)
+        .length;
+    final impCount = msg.issues.length - fixCount;
+    final summary = (fixCount > 0 && impCount > 0)
+        ? '共 $fixCount 处纠正 · $impCount 处改进'
+        : (fixCount > 0 ? '共 $fixCount 处纠正' : '共 $impCount 处改进');
+    final allAdded = msg.issues.every(_isIssueAdded);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (feedback.isNotEmpty) ...[
+          _Panel(
+            radius: BorderRadius.circular(LxRadius.md),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            tone: lx.surfaceMuted,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(FIcons.lightbulb, size: 14, color: lx.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '提示：$feedback',
+                    style: typography.xs.copyWith(
+                      color: lx.textMuted,
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (msg.issues.length >= 2)
+          _Panel(
+            radius: BorderRadius.circular(LxRadius.lg),
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '$summary（问答条目较多，弹窗顶部固定原句对照）',
+                  style: typography.xs.copyWith(
+                    color: lx.textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _PillAction(
+                      icon: FIcons.eye,
+                      label: '对照原句查看 (${msg.issues.length})',
+                      onTap: () => _showIssuesInspectorDialog(
+                        originalSentence: precedingUserText ?? '',
+                        issues: msg.issues,
+                        feedback: msg.feedback,
+                      ),
+                    ),
+                    _PillAction(
+                      icon: allAdded ? FIcons.check : FIcons.plus,
+                      label: allAdded ? '已全部加入卡片' : '全部收入卡片',
+                      active: allAdded,
+                      onTap: allAdded
+                          ? null
+                          : () => _saveAllIssuesAsCards(msg.issues),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          for (var i = 0; i < msg.issues.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _buildChatIssueBox(context, i, msg.issues[i]),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildAssistantPanel(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final title = _assisting
+        ? 'AI 正在分析...'
+        : _polishResult != null
+        ? '纠正 / 润色结果'
+        : _evalResult != null
+        ? '表达评估报告'
+        : '接话灵感建议（点击填入）';
+
+    return _Panel(
+      radius: BorderRadius.circular(LxRadius.lg),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(
-                _assisting
-                    ? 'AI 正在分析...'
-                    : _polishResult != null
-                        ? '纠正 / 润色结果'
-                        : _evalResult != null
-                            ? '表达评估报告'
-                            : '接话灵感建议（点击填入）',
-                style: typography.sm.copyWith(fontWeight: FontWeight.w600),
+              Expanded(
+                child: Text(
+                  title,
+                  style: typography.sm.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: lx.text,
+                  ),
+                ),
               ),
-              const Spacer(),
-              FButton.icon(
-                size: FButtonSizeVariant.xs,
-                variant: FButtonVariant.ghost,
+              LxIconAction(
+                icon: FIcons.x,
+                tooltip: '关闭',
                 onPress: () => setState(_clearAssistantPanel),
-                child: const Icon(FIcons.x, size: 14),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          if (_assisting)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
-            )
-          else if (_polishResult != null) ...[
-            Text(
-              _polishResult!.polished,
-              style: typography.md.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _polishResult!.explanation,
-              style: typography.xs.copyWith(color: colors.mutedForeground),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  onPress: () {
-                    _inputController.text = _polishResult!.polished;
-                    setState(() => _polishResult = null);
-                  },
-                  child: const Text('一键替换到输入框'),
-                ),
-                FButton(
-                  size: FButtonSizeVariant.xs,
-                  mainAxisSize: MainAxisSize.min,
-                  variant: FButtonVariant.outline,
-                  onPress: () => _saveIssueAsCard(
-                    WritingIssue(
-                      category: WritingIssueCategory.style,
-                      original: _inputController.text.trim(),
-                      suggestion: _polishResult!.polished,
-                      explanation: _polishResult!.explanation,
-                    ),
-                  ),
-                  child: const Text('存为问答卡片'),
-                ),
-              ],
-            ),
-          ] else if (_evalResult != null) ...[
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                FBadge(
-                  variant: FBadgeVariant.secondary,
-                  child: Text('语法 ${_evalResult!.grammarScore}'),
-                ),
-                FBadge(
-                  variant: FBadgeVariant.secondary,
-                  child: Text('地道度 ${_evalResult!.naturalnessScore}'),
-                ),
-                FBadge(
-                  variant: FBadgeVariant.secondary,
-                  child: Text('词汇 ${_evalResult!.vocabScore}'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '地道改写：${_evalResult!.idiomaticRewrite}',
-              style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              _evalResult!.critique,
-              style: typography.xs.copyWith(color: colors.mutedForeground),
-            ),
-            const SizedBox(height: 8),
-            FButton(
-              size: FButtonSizeVariant.xs,
-              mainAxisSize: MainAxisSize.min,
-              variant: FButtonVariant.outline,
-              onPress: () => _saveIssueAsCard(
-                WritingIssue(
-                  category: WritingIssueCategory.style,
-                  original: _inputController.text.trim(),
-                  suggestion: _evalResult!.idiomaticRewrite,
-                  explanation: _evalResult!.critique,
-                ),
-              ),
-              child: const Text('存为问答卡片'),
-            ),
-          ] else if (_suggestions.isNotEmpty) ...[
-            for (final item in _suggestions)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: FButton(
-                  size: FButtonSizeVariant.sm,
-                  variant: FButtonVariant.outline,
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  onPress: () {
-                    _inputController.text = item.text;
-                    setState(() => _suggestions = []);
-                  },
-                  child: Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '[${item.level}] ${item.text}',
-                          style: typography.sm,
-                        ),
-                        if (item.translationZh.isNotEmpty)
-                          Text(
-                            item.translationZh,
-                            style: typography.xs.copyWith(
-                              color: colors.mutedForeground,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
+          const SizedBox(height: 6),
+          _buildAssistantBody(context),
         ],
       ),
+    );
+  }
+
+  Widget _buildAssistantBody(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+
+    if (_assisting) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 8),
+        child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
+      );
+    }
+
+    if (_polishResult != null) {
+      final polish = _polishResult!;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            polish.polished,
+            style: typography.md.copyWith(
+              fontWeight: FontWeight.w600,
+              color: lx.text,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            polish.explanation,
+            style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _panelButton(
+                context,
+                label: '一键替换到输入框',
+                onPress: () {
+                  _inputController.text = polish.polished;
+                  setState(() => _polishResult = null);
+                },
+              ),
+              _panelButton(
+                context,
+                label: '存为问答卡片',
+                outline: true,
+                onPress: () => _saveIssueAsCard(
+                  WritingIssue(
+                    category: WritingIssueCategory.style,
+                    original: _inputController.text.trim(),
+                    suggestion: polish.polished,
+                    explanation: polish.explanation,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+
+    if (_evalResult != null) {
+      final eval = _evalResult!;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _Tag(
+                label: '语法 ${eval.grammarScore}',
+                fg: lx.accent,
+                bg: lx.accentSoft,
+              ),
+              _Tag(
+                label: '地道度 ${eval.naturalnessScore}',
+                fg: lx.accent,
+                bg: lx.accentSoft,
+              ),
+              _Tag(
+                label: '词汇 ${eval.vocabScore}',
+                fg: lx.accent,
+                bg: lx.accentSoft,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '地道改写：${eval.idiomaticRewrite}',
+            style: typography.sm.copyWith(
+              fontWeight: FontWeight.w600,
+              color: lx.text,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            eval.critique,
+            style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          _panelButton(
+            context,
+            label: '存为问答卡片',
+            outline: true,
+            onPress: () => _saveIssueAsCard(
+              WritingIssue(
+                category: WritingIssueCategory.style,
+                original: _inputController.text.trim(),
+                suggestion: eval.idiomaticRewrite,
+                explanation: eval.critique,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in _suggestions)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  _inputController.text = item.text;
+                  setState(() => _suggestions = []);
+                },
+                child: _Panel(
+                  radius: BorderRadius.circular(LxRadius.md),
+                  padding: const EdgeInsets.all(12),
+                  tone: lx.surfaceMuted,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '[${item.level}] ${item.text}',
+                        style: typography.sm.copyWith(color: lx.text),
+                      ),
+                      if (item.translationZh.isNotEmpty)
+                        Text(
+                          item.translationZh,
+                          style: typography.xs.copyWith(color: lx.textMuted),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _panelButton(
+    BuildContext context, {
+    required String label,
+    required VoidCallback? onPress,
+    bool outline = false,
+  }) {
+    final compact = LxScope.of(context).compact;
+    return FButton(
+      size: compact ? FButtonSizeVariant.md : FButtonSizeVariant.xs,
+      mainAxisSize: MainAxisSize.min,
+      variant: outline ? FButtonVariant.outline : FButtonVariant.primary,
+      onPress: onPress,
+      child: Text(label),
     );
   }
 
@@ -2242,175 +2017,119 @@ class _AiChatPageState extends State<AiChatPage> {
     WritingIssue issue, {
     VoidCallback? onSaved,
   }) {
-    final colors = context.theme.colors;
+    final lx = LxColors.of(context);
     final typography = context.theme.typography;
-    final glass = isGlassMode(widget.controller.settings);
-    final isLight = isLightSurface(context, glass);
     final qa = ensureIssueQa(issue);
     final isFix = issue.kind == WritingIssueKind.correction;
-    final kindAccent =
-        isFix ? const Color(0xFFE11D48) : const Color(0xFF4F46E5);
-    final kindBg = isFix
-        ? (isLight ? const Color(0xFFFFF1F2) : const Color(0x33E11D48))
-        : (isLight ? const Color(0xFFEEF2FF) : const Color(0x336366F1));
-    final kindText = isFix
-        ? (isLight ? const Color(0xFFBE123C) : const Color(0xFFFDA4AF))
-        : (isLight ? const Color(0xFF4338CA) : const Color(0xFFA5B4FC));
+    final tone = isFix ? lx.danger : lx.warning;
+    final toneSoft = isFix ? lx.dangerSoft : lx.warningSoft;
+    final added = _isIssueAdded(issue);
 
-    return GlassSurface(
-      glass: glass,
-      elevated: false,
-      radius: 12,
+    return _Panel(
+      radius: BorderRadius.circular(LxRadius.md),
       padding: const EdgeInsets.all(12),
-      tint: glass
-          ? const Color(0x88171B2B)
-          : (isLight ? kLightCard : colors.secondary.withValues(alpha: 0.35)),
-      child: Row(
+      tone: toneSoft,
+      borderColor: tone.withValues(alpha: 0.3),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 3,
-            height: 48,
-            margin: const EdgeInsets.only(top: 2, right: 10),
-            decoration: BoxDecoration(
-              color: kindAccent,
-              borderRadius: BorderRadius.circular(2),
-            ),
+          Row(
+            children: [
+              _Tag(label: '${index + 1}', fg: tone, bg: lx.surface),
+              const SizedBox(width: 6),
+              _Tag(label: issue.kind.labelZh, fg: tone, bg: lx.surface),
+              const SizedBox(width: 6),
+              _Tag(
+                label: issue.category.labelZh,
+                fg: lx.textMuted,
+                bg: lx.surface,
+              ),
+              const Spacer(),
+              _PillAction(
+                icon: added ? FIcons.check : FIcons.plus,
+                label: added ? '已加入卡片' : '收入卡片',
+                active: added,
+                onTap: added
+                    ? null
+                    : () async {
+                        await _saveIssueAsCard(issue);
+                        onSaved?.call();
+                      },
+              ),
+            ],
           ),
-          Expanded(
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (issue.original.isNotEmpty)
+                Text(
+                  issue.original,
+                  style: typography.xs.copyWith(
+                    decoration: TextDecoration.lineThrough,
+                    color: lx.textMuted,
+                  ),
+                ),
+              Icon(FIcons.arrowRight, size: 12, color: lx.textSubtle),
+              Text(
+                issue.suggestion,
+                style: typography.xs.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: lx.success,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+          if (issue.explanation.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              issue.explanation,
+              style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: lx.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: lx.border),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    FBadge(
-                      variant: FBadgeVariant.secondary,
-                      child: Text('${index + 1}'),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: kindBg,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        issue.kind.labelZh,
-                        style: typography.xs.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: kindText,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    FBadge(
-                      variant: FBadgeVariant.outline,
-                      child: Text(issue.category.labelZh),
-                    ),
-                    const Spacer(),
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: _isIssueAdded(issue)
-                          ? FButtonVariant.secondary
-                          : FButtonVariant.ghost,
-                      prefix: Icon(
-                        _isIssueAdded(issue) ? FIcons.check : FIcons.plus,
-                        size: 12,
-                      ),
-                      onPress: _isIssueAdded(issue)
-                          ? null
-                          : () async {
-                              await _saveIssueAsCard(issue);
-                              onSaved?.call();
-                            },
-                      child: Text(_isIssueAdded(issue) ? '已加入卡片' : '收入卡片'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (issue.original.isNotEmpty)
-                      Text(
-                        issue.original,
-                        style: typography.xs.copyWith(
-                          decoration: TextDecoration.lineThrough,
-                          color: colors.mutedForeground,
-                        ),
-                      ),
-                    const Icon(FIcons.arrowRight, size: 11),
-                    Text(
-                      issue.suggestion,
-                      style: typography.xs.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: isLight
-                            ? Colors.green.shade700
-                            : Colors.green.shade400,
-                      ),
-                    ),
-                  ],
-                ),
-                if (issue.explanation.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    issue.explanation,
-                    style: typography.xs.copyWith(
-                      color: colors.mutedForeground,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(9),
-                  decoration: BoxDecoration(
-                    color: isLight
-                        ? kLightSubtleFill
-                        : colors.secondary.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Text.rich(
+                  TextSpan(
+                    style: typography.xs.copyWith(height: 1.55, color: lx.text),
                     children: [
-                      Text.rich(
-                        TextSpan(
-                          style: typography.xs.copyWith(height: 1.55),
-                          children: [
-                            TextSpan(
-                              text: '问：',
-                              style: typography.xs.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: kindText,
-                              ),
-                            ),
-                            TextSpan(text: qa.question),
-                          ],
+                      TextSpan(
+                        text: '问：',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: tone,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text.rich(
-                        TextSpan(
-                          style: typography.xs.copyWith(height: 1.55),
-                          children: [
-                            TextSpan(
-                              text: '答：',
-                              style: typography.xs.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: kindText,
-                              ),
-                            ),
-                            TextSpan(text: qa.answer),
-                          ],
+                      TextSpan(text: qa.question),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text.rich(
+                  TextSpan(
+                    style: typography.xs.copyWith(height: 1.55, color: lx.text),
+                    children: [
+                      TextSpan(
+                        text: '答：',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: tone,
                         ),
                       ),
+                      TextSpan(text: qa.answer),
                     ],
                   ),
                 ),
@@ -2418,6 +2137,271 @@ class _AiChatPageState extends State<AiChatPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+const double _kChatMaxWidth = 860;
+
+const _aiBubbleRadius = BorderRadius.only(
+  topLeft: Radius.circular(6),
+  topRight: Radius.circular(18),
+  bottomLeft: Radius.circular(18),
+  bottomRight: Radius.circular(18),
+);
+
+const _userBubbleRadius = BorderRadius.only(
+  topLeft: Radius.circular(18),
+  topRight: Radius.circular(18),
+  bottomLeft: Radius.circular(18),
+  bottomRight: Radius.circular(6),
+);
+
+/// Surface card with a 1 px border and light shadow. Supports per-corner radii
+/// (LxCard is fixed to one radius) and tinted issue tones. Glass adds a blur.
+class _Panel extends StatelessWidget {
+  final Widget child;
+  final BorderRadius radius;
+  final EdgeInsetsGeometry padding;
+  final Color? tone;
+  final Color? borderColor;
+
+  const _Panel({
+    required this.child,
+    required this.radius,
+    this.padding = const EdgeInsets.all(16),
+    this.tone,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final box = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: tone ?? lx.surface,
+        borderRadius: radius,
+        border: Border.all(color: borderColor ?? lx.border),
+        boxShadow: lx.isDark ? null : lxCardShadow,
+      ),
+      child: child,
+    );
+    if (!lx.glass) return box;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: box,
+      ),
+    );
+  }
+}
+
+/// Small pill action under a message: 28 px high, 12 px text, icon + label.
+class _PillAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final bool active;
+
+  const _PillAction({
+    required this.icon,
+    required this.label,
+    this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final fg = active ? lx.accent : lx.textMuted;
+    final typography = context.theme.typography;
+    final pill = Container(
+      height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: active ? lx.accentSoft : lx.surface,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+        border: Border.all(color: active ? lx.accentSoft : lx.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            maxLines: 1,
+            style: typography.xs.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+    return MouseRegion(
+      cursor: onTap == null
+          ? SystemMouseCursors.basic
+          : SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Opacity(
+          opacity: onTap == null && !active ? 0.5 : 1,
+          child: pill,
+        ),
+      ),
+    );
+  }
+}
+
+class _Tag extends StatelessWidget {
+  final String label;
+  final Color fg;
+  final Color bg;
+
+  const _Tag({required this.label, required this.fg, required this.bg});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: context.theme.typography.xs.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: fg,
+        ),
+      ),
+    );
+  }
+}
+
+/// Session row used by the phone session sheet and the desktop rail.
+class _SessionTile extends StatelessWidget {
+  final ChatSession session;
+  final bool selected;
+  final bool compact;
+  final VoidCallback onTap;
+  final VoidCallback? onDelete;
+
+  const _SessionTile({
+    required this.session,
+    required this.selected,
+    required this.compact,
+    required this.onTap,
+    this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          constraints: BoxConstraints(minHeight: compact ? 56 : 52),
+          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: selected
+                ? lx.accentSoft
+                : lx.accentSoft.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(LxRadius.md),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      session.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.sm.copyWith(
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: selected ? lx.accent : lx.text,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${session.scenario} · ${session.groupName}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: typography.xs.copyWith(color: lx.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              if (onDelete != null)
+                LxIconAction(
+                  icon: FIcons.trash2,
+                  tooltip: '删除对话',
+                  onPress: onDelete,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Circular 44 px send button. Shows a spinner while a reply is pending.
+class _SendButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback? onTap;
+
+  const _SendButton({required this.busy, this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final Color bg;
+    if (busy) {
+      bg = lx.surfaceMuted;
+    } else {
+      bg = onTap == null ? lx.accentFill.withValues(alpha: 0.5) : lx.accentFill;
+    }
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: busy ? '回复中' : '发送',
+      child: MouseRegion(
+        cursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 44,
+            height: 44,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+            child: busy
+                ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+                : Icon(FIcons.send, size: 18, color: lx.onAccent),
+          ),
+        ),
       ),
     );
   }

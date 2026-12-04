@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/app/app.dart';
 import 'package:lingox/core/platform/window_controls.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/ai_chat/ai_chat_page.dart';
 import 'package:lingox/features/cards/cards_page.dart';
 import 'package:lingox/features/settings/settings_page.dart';
@@ -12,17 +15,22 @@ import 'package:lingox/features/vocab/vocab_page.dart';
 
 class _NavItem {
   final String label;
+  final String shortLabel;
   final IconData icon;
 
-  const _NavItem({required this.label, required this.icon});
+  const _NavItem({
+    required this.label,
+    required this.shortLabel,
+    required this.icon,
+  });
 }
 
 const _navItems = [
-  _NavItem(label: 'AI对话', icon: FIcons.botMessageSquare),
-  _NavItem(label: '翻译练习', icon: FIcons.languages),
-  _NavItem(label: '卡片整理', icon: FIcons.bookOpen),
-  _NavItem(label: '墨墨背词', icon: FIcons.graduationCap),
-  _NavItem(label: '设置', icon: FIcons.settings),
+  _NavItem(label: 'AI对话', shortLabel: '对话', icon: FIcons.botMessageSquare),
+  _NavItem(label: '翻译练习', shortLabel: '翻译', icon: FIcons.languages),
+  _NavItem(label: '卡片整理', shortLabel: '卡片', icon: FIcons.bookOpen),
+  _NavItem(label: '墨墨背词', shortLabel: '背词', icon: FIcons.graduationCap),
+  _NavItem(label: '设置', shortLabel: '设置', icon: FIcons.settings),
 ];
 
 class ResponsiveShell extends StatefulWidget {
@@ -80,13 +88,9 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       );
     }
 
-    final glass = isGlassMode(controller.settings);
-    final isLight = !glass &&
-        controller.settings.themeMode != 'dark' &&
-        (controller.settings.themeMode == 'light' ||
-            MediaQuery.platformBrightnessOf(context) == Brightness.light);
-    final current = controller.currentTab;
-    final body = _AnimatedTabStack(index: current, children: _pages);
+    final settings = controller.settings;
+    final glass = isGlassMode(settings);
+    final platformBrightness = MediaQuery.platformBrightnessOf(context);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -94,179 +98,120 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         final isMobile =
             phonePreview || constraints.maxWidth < ResponsiveShell._mobileBreakpoint;
 
-        Widget wrapTitleBar(Widget child) {
-          if (!WindowControls.isWindowsDesktop) return child;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              WindowsTitleBar(
-                glass: glass,
+        // Theme and scope are provided here (not in app.dart) because the
+        // touch/desktop choice depends on the layout width.
+        return FTheme(
+          data: buildLingoTheme(settings, platformBrightness, touch: isMobile),
+          child: LxScope(
+            glass: glass,
+            compact: isMobile,
+            accent: settings.themeColor,
+            child: Builder(
+              builder: (context) => _buildFrame(
+                context,
+                isMobile: isMobile,
                 phonePreview: phonePreview,
-                onTogglePhonePreview: () =>
-                    controller.setPhonePreview(!phonePreview),
-              ),
-              Expanded(child: child),
-            ],
-          );
-        }
-
-        final bgColor = glass
-            ? const Color(0xFF090B12)
-            : (isLight ? kLightCanvas : context.theme.colors.background);
-
-        Widget content = isMobile
-            ? _buildMobile(context, current, body, glass: glass)
-            : _buildDesktop(context, current, body, glass: glass);
-
-        if (phonePreview) {
-          final mq = MediaQuery.of(context);
-          content = Center(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: FittedBox(
-                fit: BoxFit.contain,
-                child: Container(
-                  width: 360,
-                  height: 800,
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.circular(24),
-                    border: Border.all(
-                      color: isLight
-                          ? const Color(0xFFD1D5DB)
-                          : Colors.white.withValues(alpha: 0.16),
-                      width: 2,
-                    ),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x22000000),
-                        blurRadius: 24,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: MediaQuery(
-                    data: mq.copyWith(
-                      size: const Size(360, 800),
-                      devicePixelRatio: 3.0,
-                    ),
-                    child: content,
-                  ),
-                ),
               ),
             ),
-          );
-        }
-
-        return FScaffold(
-          childPad: false,
-          scaffoldStyle: FScaffoldStyleDelta.delta(backgroundColor: bgColor),
-          child: GlassBackdrop(
-            enabled: glass,
-            child: wrapTitleBar(content),
           ),
         );
       },
     );
   }
 
-  Widget _buildMobile(
-    BuildContext context,
-    int current,
-    Widget body, {
-    required bool glass,
+  Widget _buildFrame(
+    BuildContext context, {
+    required bool isMobile,
+    required bool phonePreview,
   }) {
-    return SafeArea(
-      child: Column(
+    final glass = isGlassMode(controller.settings);
+    final lx = LxColors.of(context);
+    final current = controller.currentTab;
+    final body = _AnimatedTabStack(index: current, children: _pages);
+
+    Widget wrapTitleBar(Widget child) {
+      if (!WindowControls.isWindowsDesktop) return child;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-            child: GlassSurface(
-              glass: glass,
-              radius: 12,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Row(
-                children: [
-                  _buildLogoBadge(),
-                  const SizedBox(width: 10),
-                  Text(
-                    _navItems[current].label,
-                    style: context.theme.typography.md.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  _buildMaiMemoStatusDot(context, glass: glass, compact: true),
-                  const SizedBox(width: 8),
-                  FButton.icon(
-                    size: FButtonSizeVariant.xs,
-                    variant: FButtonVariant.ghost,
-                    onPress: _cycleThemeMode,
-                    child: Icon(
-                      glass ? FIcons.sparkles : FIcons.sun,
-                      size: 14,
-                    ),
+          WindowsTitleBar(
+            glass: glass,
+            phonePreview: phonePreview,
+            onTogglePhonePreview: () =>
+                controller.setPhonePreview(!phonePreview),
+          ),
+          Expanded(child: child),
+        ],
+      );
+    }
+
+    final bgColor = lx.canvas;
+
+    Widget content = isMobile
+        ? _buildMobile(context, current, body)
+        : _buildDesktop(context, current, body);
+
+    if (phonePreview) {
+      final mq = MediaQuery.of(context);
+      content = Center(
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: Container(
+              width: 360,
+              height: 800,
+              decoration: BoxDecoration(
+                color: bgColor,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: lx.isDark
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : lx.borderStrong,
+                  width: 2,
+                ),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x22000000),
+                    blurRadius: 24,
+                    offset: Offset(0, 8),
                   ),
                 ],
               ),
+              clipBehavior: Clip.antiAlias,
+              child: MediaQuery(
+                data: mq.copyWith(
+                  size: const Size(360, 800),
+                  devicePixelRatio: 3.0,
+                ),
+                child: content,
+              ),
             ),
           ),
+        ),
+      );
+    }
+
+    return FScaffold(
+      childPad: false,
+      scaffoldStyle: FScaffoldStyleDelta.delta(backgroundColor: bgColor),
+      child: GlassBackdrop(
+        enabled: glass,
+        child: wrapTitleBar(content),
+      ),
+    );
+  }
+
+  Widget _buildMobile(BuildContext context, int current, Widget body) {
+    return SafeArea(
+      child: Column(
+        children: [
           Expanded(child: body),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-            child: GlassSurface(
-              glass: glass,
-              radius: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Builder(
-                builder: (context) {
-                  final colors = context.theme.colors;
-                  final isDark = glass || colors.brightness == Brightness.dark;
-                  final activeColor = isDark
-                      ? const Color(0xFF60A5FA)
-                      : const Color(0xFF2563EB);
-                  final inactiveColor = isDark
-                      ? Colors.white.withValues(alpha: 0.6)
-                      : const Color(0xFF6B7280);
-                  final activeBg = isDark
-                      ? const Color(0xFF3B82F6).withValues(alpha: 0.22)
-                      : const Color(0xFFEEF4FF);
-
-                  return Row(
-                    children: [
-                      for (var i = 0; i < _navItems.length; i++)
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () => controller.setTab(i),
-                            behavior: HitTestBehavior.opaque,
-                            child: Center(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 9,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: current == i
-                                      ? activeBg
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Icon(
-                                  _navItems[i].icon,
-                                  size: 21,
-                                  color: current == i
-                                      ? activeColor
-                                      : inactiveColor,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+            child: _MobileBottomNav(
+              current: current,
+              onSelect: controller.setTab,
             ),
           ),
         ],
@@ -274,21 +219,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     );
   }
 
-  Widget _buildDesktop(
-    BuildContext context,
-    int current,
-    Widget body, {
-    required bool glass,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final isDark = glass || colors.brightness == Brightness.dark;
-    final dividerColor = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : kLightBorder;
-    final mutedText = isDark
-        ? Colors.white.withValues(alpha: 0.48)
-        : const Color(0xFF6B7280);
+  Widget _buildDesktop(BuildContext context, int current, Widget body) {
+    final glass = isGlassMode(controller.settings);
+    final lx = LxColors.of(context);
+    final themeIcon = glass
+        ? FIcons.sparkles
+        : (lx.isDark ? FIcons.moon : FIcons.sun);
 
     final sidebarContent = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -297,74 +233,57 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             children: [
-              _buildLogoBadge(),
+              _buildLogoBadge(lx),
               const SizedBox(width: 10),
               Text(
                 'LingoX',
-                style: typography.xl.copyWith(
+                style: context.theme.typography.xl.copyWith(
                   fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
+                  letterSpacing: -0.2,
+                  color: lx.text,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: _buildMaiMemoStatusDot(context, glass: glass),
+          child: _buildMaiMemoStatusPill(context, lx),
         ),
-        const SizedBox(height: 14),
-        Container(height: 1, color: dividerColor),
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          child: Text(
-            '学习空间',
-            style: typography.xs.copyWith(
-              fontWeight: FontWeight.w600,
-              color: mutedText,
-              letterSpacing: 0.6,
-            ),
-          ),
+        const SizedBox(height: 20),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 10),
+          child: LxSectionTitle('学习空间'),
         ),
         for (var i = 0; i < 4; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: _NavTile(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _DesktopNavTile(
               icon: _navItems[i].icon,
               label: _navItems[i].label,
               selected: current == i,
-              isDark: isDark,
               onTap: () => controller.setTab(i),
             ),
           ),
         const Spacer(),
-        Container(height: 1, color: dividerColor),
+        Container(height: 1, color: lx.border),
         const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
-              child: _NavTile(
+              child: _DesktopNavTile(
                 icon: _navItems[4].icon,
                 label: _navItems[4].label,
                 selected: current == 4,
-                isDark: isDark,
                 onTap: () => controller.setTab(4),
               ),
             ),
             const SizedBox(width: 6),
-            FButton.icon(
-              size: FButtonSizeVariant.sm,
-              variant: FButtonVariant.ghost,
+            LxIconAction(
+              icon: themeIcon,
+              tooltip: '切换主题',
               onPress: _cycleThemeMode,
-              child: Icon(
-                glass
-                    ? FIcons.sparkles
-                    : (isDark ? FIcons.moon : FIcons.sun),
-                size: 16,
-                color: mutedText,
-              ),
             ),
           ],
         ),
@@ -379,23 +298,17 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 236,
+            width: 240,
             child: GlassSurface(
               glass: glass,
               elevated: false,
               blur: 22,
-              radius: glass ? 16 : 0,
-              tint: glass
-                  ? null
-                  : (isDark ? colors.background : kLightSidebar),
+              radius: glass ? LxRadius.lg : 0,
+              tint: glass ? null : lx.surface,
               border: glass
                   ? null
-                  : Border(
-                      right: BorderSide(
-                        color: isDark ? colors.border : kLightBorder,
-                      ),
-                    ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+                  : Border(right: BorderSide(color: lx.border)),
+              padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
               child: sidebarContent,
             ),
           ),
@@ -405,7 +318,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               glass: glass,
               elevated: false,
               blur: 20,
-              radius: glass ? 16 : 0,
+              radius: glass ? LxRadius.lg : 0,
               tint: glass ? const Color(0x8810131E) : Colors.transparent,
               border: glass
                   ? null
@@ -418,150 +331,200 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     );
   }
 
-  Widget _buildLogoBadge() {
+  Widget _buildLogoBadge(LxColors lx) {
     return Container(
       width: 28,
       height: 28,
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF7C3AED), Color(0xFF3B82F6)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF7C3AED).withValues(alpha: 0.45),
-            blurRadius: 10,
-          ),
-        ],
+        color: lx.accentFill,
+        borderRadius: BorderRadius.circular(LxRadius.sm),
       ),
-      child: const Icon(FIcons.sparkles, size: 15, color: Colors.white),
+      child: Icon(FIcons.sparkles, size: 15, color: lx.onAccent),
     );
   }
 
-  Widget _buildMaiMemoStatusDot(
-    BuildContext context, {
-    required bool glass,
-    bool compact = false,
-  }) {
-    final isDark = glass || controller.settings.themeMode == 'dark';
+  Widget _buildMaiMemoStatusPill(BuildContext context, LxColors lx) {
     final connected = controller.settings.maimemoToken.trim().isNotEmpty;
-    final dotColor =
-        connected ? const Color(0xFF22C55E) : const Color(0xFFF59E0B);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 7,
-          height: 7,
-          decoration: BoxDecoration(
-            color: dotColor,
-            shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: dotColor.withValues(alpha: 0.7),
-                blurRadius: 6,
-              ),
-            ],
+    final dotColor = connected ? lx.success : lx.warning;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            compact
-                ? (connected ? 'MaiMemo' : '未连墨墨')
-                : (connected ? 'MaiMemo Connected' : 'MaiMemo 未配置'),
-            overflow: TextOverflow.ellipsis,
-            style: context.theme.typography.xs.copyWith(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.72)
-                  : context.theme.colors.mutedForeground,
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              connected ? 'MaiMemo Connected' : 'MaiMemo 未配置',
+              overflow: TextOverflow.ellipsis,
+              style: context.theme.typography.xs.copyWith(
+                fontSize: 12,
+                color: lx.textMuted,
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _NavTile extends StatelessWidget {
+/// Floating bottom navigation for the phone layout.
+class _MobileBottomNav extends StatelessWidget {
+  final int current;
+  final ValueChanged<int> onSelect;
+
+  const _MobileBottomNav({required this.current, required this.onSelect});
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = LxColors.of(context).glass;
+    return GlassSurface(
+      glass: glass,
+      radius: 22,
+      blur: 22,
+      padding: const EdgeInsets.all(6),
+      child: Row(
+        children: [
+          for (var i = 0; i < _navItems.length; i++)
+            Expanded(
+              child: _MobileNavItem(
+                icon: _navItems[i].icon,
+                label: _navItems[i].shortLabel,
+                selected: current == i,
+                onTap: () => onSelect(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileNavItem extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
-  final bool isDark;
   final VoidCallback onTap;
 
-  const _NavTile({
+  const _MobileNavItem({
     required this.icon,
     required this.label,
     required this.selected,
-    required this.isDark,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final accent = isDark ? const Color(0xFF60A5FA) : const Color(0xFF2563EB);
-    final activeText = isDark ? Colors.white : const Color(0xFF1D4ED8);
-    final inactiveText = isDark
-        ? Colors.white.withValues(alpha: 0.76)
-        : const Color(0xFF4B5563);
-    final inactiveIcon = isDark
-        ? Colors.white.withValues(alpha: 0.65)
-        : const Color(0xFF6B7280);
-
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
+    final lx = LxColors.of(context);
+    final color = selected ? lx.accent : lx.textSubtle;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: SizedBox(
+          height: 60,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                width: 52,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected ? lx.accentSoft : const Color(0x00000000),
+                  borderRadius: BorderRadius.circular(LxRadius.pill),
+                ),
+                child: Icon(icon, size: 22, color: color),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                style: context.theme.typography.xs.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sidebar navigation row (40 px, radius md).
+class _DesktopNavTile extends StatefulWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _DesktopNavTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_DesktopNavTile> createState() => _DesktopNavTileState();
+}
+
+class _DesktopNavTileState extends State<_DesktopNavTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final selected = widget.selected;
+    final fg = selected ? lx.accent : lx.textMuted;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: selected
-                ? (isDark
-                    ? const Color(0xFF3B82F6).withValues(alpha: 0.20)
-                    : const Color(0xFFEEF4FF))
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: isDark && selected
-                ? Border.all(color: accent.withValues(alpha: 0.32))
-                : null,
+                ? lx.accentSoft
+                : (_hovered ? lx.surfaceMuted : const Color(0x00000000)),
+            borderRadius: BorderRadius.circular(LxRadius.md),
           ),
           child: Row(
             children: [
-              Container(
-                width: 3,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: selected ? accent : Colors.transparent,
-                  borderRadius: BorderRadius.circular(2),
-                  boxShadow: isDark && selected
-                      ? [
-                          BoxShadow(
-                            color: accent.withValues(alpha: 0.6),
-                            blurRadius: 8,
-                          ),
-                        ]
-                      : null,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Icon(
-                icon,
-                size: 18,
-                color: selected ? activeText : inactiveIcon,
-              ),
-              const SizedBox(width: 11),
+              Icon(widget.icon, size: 18, color: fg),
+              const SizedBox(width: 12),
               Expanded(
                 child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14.5,
+                  widget.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.theme.typography.sm.copyWith(
+                    fontSize: 14,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? activeText : inactiveText,
-                    letterSpacing: 0.15,
+                    color: fg,
                   ),
                 ),
               ),

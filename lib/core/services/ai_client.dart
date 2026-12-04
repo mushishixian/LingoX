@@ -239,11 +239,12 @@ class AiClient {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         final items = data['data'] as List? ?? [];
-        final ids = items
-            .map((e) => (e as Map<String, dynamic>)['id']?.toString() ?? '')
-            .where((id) => id.isNotEmpty)
-            .toList()
-          ..sort();
+        final ids =
+            items
+                .map((e) => (e as Map<String, dynamic>)['id']?.toString() ?? '')
+                .where((id) => id.isNotEmpty)
+                .toList()
+              ..sort();
         return ids.take(24).toList();
       }
     } catch (_) {}
@@ -320,37 +321,41 @@ class AiClient {
       final parsed = _tryParseJson(raw);
       if (parsed != null) {
         final rawIssues = parsed['issues'] as List? ?? [];
-        final issues = rawIssues.map((item) {
-          final m = item as Map<String, dynamic>;
-          final rawQa = m['qa'] as Map<String, dynamic>?;
-          final category =
-              WritingIssueCategory.fromString(m['category']?.toString());
-          final baseIssue = WritingIssue(
-            kind: WritingIssueKind.fromString(
-              m['kind']?.toString(),
-              fallbackCategory: category,
-            ),
-            category: category,
-            original: m['original']?.toString() ?? '',
-            suggestion: m['suggestion']?.toString() ?? '',
-            explanation: m['explanation']?.toString() ?? '',
-            qa: rawQa != null
-                ? WritingQa(
-                    question: rawQa['question']?.toString() ?? '',
-                    answer: rawQa['answer']?.toString() ?? '',
-                    typingAnswer: rawQa['typing']?.toString(),
-                  )
-                : null,
-          );
-          return WritingIssue(
-            kind: baseIssue.kind,
-            category: baseIssue.category,
-            original: baseIssue.original,
-            suggestion: baseIssue.suggestion,
-            explanation: baseIssue.explanation,
-            qa: ensureIssueQa(baseIssue),
-          );
-        }).where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty).toList();
+        final issues = rawIssues
+            .map((item) {
+              final m = item as Map<String, dynamic>;
+              final rawQa = m['qa'] as Map<String, dynamic>?;
+              final category = WritingIssueCategory.fromString(
+                m['category']?.toString(),
+              );
+              final baseIssue = WritingIssue(
+                kind: WritingIssueKind.fromString(
+                  m['kind']?.toString(),
+                  fallbackCategory: category,
+                ),
+                category: category,
+                original: m['original']?.toString() ?? '',
+                suggestion: m['suggestion']?.toString() ?? '',
+                explanation: m['explanation']?.toString() ?? '',
+                qa: rawQa != null
+                    ? WritingQa(
+                        question: rawQa['question']?.toString() ?? '',
+                        answer: rawQa['answer']?.toString() ?? '',
+                        typingAnswer: rawQa['typing']?.toString(),
+                      )
+                    : null,
+              );
+              return WritingIssue(
+                kind: baseIssue.kind,
+                category: baseIssue.category,
+                original: baseIssue.original,
+                suggestion: baseIssue.suggestion,
+                explanation: baseIssue.explanation,
+                qa: ensureIssueQa(baseIssue),
+              );
+            })
+            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .toList();
 
         return AiChatReply(
           reply: parsed['reply']?.toString() ?? raw.trim(),
@@ -367,7 +372,9 @@ class AiClient {
     }
 
     final words = userInput.trim().split(RegExp(r'\s+'));
-    final snippet = words.length > 4 ? words.take(4).join(' ') : userInput.trim();
+    final snippet = words.length > 4
+        ? words.take(4).join(' ')
+        : userInput.trim();
     final sampleIssues = <WritingIssue>[];
     if (snippet.isNotEmpty) {
       final s1 = WritingIssue(
@@ -515,7 +522,8 @@ class AiClient {
     required String scenario,
     required List<ChatMessage> history,
   }) async {
-    final lastAi = history.where((m) => m.role == 'assistant').lastOrNull?.content ?? '';
+    final lastAi =
+        history.where((m) => m.role == 'assistant').lastOrNull?.content ?? '';
     final raw = await _chatCompletion(
       settings: settings,
       temperature: 0.7,
@@ -548,7 +556,8 @@ class AiClient {
     return const [
       AiReplySuggestion(
         level: '基础',
-        text: "Honestly, it's been pretty busy, but I managed to learn something new.",
+        text:
+            "Honestly, it's been pretty busy, but I managed to learn something new.",
         translationZh: '老实说最近挺忙的，但我还是设法学了点新东西。',
       ),
       AiReplySuggestion(
@@ -558,7 +567,8 @@ class AiClient {
       ),
       AiReplySuggestion(
         level: '进阶',
-        text: "I've been streamlining my workflow so I can focus on high-impact tasks.",
+        text:
+            "I've been streamlining my workflow so I can focus on high-impact tasks.",
         translationZh: '我一直在精简工作流，以便把精力集中在高价值任务上。',
       ),
     ];
@@ -574,7 +584,8 @@ class AiClient {
       messages: [
         {
           'role': 'system',
-          'content': 'Translate the following English text into natural Simplified Chinese. Output only the translation.',
+          'content':
+              'Translate the following English text into natural Simplified Chinese. Output only the translation.',
         },
         {'role': 'user', 'content': englishText},
       ],
@@ -635,7 +646,8 @@ class AiClient {
       formalVersion: defaultReference,
       advancedVersion: defaultReference,
       referenceTranslation: defaultReference,
-      feedback: '本地离线批改模式：已为你保存翻译记录。在「设置 -> AI 配置」填入 API Key 后可生成三维评分与口语/正式/进阶三版改写。',
+      feedback:
+          '本地离线批改模式：已为你保存翻译记录。在「设置 -> AI 配置」填入 API Key 后可生成三维评分与口语/正式/进阶三版改写。',
     );
   }
 
@@ -673,7 +685,8 @@ class AiClient {
     return AiMnemonicResult(
       mnemonic:
           '词义联想记忆：将 "$word"（$meaningZh）放入一个具体生活画面中复述 3 遍，效果比死记硬背更好。（配置 AI API Key 后可生成词根词缀拆解）',
-      exampleEn: 'Try to use "$word" naturally in your next English conversation.',
+      exampleEn:
+          'Try to use "$word" naturally in your next English conversation.',
       exampleZh: '试着在下一次英文对话中自然地用出 "$word"。',
     );
   }
@@ -718,37 +731,41 @@ class AiClient {
       final parsed = _tryParseJson(raw);
       if (parsed != null) {
         final rawIssues = parsed['issues'] as List? ?? [];
-        final issues = rawIssues.map((item) {
-          final m = item as Map<String, dynamic>;
-          final rawQa = m['qa'] as Map<String, dynamic>?;
-          final category =
-              WritingIssueCategory.fromString(m['category']?.toString());
-          final baseIssue = WritingIssue(
-            kind: WritingIssueKind.fromString(
-              m['kind']?.toString(),
-              fallbackCategory: category,
-            ),
-            category: category,
-            original: m['original']?.toString() ?? '',
-            suggestion: m['suggestion']?.toString() ?? '',
-            explanation: m['explanation']?.toString() ?? '',
-            qa: rawQa != null
-                ? WritingQa(
-                    question: rawQa['question']?.toString() ?? '',
-                    answer: rawQa['answer']?.toString() ?? '',
-                    typingAnswer: rawQa['typing']?.toString(),
-                  )
-                : null,
-          );
-          return WritingIssue(
-            kind: baseIssue.kind,
-            category: baseIssue.category,
-            original: baseIssue.original,
-            suggestion: baseIssue.suggestion,
-            explanation: baseIssue.explanation,
-            qa: ensureIssueQa(baseIssue),
-          );
-        }).where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty).toList();
+        final issues = rawIssues
+            .map((item) {
+              final m = item as Map<String, dynamic>;
+              final rawQa = m['qa'] as Map<String, dynamic>?;
+              final category = WritingIssueCategory.fromString(
+                m['category']?.toString(),
+              );
+              final baseIssue = WritingIssue(
+                kind: WritingIssueKind.fromString(
+                  m['kind']?.toString(),
+                  fallbackCategory: category,
+                ),
+                category: category,
+                original: m['original']?.toString() ?? '',
+                suggestion: m['suggestion']?.toString() ?? '',
+                explanation: m['explanation']?.toString() ?? '',
+                qa: rawQa != null
+                    ? WritingQa(
+                        question: rawQa['question']?.toString() ?? '',
+                        answer: rawQa['answer']?.toString() ?? '',
+                        typingAnswer: rawQa['typing']?.toString(),
+                      )
+                    : null,
+              );
+              return WritingIssue(
+                kind: baseIssue.kind,
+                category: baseIssue.category,
+                original: baseIssue.original,
+                suggestion: baseIssue.suggestion,
+                explanation: baseIssue.explanation,
+                qa: ensureIssueQa(baseIssue),
+              );
+            })
+            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .toList();
 
         return WritingCorrectionResult(
           corrected: parsed['corrected']?.toString() ?? userTranslation,
@@ -764,11 +781,13 @@ class AiClient {
         referenceTranslation.isNotEmpty &&
         trimmed.toLowerCase() != referenceTranslation.trim().toLowerCase()) {
       final words = trimmed.split(RegExp(r'\s+'));
-      final sampleOriginal =
-          words.length >= 3 ? words.take(3).join(' ') : trimmed;
+      final sampleOriginal = words.length >= 3
+          ? words.take(3).join(' ')
+          : trimmed;
       final refWords = referenceTranslation.trim().split(RegExp(r'\s+'));
-      final sampleSuggestion =
-          refWords.length >= 3 ? refWords.take(3).join(' ') : referenceTranslation.trim();
+      final sampleSuggestion = refWords.length >= 3
+          ? refWords.take(3).join(' ')
+          : referenceTranslation.trim();
 
       final sampleIssue = WritingIssue(
         category: WritingIssueCategory.vocabulary,
@@ -829,48 +848,57 @@ class AiClient {
       final parsed = _tryParseJson(raw);
       final rawIssues = parsed?['issues'] as List?;
       if (rawIssues != null && rawIssues.isNotEmpty) {
-        return rawIssues.map((item) {
-          final m = item as Map<String, dynamic>;
-          final rawQa = m['qa'] as Map<String, dynamic>?;
-          final category =
-              WritingIssueCategory.fromString(m['category']?.toString());
-          final base = WritingIssue(
-            kind: WritingIssueKind.fromString(
-              m['kind']?.toString(),
-              fallbackCategory: category,
-            ),
-            category: category,
-            original: m['original']?.toString() ?? '',
-            suggestion: m['suggestion']?.toString() ?? '',
-            explanation: m['explanation']?.toString() ?? '',
-            qa: rawQa != null
-                ? WritingQa(
-                    question: rawQa['question']?.toString() ?? '',
-                    answer: rawQa['answer']?.toString() ?? '',
-                    typingAnswer: rawQa['typing']?.toString(),
-                  )
-                : null,
-          );
-          return WritingIssue(
-            kind: base.kind,
-            category: base.category,
-            original: base.original,
-            suggestion: base.suggestion,
-            explanation: base.explanation,
-            qa: ensureIssueQa(base),
-          );
-        }).where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty).toList();
+        return rawIssues
+            .map((item) {
+              final m = item as Map<String, dynamic>;
+              final rawQa = m['qa'] as Map<String, dynamic>?;
+              final category = WritingIssueCategory.fromString(
+                m['category']?.toString(),
+              );
+              final base = WritingIssue(
+                kind: WritingIssueKind.fromString(
+                  m['kind']?.toString(),
+                  fallbackCategory: category,
+                ),
+                category: category,
+                original: m['original']?.toString() ?? '',
+                suggestion: m['suggestion']?.toString() ?? '',
+                explanation: m['explanation']?.toString() ?? '',
+                qa: rawQa != null
+                    ? WritingQa(
+                        question: rawQa['question']?.toString() ?? '',
+                        answer: rawQa['answer']?.toString() ?? '',
+                        typingAnswer: rawQa['typing']?.toString(),
+                      )
+                    : null,
+              );
+              return WritingIssue(
+                kind: base.kind,
+                category: base.category,
+                original: base.original,
+                suggestion: base.suggestion,
+                explanation: base.explanation,
+                qa: ensureIssueQa(base),
+              );
+            })
+            .where((i) => i.original.isNotEmpty || i.suggestion.isNotEmpty)
+            .toList();
       }
     }
 
     final words = userMessage.trim().split(RegExp(r'\s+'));
-    final firstPart = words.length > 3 ? words.take(3).join(' ') : userMessage.trim();
-    final lastPart = words.length > 5 ? words.skip(words.length - 3).join(' ') : userMessage.trim();
+    final firstPart = words.length > 3
+        ? words.take(3).join(' ')
+        : userMessage.trim();
+    final lastPart = words.length > 5
+        ? words.skip(words.length - 3).join(' ')
+        : userMessage.trim();
     final i1 = WritingIssue(
       category: WritingIssueCategory.tense,
       original: firstPart,
       suggestion: firstPart,
-      explanation: '知识点 1（时态/句首衔接）：检查过去时间状语是否搭配一般过去时，句首可加 Actually / Honestly 过渡。',
+      explanation:
+          '知识点 1（时态/句首衔接）：检查过去时间状语是否搭配一般过去时，句首可加 Actually / Honestly 过渡。',
     );
     final i2 = WritingIssue(
       category: WritingIssueCategory.vocabulary,

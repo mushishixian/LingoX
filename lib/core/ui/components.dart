@@ -1,0 +1,958 @@
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/tokens.dart';
+
+/// Layout-mode scope inserted by the shell. `compact` = phone layout.
+class LxScope extends InheritedWidget {
+  final bool glass;
+  final bool compact;
+  final String accent;
+
+  const LxScope({
+    super.key,
+    required this.glass,
+    required this.compact,
+    required this.accent,
+    required super.child,
+  });
+
+  static const _fallback = LxScope(
+    glass: false,
+    compact: false,
+    accent: 'indigo',
+    child: SizedBox.shrink(),
+  );
+
+  static LxScope of(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<LxScope>() ?? _fallback;
+  }
+
+  @override
+  bool updateShouldNotify(LxScope oldWidget) =>
+      glass != oldWidget.glass ||
+      compact != oldWidget.compact ||
+      accent != oldWidget.accent;
+}
+
+TextStyle _text(
+  BuildContext context, {
+  required double size,
+  required Color color,
+  FontWeight weight = FontWeight.w400,
+  double? height,
+  double? letterSpacing,
+}) {
+  return FTheme.of(context).typography.sm.copyWith(
+    fontSize: size,
+    fontWeight: weight,
+    color: color,
+    height: height,
+    letterSpacing: letterSpacing,
+  );
+}
+
+/// Page title row. Pages render this first; the shell no longer draws a header.
+class LxPageHeader extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  final Widget? leading;
+  final Widget? bottom;
+
+  /// Small widget shown inline before [subtitle] (e.g. a status dot).
+  final Widget? subtitleLeading;
+
+  const LxPageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.actions = const [],
+    this.leading,
+    this.bottom,
+    this.subtitleLeading,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+
+    final titleBlock = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: _text(
+            context,
+            size: compact ? 20 : 22,
+            color: lx.text,
+            weight: FontWeight.w700,
+            letterSpacing: compact ? null : -0.2,
+          ),
+        ),
+        if (subtitle != null) ...[
+          SizedBox(height: compact ? 2 : 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (subtitleLeading != null) ...[
+                subtitleLeading!,
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _text(
+                    context,
+                    size: compact ? 12 : 13,
+                    color: lx.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+
+    final row = SizedBox(
+      height: compact ? 56 : null,
+      child: Row(
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 8)],
+          Expanded(child: titleBlock),
+          for (var i = 0; i < actions.length; i++) ...[
+            if (i > 0) SizedBox(width: compact ? 4 : 6),
+            actions[i],
+          ],
+        ],
+      ),
+    );
+
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        if (bottom != null) ...[SizedBox(height: compact ? 8 : 12), bottom!],
+      ],
+    );
+
+    return Padding(
+      padding: compact
+          ? const EdgeInsets.fromLTRB(16, 4, 16, 4)
+          : const EdgeInsets.fromLTRB(28, 22, 28, 14),
+      child: content,
+    );
+  }
+}
+
+/// Square icon button. Ghost by default; `active` tints, `filled` fills.
+class LxIconAction extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPress;
+  final bool active;
+  final bool filled;
+  final String? badge;
+
+  const LxIconAction({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    this.onPress,
+    this.active = false,
+    this.filled = false,
+    this.badge,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final size = compact ? 40.0 : 34.0;
+
+    final Color bg;
+    final Color fg;
+    if (filled) {
+      bg = lx.accentFill;
+      fg = lx.onAccent;
+    } else if (active) {
+      bg = lx.accentSoft;
+      fg = lx.accent;
+    } else {
+      bg = const Color(0x00000000);
+      fg = lx.textMuted;
+    }
+
+    final iconBox = SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Icon(icon, size: compact ? 20 : 18, color: fg),
+          if (badge != null)
+            Positioned(
+              top: compact ? 4 : 2,
+              right: compact ? 4 : 2,
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: lx.accentFill,
+                  borderRadius: BorderRadius.circular(LxRadius.pill),
+                  border: Border.all(color: lx.surface, width: 1.5),
+                ),
+                child: Text(
+                  badge!,
+                  style: _text(
+                    context,
+                    size: 11,
+                    color: lx.onAccent,
+                    weight: FontWeight.w700,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    Widget button = Semantics(
+      button: true,
+      enabled: onPress != null,
+      label: tooltip,
+      child: MouseRegion(
+        cursor: onPress == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onPress,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+            ),
+            child: Opacity(opacity: onPress == null ? 0.4 : 1, child: iconBox),
+          ),
+        ),
+      ),
+    );
+
+    if (!compact) {
+      button = FTooltip(
+        tipBuilder: (context, controller) => Text(tooltip),
+        child: button,
+      );
+    }
+    return button;
+  }
+}
+
+/// Rounded card on the surface color with a 1 px border and light shadow.
+class LxCard extends StatefulWidget {
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final VoidCallback? onTap;
+  final bool muted;
+
+  const LxCard({
+    super.key,
+    required this.child,
+    this.padding,
+    this.onTap,
+    this.muted = false,
+  });
+
+  @override
+  State<LxCard> createState() => _LxCardState();
+}
+
+class _LxCardState extends State<LxCard> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final padding = widget.padding ?? EdgeInsets.all(compact ? 16 : 20);
+    final highlighted = widget.onTap != null && (_hovered || _pressed);
+
+    Widget body;
+    if (lx.glass) {
+      body = GlassSurface(
+        glass: true,
+        radius: LxRadius.lg,
+        padding: padding,
+        child: widget.child,
+      );
+    } else {
+      body = AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: padding,
+        decoration: BoxDecoration(
+          color: widget.muted
+              ? lx.surfaceMuted
+              : (highlighted ? lx.surfaceMuted : lx.surface),
+          borderRadius: BorderRadius.circular(LxRadius.lg),
+          border: Border.all(color: lx.border),
+          boxShadow: lx.isDark ? null : lxCardShadow,
+        ),
+        child: widget.child,
+      );
+    }
+
+    if (widget.onTap == null) return body;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        behavior: HitTestBehavior.opaque,
+        child: body,
+      ),
+    );
+  }
+}
+
+/// Small uppercase-free section heading (13 px, muted).
+class LxSectionTitle extends StatelessWidget {
+  final String text;
+  final Widget? trailing;
+
+  const LxSectionTitle(this.text, {super.key, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: _text(
+                context,
+                size: 13,
+                color: lx.textMuted,
+                weight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// Centered placeholder for empty lists.
+class LxEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const LxEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: lx.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(icon, size: 28, color: lx.accent),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: _text(
+                context,
+                size: 16,
+                color: lx.text,
+                weight: FontWeight.w600,
+              ),
+            ),
+            if (message != null) ...[
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Text(
+                  message!,
+                  textAlign: TextAlign.center,
+                  style: _text(
+                    context,
+                    size: 13,
+                    color: lx.textMuted,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+            ],
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 16),
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 160, maxWidth: 280),
+                child: FButton(
+                  onPress: onAction!,
+                  mainAxisSize: MainAxisSize.min,
+                  child: Text(actionLabel!),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Pill filter chip with optional icon and trailing count.
+class LxChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final int? count;
+
+  const LxChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    this.onTap,
+    this.icon,
+    this.count,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final height = compact ? 36.0 : 30.0;
+    final fg = selected ? lx.onAccent : lx.text;
+    final iconColor = selected ? lx.onAccent : lx.textMuted;
+
+    final content = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 15, color: iconColor),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          label,
+          maxLines: 1,
+          style: _text(
+            context,
+            size: 13,
+            color: fg,
+            weight: selected ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          Text(
+            '$count',
+            style: _text(
+              context,
+              size: 12,
+              color: selected
+                  ? lx.onAccent.withValues(alpha: 0.8)
+                  : lx.textSubtle,
+              weight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ],
+    );
+
+    final chip = AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      height: height,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 12),
+      decoration: BoxDecoration(
+        color: selected ? lx.accentFill : lx.surface,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+        border: selected ? null : Border.all(color: lx.border),
+      ),
+      child: content,
+    );
+
+    if (onTap == null) return chip;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: chip,
+      ),
+    );
+  }
+}
+
+/// Row of chips. Phone: single-line scroll with a right fade. Desktop: wraps.
+class LxChipBar extends StatefulWidget {
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+
+  const LxChipBar({
+    super.key,
+    required this.children,
+    this.padding = EdgeInsets.zero,
+  });
+
+  @override
+  State<LxChipBar> createState() => _LxChipBarState();
+}
+
+class _LxChipBarState extends State<LxChipBar> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  void _onScroll() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onScroll);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    if (!compact) {
+      return Padding(
+        padding: widget.padding,
+        child: Wrap(spacing: 8, runSpacing: 8, children: widget.children),
+      );
+    }
+
+    final row = SingleChildScrollView(
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < widget.children.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            widget.children[i],
+          ],
+        ],
+      ),
+    );
+
+    // Show the fade only while more content lies to the right.
+    final canScrollMore =
+        _controller.hasClients &&
+        _controller.position.maxScrollExtent > 0 &&
+        _controller.offset < _controller.position.maxScrollExtent - 1;
+
+    return Padding(
+      padding: widget.padding,
+      child: canScrollMore
+          ? ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (rect) => LinearGradient(
+                colors: const [Color(0xFFFFFFFF), Color(0x00FFFFFF)],
+                stops: [((rect.width - 16) / rect.width).clamp(0.0, 1.0), 1],
+              ).createShader(rect),
+              child: row,
+            )
+          : row,
+    );
+  }
+}
+
+class LxSegment<T> {
+  final T value;
+  final String label;
+  final IconData? icon;
+
+  const LxSegment(this.value, this.label, {this.icon});
+}
+
+/// Pill segmented control.
+class LxSegmented<T> extends StatelessWidget {
+  final List<LxSegment<T>> segments;
+  final T value;
+  final ValueChanged<T> onChanged;
+  final bool expand;
+
+  const LxSegmented({
+    super.key,
+    required this.segments,
+    required this.value,
+    required this.onChanged,
+    this.expand = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+
+    final items = [
+      for (final seg in segments)
+        _LxSegmentItem(
+          label: seg.label,
+          icon: seg.icon,
+          selected: seg.value == value,
+          expand: expand,
+          onTap: () => onChanged(seg.value),
+        ),
+    ];
+
+    final track = Container(
+      height: compact ? 40 : 34,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Row(
+        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final item in items)
+            if (expand) Expanded(child: item) else item,
+        ],
+      ),
+    );
+    if (expand) return track;
+    // Shrink-wrap the track even when the parent passes a tight width.
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      child: track,
+    );
+  }
+}
+
+class _LxSegmentItem extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool selected;
+  final bool expand;
+  final VoidCallback onTap;
+
+  const _LxSegmentItem({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.expand,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final fg = selected ? lx.text : lx.textMuted;
+    final selectedBg = lx.glass || lx.isDark
+        ? const Color(0x1FFFFFFF)
+        : lx.surface;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? selectedBg : const Color(0x00000000),
+            borderRadius: BorderRadius.circular(LxRadius.pill),
+            boxShadow: selected && !lx.isDark ? lxCardShadow : null,
+          ),
+          child: Row(
+            mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: fg),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _text(
+                    context,
+                    size: 13,
+                    color: fg,
+                    weight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One metric in an [LxStatRow].
+class LxStatTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData? icon;
+  final Color? tone;
+
+  const LxStatTile({
+    super.key,
+    required this.label,
+    required this.value,
+    this.icon,
+    this.tone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 16, color: tone ?? lx.accent),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _text(
+              context,
+              size: 20,
+              color: tone ?? lx.text,
+              weight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _text(context, size: 12, color: lx.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Equal-width stat tiles in one card, separated by 1 px dividers.
+class LxStatRow extends StatelessWidget {
+  final List<LxStatTile> tiles;
+
+  const LxStatRow({super.key, required this.tiles});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final children = <Widget>[];
+    for (var i = 0; i < tiles.length; i++) {
+      if (i > 0) {
+        children.add(Container(width: 1, color: lx.border));
+      }
+      children.add(Expanded(child: tiles[i]));
+    }
+    return GlassSurface(
+      glass: lx.glass,
+      radius: LxRadius.lg,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet on phone, centered dialog panel on desktop. Re-provides the
+/// caller's FTheme and LxScope because overlay routes sit outside the shell.
+Future<T?> showLxSheet<T>(
+  BuildContext context, {
+  required String title,
+  required WidgetBuilder builder,
+}) {
+  final theme = FTheme.of(context);
+  final scope = LxScope.of(context);
+
+  Widget wrap(Widget child) => FTheme(
+    data: theme,
+    child: LxScope(
+      glass: scope.glass,
+      compact: scope.compact,
+      accent: scope.accent,
+      child: child,
+    ),
+  );
+
+  if (scope.compact) {
+    return showFSheet<T>(
+      context: context,
+      side: FLayout.btt,
+      mainAxisMaxRatio: 0.85,
+      builder: (ctx) =>
+          wrap(_LxSheetFrame(title: title, builder: builder, compact: true)),
+    );
+  }
+
+  return showFDialog<T>(
+    context: context,
+    builder: (ctx, style, animation) => wrap(
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: _LxSheetFrame(title: title, builder: builder, compact: false),
+        ),
+      ),
+    ),
+  );
+}
+
+class _LxSheetFrame extends StatelessWidget {
+  final String title;
+  final WidgetBuilder builder;
+  final bool compact;
+
+  const _LxSheetFrame({
+    required this.title,
+    required this.builder,
+    required this.compact,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final maxHeight =
+        MediaQuery.sizeOf(context).height * (compact ? 0.85 : 0.8);
+    final radius = compact
+        ? const BorderRadius.vertical(top: Radius.circular(LxRadius.xl))
+        : BorderRadius.circular(LxRadius.lg);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Container(
+        decoration: BoxDecoration(
+          color: lx.glass ? const Color(0xEE141826) : lx.surface,
+          borderRadius: radius,
+          border: Border.all(color: lx.border),
+          boxShadow: lx.isDark ? null : lxCardShadow,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (compact)
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: lx.borderStrong,
+                      borderRadius: BorderRadius.circular(LxRadius.pill),
+                    ),
+                  ),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, compact ? 4 : 16, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: _text(
+                        context,
+                        size: 17,
+                        color: lx.text,
+                        weight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  LxIconAction(
+                    icon: FIcons.x,
+                    tooltip: '关闭',
+                    onPress: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
+                child: Builder(builder: builder),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

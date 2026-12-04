@@ -1,11 +1,15 @@
-import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/anki_connect_client.dart';
+import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
-import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/tokens.dart';
+
+part 'anki_settings_section.dart';
 
 class _AiPreset {
   final String label;
@@ -224,8 +228,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _deleteActiveProfile() async {
     final s = widget.controller.settings;
     if (s.aiProfiles.length <= 1) return;
-    final remaining =
-        s.aiProfiles.where((p) => p.id != s.activeProfileId).toList();
+    final remaining = s.aiProfiles
+        .where((p) => p.id != s.activeProfileId)
+        .toList();
     final nextActive = remaining.first;
     _syncControllersFromProfile(nextActive);
     await _saveSettings(
@@ -340,31 +345,64 @@ class _SettingsPageState extends State<SettingsPage> {
     ('通用外观', FIcons.sun),
     ('学习目标', FIcons.flame),
     ('本地数据', FIcons.database),
+    ('Anki 同步', FIcons.layers),
   ];
 
-  String _tabSubtitle(int index) {
+  /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
+  static const _ankiTab = 5;
+
+  /// Phone list groups: (group title, indexes into [_tabs]).
+  static const _menuGroups = <(String, List<int>)>[
+    ('学习', [0, 3]),
+    ('连接', [1, _ankiTab]),
+    ('通用', [2, 4]),
+  ];
+
+  bool _tabVisible(int index) =>
+      index != _ankiTab || AnkiConnectClient.isSupportedPlatform;
+
+  List<(String, List<int>)> get _visibleMenuGroups => [
+    for (final group in _menuGroups)
+      if (group.$2.any(_tabVisible))
+        (group.$1, group.$2.where(_tabVisible).toList()),
+  ];
+
+  Widget _rowSubtitle(BuildContext context, int index) {
     final s = widget.controller.settings;
-    return switch (index) {
+    if (index == _ankiTab) {
+      final configured =
+          s.ankiDeck.trim().isNotEmpty &&
+          s.ankiModel.isNotEmpty &&
+          s.ankiFieldMap.values.any((v) => v.isNotEmpty);
+      return _StatusPill(
+        label: configured ? '已配置' : '未配置',
+        tone: configured ? _Tone.success : _Tone.warning,
+      );
+    }
+    if (index == 1) {
+      final connected = s.maimemoToken.trim().isNotEmpty;
+      return _StatusPill(
+        label: connected ? '已连接' : '未配置',
+        tone: connected ? _Tone.success : _Tone.warning,
+      );
+    }
+    final text = switch (index) {
       0 => '${s.activeProfile.name} · ${s.aiModel}',
-      1 => s.maimemoToken.trim().isNotEmpty ? '已配置 Token' : '未配置',
-      2 => '${switch (s.themeMode) {
-        'glass' => '暗夜毛玻璃',
-        'dark' => '深色模式',
-        _ => '干净浅色',
-      }} · ${(s.uiScale * 100).round()}%',
+      2 =>
+        '${switch (s.themeMode) {
+          'glass' => '暗夜毛玻璃',
+          'dark' => '深色模式',
+          _ => '干净浅色',
+        }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
       _ => '本地 SQLite 模式',
     };
-  }
-
-  Widget _buildTabContent(BuildContext context, int index, {required bool compact}) {
-    return switch (index) {
-      0 => _buildAiTab(context),
-      1 => _buildMaiMemoTab(context),
-      2 => _buildAppearanceTab(context, compact: compact),
-      3 => _buildGoalsTab(context, compact: compact),
-      _ => _buildStorageTab(context),
-    };
+    return Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: _ts(context, size: 12.5, color: LxColors.of(context).textMuted),
+    );
   }
 
   @override
@@ -372,47 +410,15 @@ class _SettingsPageState extends State<SettingsPage> {
     return ListenableBuilder(
       listenable: widget.controller,
       builder: (context, _) {
-        final glass = isGlassMode(widget.controller.settings);
-        final isLight = isLightSurface(context, glass);
-
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final w = constraints.maxWidth;
-            if (w < 768) {
-              return _buildMobileSettings(
-                context,
-                glass: glass,
-                isLight: isLight,
-              );
-            }
-            if (w >= 960) {
-              return _buildWideDesktopSettings(
-                context,
-                glass: glass,
-                isLight: isLight,
-              );
-            }
-            return _buildMediumSettings(
-              context,
-              glass: glass,
-              isLight: isLight,
-              compact: false,
-            );
-          },
-        );
+        final compact = LxScope.of(context).compact;
+        return compact ? _buildPhone(context) : _buildDesktop(context);
       },
     );
   }
 
-  Widget _buildMobileSettings(
-    BuildContext context, {
-    required bool glass,
-    required bool isLight,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final dividerColor = isLight ? kLightBorder : colors.border;
-    final activeIdx = _mobileSection;
+  Widget _buildPhone(BuildContext context) {
+    final lx = LxColors.of(context);
+    final active = _mobileSection;
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
@@ -420,10 +426,7 @@ class _SettingsPageState extends State<SettingsPage> {
       switchOutCurve: Curves.easeInCubic,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         alignment: Alignment.topCenter,
-        children: [
-          ...previousChildren,
-          if (currentChild != null) currentChild,
-        ],
+        children: [...previousChildren, if (currentChild != null) currentChild],
       ),
       transitionBuilder: (child, animation) => FadeTransition(
         opacity: animation,
@@ -435,635 +438,157 @@ class _SettingsPageState extends State<SettingsPage> {
           child: child,
         ),
       ),
-      child: activeIdx == null
+      child: active == null
           ? SingleChildScrollView(
               key: const ValueKey('mobile-menu'),
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+              padding: const EdgeInsets.only(bottom: 24),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '设置',
-                    style: typography.xl.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '选择需要调整的模块',
-                    style: typography.xs.copyWith(
-                      color: colors.mutedForeground,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  GlassSurface(
-                    glass: glass,
-                    radius: 16,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                  const LxPageHeader(title: '设置', subtitle: '选择需要调整的模块'),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (var i = 0; i < _tabs.length; i++) ...[
-                          _MobileSettingsTile(
-                            icon: _tabs[i].$2,
-                            title: _tabs[i].$1,
-                            subtitle: _tabSubtitle(i),
-                            isLight: isLight,
-                            onTap: () => setState(() {
-                              _selectedTab = i;
-                              _mobileSection = i;
-                            }),
-                          ),
-                          if (i < _tabs.length - 1)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 56),
-                              child: Container(height: 1, color: dividerColor),
+                        for (final group in _visibleMenuGroups) ...[
+                          LxSectionTitle(group.$1),
+                          LxCard(
+                            padding: EdgeInsets.zero,
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < group.$2.length; i++) ...[
+                                  if (i > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 64),
+                                      child: Container(
+                                        height: 1,
+                                        color: lx.border,
+                                      ),
+                                    ),
+                                  _MenuRow(
+                                    icon: _tabs[group.$2[i]].$2,
+                                    title: _tabs[group.$2[i]].$1,
+                                    subtitle: _rowSubtitle(
+                                      context,
+                                      group.$2[i],
+                                    ),
+                                    onTap: () => setState(() {
+                                      _selectedTab = group.$2[i];
+                                      _mobileSection = group.$2[i];
+                                    }),
+                                  ),
+                                ],
+                              ],
                             ),
+                          ),
+                          const SizedBox(height: 16),
                         ],
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'LingoX v0.1.0',
+                            textAlign: TextAlign.center,
+                            style: _ts(context, size: 12, color: lx.textSubtle),
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ],
               ),
             )
-          : Column(
-              key: ValueKey('mobile-detail-$activeIdx'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  height: 48,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: dividerColor)),
+          : SingleChildScrollView(
+              key: ValueKey('mobile-detail-$active'),
+              padding: const EdgeInsets.only(bottom: 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LxPageHeader(
+                    leading: LxIconAction(
+                      icon: FIcons.chevronLeft,
+                      tooltip: '返回',
+                      onPress: () => setState(() => _mobileSection = null),
+                    ),
+                    title: _tabs[active].$1,
                   ),
-                  child: Row(
-                    children: [
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: FButtonVariant.ghost,
-                        prefix: const Icon(FIcons.chevronLeft, size: 16),
-                        onPress: () => setState(() => _mobileSection = null),
-                        child: const Text('设置'),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          _tabs[activeIdx].$1,
-                          style: typography.md.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _buildTabContent(context, active),
                   ),
-                ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
-                    child: _buildTabContent(context, activeIdx, compact: true),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
     );
   }
 
-  Widget _buildMediumSettings(
-    BuildContext context, {
-    required bool glass,
-    required bool isLight,
-    required bool compact,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 820),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '设置',
-                style: typography.xl2.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '管理 AI 接口、墨墨词库、外观主题与本地存储',
-                style: typography.sm.copyWith(color: colors.mutedForeground),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: isLight ? kLightBorder : colors.border,
-                    ),
-                  ),
-                ),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < _tabs.length; i++)
-                        _SettingsTabButton(
-                          label: _tabs[i].$1,
-                          icon: _tabs[i].$2,
-                          selected: _selectedTab == i,
-                          isLight: isLight,
-                          onTap: () => setState(() => _selectedTab = i),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                layoutBuilder: (currentChild, previousChildren) => Stack(
-                  alignment: Alignment.topCenter,
-                  children: [
-                    ...previousChildren,
-                    if (currentChild != null) currentChild,
-                  ],
-                ),
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.025),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                ),
-                child: KeyedSubtree(
-                  key: ValueKey(_selectedTab),
-                  child: _buildTabContent(
-                    context,
-                    _selectedTab,
-                    compact: compact,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWideDesktopSettings(
-    BuildContext context, {
-    required bool glass,
-    required bool isLight,
-  }) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final dividerColor = isLight ? kLightBorder : colors.border;
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          width: 212,
-          padding: const EdgeInsets.fromLTRB(16, 22, 12, 18),
-          decoration: BoxDecoration(
-            border: Border(right: BorderSide(color: dividerColor)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  '设置',
-                  style: typography.xl.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  '偏好与接口管理',
-                  style: typography.xs.copyWith(color: colors.mutedForeground),
-                ),
-              ),
-              const SizedBox(height: 16),
-              for (var i = 0; i < _tabs.length; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: _DesktopCategoryTile(
-                    icon: _tabs[i].$2,
-                    label: _tabs[i].$1,
-                    selected: _selectedTab == i,
-                    isLight: isLight,
-                    onTap: () => setState(() => _selectedTab = i),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 22),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 740),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  layoutBuilder: (currentChild, previousChildren) => Stack(
-                    alignment: Alignment.topCenter,
-                    children: [
-                      ...previousChildren,
-                      if (currentChild != null) currentChild,
-                    ],
-                  ),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.025),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: KeyedSubtree(
-                    key: ValueKey(_selectedTab),
-                    child: _buildTabContent(
-                      context,
-                      _selectedTab,
-                      compact: false,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildAiTab(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final settings = widget.controller.settings;
-
+  Widget _buildDesktop(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FCard(
-          title: const Text('多配置档案（Profiles）'),
-          subtitle: const Text('可保存多套第三方 API 或中转站配置并随时切换'),
-          child: Column(
+        const LxPageHeader(title: '设置', subtitle: '偏好与接口管理'),
+        Expanded(
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final p in settings.aiProfiles)
-                    FButton(
-                      size: FButtonSizeVariant.sm,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: p.id == settings.activeProfileId
-                          ? FButtonVariant.primary
-                          : FButtonVariant.outline,
-                      onPress: () => _switchProfile(p),
-                      child: Text(p.name),
-                    ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.secondary,
-                    prefix: const Icon(FIcons.plus, size: 14),
-                    onPress: _saveAsNewProfile,
-                    child: const Text('另存为新配置'),
-                  ),
-                  if (settings.aiProfiles.length > 1)
-                    FButton.icon(
-                      size: FButtonSizeVariant.sm,
-                      onPress: _deleteActiveProfile,
-                      child: const Icon(FIcons.trash2, size: 15),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        FCard(
-          title: const Text('第三方 OpenAI 兼容接口'),
-          subtitle: const Text('支持 DeepSeek、OpenRouter、Gemini 兼容接口、各类中转站或本地 Ollama'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('一键服务商预设', style: typography.sm),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in _aiPresets)
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: _baseUrlCtrl.text.trim() == preset.baseUrl
-                          ? FButtonVariant.secondary
-                          : FButtonVariant.outline,
-                      onPress: () {
-                        setState(() {
-                          _profileNameCtrl.text = preset.label;
-                          _baseUrlCtrl.text = preset.baseUrl;
-                          _modelCtrl.text = preset.model;
-                          _testResult = null;
-                        });
-                      },
-                      child: Text(preset.label),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              FTextField(
-                control: FTextFieldControl.managed(controller: _profileNameCtrl),
-                label: const Text('配置名称'),
-                hint: '例如：DeepSeek 对话 / 中转站主力',
-              ),
-              const SizedBox(height: 10),
-              FTextField(
-                control: FTextFieldControl.managed(controller: _baseUrlCtrl),
-                label: const Text('API Base URL'),
-                hint: 'https://api.openai.com/v1',
-              ),
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: FTextField(
-                      control: FTextFieldControl.managed(controller: _apiKeyCtrl),
-                      label: const Text('API Key'),
-                      hint: 'sk-...（本地 Ollama 可留空）',
-                      obscureText: _obscureKey,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FButton.icon(
-                    onPress: () => setState(() => _obscureKey = !_obscureKey),
-                    child: Icon(
-                      _obscureKey ? FIcons.eye : FIcons.eyeOff,
-                      size: 16,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              FTextField(
-                control: FTextFieldControl.managed(controller: _modelCtrl),
-                label: const Text('模型名称（Model）'),
-                hint: 'gpt-4o-mini / deepseek-chat / gemini-2.5-flash',
-              ),
-              if (_fetchedModels.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  '可用模型（点击选择）：',
-                  style: typography.xs.copyWith(color: colors.mutedForeground),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final m in _fetchedModels)
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: _modelCtrl.text.trim() == m
-                            ? FButtonVariant.primary
-                            : FButtonVariant.outline,
-                        onPress: () => setState(() => _modelCtrl.text = m),
-                        child: Text(m),
-                      ),
-                  ],
-                ),
-              ],
-              if (_testResult != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.secondary,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
+              SizedBox(
+                width: 220,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 12, 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      FBadge(
-                        variant: _testResult!.ok
-                            ? FBadgeVariant.primary
-                            : FBadgeVariant.destructive,
-                        child: Text(_testResult!.ok ? '可用' : '失败'),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _testResult!.message,
-                          style: typography.xs,
-                        ),
-                      ),
+                      for (var i = 0; i < _tabs.length; i++)
+                        if (_tabVisible(i))
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: _NavTile(
+                              icon: _tabs[i].$2,
+                              label: _tabs[i].$1,
+                              selected: _selectedTab == i,
+                              onTap: () => setState(() => _selectedTab = i),
+                            ),
+                          ),
                     ],
                   ),
                 ),
-              ],
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.end,
-                children: [
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    onPress: _testingConnection ? null : _testConnection,
-                    prefix: _testingConnection
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : const Icon(FIcons.sparkles, size: 15),
-                    child: Text(_testingConnection ? '测试中...' : '测试连接'),
-                  ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    onPress: _fetchingModels ? null : _fetchModels,
-                    prefix: _fetchingModels
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : const Icon(FIcons.refreshCw, size: 15),
-                    child: Text(_fetchingModels ? '拉取中...' : '拉取模型'),
-                  ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    onPress: _saveAiConfig,
-                    prefix: const Icon(FIcons.check, size: 15),
-                    child: const Text('保存 AI 配置'),
-                  ),
-                ],
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        FCard(
-          title: const Text('AI 教学偏好'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('目标英语难度', style: typography.sm),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final lv in [
-                    ('A2', 'A2 基础'),
-                    ('B1', 'B1 进阶'),
-                    ('B2', 'B2 流利'),
-                    ('C1', 'C1 高阶'),
-                  ])
-                    FButton(
-                      size: FButtonSizeVariant.sm,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: settings.englishLevel == lv.$1
-                          ? FButtonVariant.primary
-                          : FButtonVariant.outline,
-                      onPress: () => _saveSettings(
-                        settings.copyWith(englishLevel: lv.$1),
-                        showToast: false,
-                      ),
-                      child: Text(lv.$2),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text('纠错与评估风格', style: typography.sm),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final st in [
-                    ('gentle', '温和鼓励'),
-                    ('strict', '严格挑刺'),
-                  ])
-                    FButton(
-                      size: FButtonSizeVariant.sm,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: settings.correctionStyle == st.$1
-                          ? FButtonVariant.primary
-                          : FButtonVariant.outline,
-                      onPress: () => _saveSettings(
-                        settings.copyWith(correctionStyle: st.$1),
-                        showToast: false,
-                      ),
-                      child: Text(st.$2),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              FTextField.multiline(
-                control: FTextFieldControl.managed(
-                  controller: _correctionPromptCtrl,
-                ),
-                label: const Text('自定义纠错与改进 Prompt（全局生效）'),
-                minLines: 3,
-                maxLines: 5,
-                hint: '例如：优先指出中式英语并给出美式口语替代表达；严格区分硬性错误与地道润色建议。',
-              ),
-              const SizedBox(height: 14),
-              FTextField.multiline(
-                control: FTextFieldControl.managed(
-                  controller: _qaPromptCtrl,
-                ),
-                label: const Text('自定义问答卡片（Anki）Prompt（全局生效）'),
-                minLines: 3,
-                maxLines: 5,
-                hint: '留空将使用内置深度结构化模板（场景提问 + 推荐表达 + 中式英语避坑 + 1-2 个双语例句）。',
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final preset in [
-                    (
-                      '深度解析 + 双语例句',
-                      '问答正面给出清晰的中文语境提问；背面分点列出：① 推荐表达 ② 核心语法/中式英语避坑 ③ 2 个高复用中英双语例句。',
-                    ),
-                    (
-                      '中式英语对比避坑',
-                      '正面直接问“某中文意思用地道英文怎么说，不能直译成什么”；背面对比常见中式误译 vs 地道表达，并附 1 个口语对话例句。',
-                    ),
-                    (
-                      '极简 Anki 速记卡',
-                      '正面一句话精准提问（<=25字），背面只保留核心答案、1 句核心规则和 1 个简短英文例句，适合快速刷卡。',
-                    ),
-                  ])
-                    FButton(
-                      size: FButtonSizeVariant.xs,
-                      mainAxisSize: MainAxisSize.min,
-                      variant: FButtonVariant.outline,
-                      onPress: () => setState(
-                        () => _qaPromptCtrl.text = preset.$2,
-                      ),
-                      child: Text(preset.$1),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  FButton(
-                    size: FButtonSizeVariant.xs,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.ghost,
-                    onPress: () {
-                      _correctionPromptCtrl.clear();
-                      _qaPromptCtrl.clear();
-                      _saveSettings(
-                        settings.copyWith(
-                          customCorrectionPrompt: '',
-                          customQaPrompt: '',
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 28, 28),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 880),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.topCenter,
+                              children: [
+                                ...previousChildren,
+                                if (currentChild != null) currentChild,
+                              ],
+                            ),
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 0.025),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
                         ),
-                      );
-                    },
-                    child: const Text('恢复默认'),
-                  ),
-                  const SizedBox(width: 8),
-                  FButton(
-                    size: FButtonSizeVariant.xs,
-                    mainAxisSize: MainAxisSize.min,
-                    onPress: () => _saveSettings(
-                      settings.copyWith(
-                        customCorrectionPrompt:
-                            _correctionPromptCtrl.text.trim(),
-                        customQaPrompt: _qaPromptCtrl.text.trim(),
+                        child: KeyedSubtree(
+                          key: ValueKey(_selectedTab),
+                          child: _buildTabContent(context, _selectedTab),
+                        ),
                       ),
                     ),
-                    child: const Text('保存 Prompt'),
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -1072,134 +597,387 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _buildMaiMemoTab(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
+  Widget _buildTabContent(BuildContext context, int index) {
+    final cards = switch (index) {
+      0 => _aiCards(context),
+      1 => _maimemoCards(context),
+      2 => _appearanceCards(context),
+      3 => _goalCards(context),
+      4 => _storageCards(context),
+      _ => [_AnkiSettingsSection(controller: widget.controller)],
+    };
+    final gap = LxScope.of(context).compact ? 12.0 : 16.0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < cards.length; i++) ...[
+          if (i > 0) SizedBox(height: gap),
+          cards[i],
+        ],
+      ],
+    );
+  }
+
+  static const _qaPresets = <(String, String)>[
+    (
+      '深度解析 + 双语例句',
+      '问答正面给出清晰的中文语境提问；背面分点列出：① 推荐表达 ② 核心语法/中式英语避坑 ③ 2 个高复用中英双语例句。',
+    ),
+    (
+      '中式英语对比避坑',
+      '正面直接问“某中文意思用地道英文怎么说，不能直译成什么”；背面对比常见中式误译 vs 地道表达，并附 1 个口语对话例句。',
+    ),
+    ('极简 Anki 速记卡', '正面一句话精准提问（<=25字），背面只保留核心答案、1 句核心规则和 1 个简短英文例句，适合快速刷卡。'),
+  ];
+
+  List<Widget> _aiCards(BuildContext context) {
+    final settings = widget.controller.settings;
+
+    return [
+      _FormCard(
+        title: '多配置档案（Profiles）',
+        description: '可保存多套第三方 API 或中转站配置并随时切换',
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: LxChipBar(
+                  children: [
+                    for (final p in settings.aiProfiles)
+                      LxChip(
+                        label: p.name,
+                        selected: p.id == settings.activeProfileId,
+                        onTap: () => _switchProfile(p),
+                      ),
+                    LxChip(
+                      label: '另存为新配置',
+                      icon: FIcons.plus,
+                      onTap: _saveAsNewProfile,
+                    ),
+                  ],
+                ),
+              ),
+              if (settings.aiProfiles.length > 1) ...[
+                const SizedBox(width: 8),
+                LxIconAction(
+                  icon: FIcons.trash2,
+                  tooltip: '删除当前配置',
+                  onPress: _deleteActiveProfile,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+      _FormCard(
+        title: 'AI 教学偏好',
+        description: '影响 AI 对话与卡片生成的难度和纠错风格',
+        children: [
+          _Labeled(
+            label: '目标英语难度',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('A2', 'A2 基础'),
+                LxSegment('B1', 'B1 进阶'),
+                LxSegment('B2', 'B2 流利'),
+                LxSegment('C1', 'C1 高阶'),
+              ],
+              value: settings.englishLevel,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(englishLevel: v),
+                showToast: false,
+              ),
+              expand: LxScope.of(context).compact,
+            ),
+          ),
+          _Labeled(
+            label: '纠错与评估风格',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('gentle', '温和鼓励'),
+                LxSegment('strict', '严格挑刺'),
+              ],
+              value: settings.correctionStyle,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(correctionStyle: v),
+                showToast: false,
+              ),
+              expand: LxScope.of(context).compact,
+            ),
+          ),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(
+              controller: _correctionPromptCtrl,
+            ),
+            label: _fieldLabel(context, '自定义纠错与改进 Prompt（全局生效）'),
+            minLines: 3,
+            maxLines: 5,
+            hint: '例如：优先指出中式英语并给出美式口语替代表达；严格区分硬性错误与地道润色建议。',
+          ),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(controller: _qaPromptCtrl),
+            label: _fieldLabel(context, '自定义问答卡片（Anki）Prompt（全局生效）'),
+            minLines: 3,
+            maxLines: 5,
+            hint: '留空将使用内置深度结构化模板（场景提问 + 推荐表达 + 中式英语避坑 + 1-2 个双语例句）。',
+          ),
+          _Labeled(
+            label: '问答卡片预设',
+            child: LxChipBar(
+              children: [
+                for (final preset in _qaPresets)
+                  LxChip(
+                    label: preset.$1,
+                    onTap: () => setState(() => _qaPromptCtrl.text = preset.$2),
+                  ),
+              ],
+            ),
+          ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.ghost,
+                onPress: () {
+                  _correctionPromptCtrl.clear();
+                  _qaPromptCtrl.clear();
+                  _saveSettings(
+                    settings.copyWith(
+                      customCorrectionPrompt: '',
+                      customQaPrompt: '',
+                    ),
+                  );
+                },
+                child: const Text('恢复默认'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: () => _saveSettings(
+                settings.copyWith(
+                  customCorrectionPrompt: _correctionPromptCtrl.text.trim(),
+                  customQaPrompt: _qaPromptCtrl.text.trim(),
+                ),
+              ),
+              child: const Text('保存 Prompt'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '第三方 OpenAI 兼容接口',
+        description: '支持 DeepSeek、OpenRouter、Gemini 兼容接口、各类中转站或本地 Ollama',
+        children: [
+          _Labeled(
+            label: '一键服务商预设',
+            child: LxChipBar(
+              children: [
+                for (final preset in _aiPresets)
+                  LxChip(
+                    label: preset.label,
+                    selected: _baseUrlCtrl.text.trim() == preset.baseUrl,
+                    onTap: () => setState(() {
+                      _profileNameCtrl.text = preset.label;
+                      _baseUrlCtrl.text = preset.baseUrl;
+                      _modelCtrl.text = preset.model;
+                      _testResult = null;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _profileNameCtrl),
+            label: _fieldLabel(context, '配置名称'),
+            hint: '例如：DeepSeek 对话 / 中转站主力',
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _baseUrlCtrl),
+            label: _fieldLabel(context, 'API Base URL'),
+            hint: 'https://api.openai.com/v1',
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: FTextField(
+                  control: FTextFieldControl.managed(controller: _apiKeyCtrl),
+                  label: _fieldLabel(context, 'API Key'),
+                  hint: 'sk-...（本地 Ollama 可留空）',
+                  obscureText: _obscureKey,
+                ),
+              ),
+              const SizedBox(width: 8),
+              LxIconAction(
+                icon: _obscureKey ? FIcons.eye : FIcons.eyeOff,
+                tooltip: _obscureKey ? '显示 API Key' : '隐藏 API Key',
+                onPress: () => setState(() => _obscureKey = !_obscureKey),
+              ),
+            ],
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _modelCtrl),
+            label: _fieldLabel(context, '模型名称（Model）'),
+            hint: 'gpt-4o-mini / deepseek-chat / gemini-2.5-flash',
+          ),
+          if (_fetchedModels.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _help(context, '可用模型（点击选择）：'),
+                const SizedBox(height: 8),
+                LxChipBar(
+                  children: [
+                    for (final m in _fetchedModels)
+                      LxChip(
+                        label: m,
+                        selected: _modelCtrl.text.trim() == m,
+                        onTap: () => setState(() => _modelCtrl.text = m),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          if (_testResult != null)
+            _ResultBanner(
+              tone: _testResult!.ok ? _Tone.success : _Tone.danger,
+              label: _testResult!.ok ? '可用' : '失败',
+              message: _testResult!.message,
+            ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _testingConnection ? null : _testConnection,
+                prefix: _testingConnection
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.sparkles, size: 15),
+                child: Text(_testingConnection ? '测试中...' : '测试连接'),
+              ),
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _fetchingModels ? null : _fetchModels,
+                prefix: _fetchingModels
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.refreshCw, size: 15),
+                child: Text(_fetchingModels ? '拉取中...' : '拉取模型'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveAiConfig,
+              prefix: const Icon(FIcons.check, size: 15),
+              child: const Text('保存 AI 配置'),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _maimemoCards(BuildContext context) {
+    final lx = LxColors.of(context);
     final resolvedUrl = widget.controller.maimemoClient.resolveBaseUrl(
       _buildMaiMemoSettings(),
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FCard(
-          title: const Text('墨墨背单词开放 API'),
-          subtitle: const Text('接入后可在 AI 对话带入今日待学词汇，并把生词与例句一键同步到墨墨'),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return [
+      _FormCard(
+        title: '墨墨背单词开放 API',
+        description: '接入后可在 AI 对话带入今日待学词汇，并把生词与例句一键同步到墨墨',
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: FTextField(
-                      control: FTextFieldControl.managed(
-                        controller: _maimemoTokenCtrl,
-                      ),
-                      label: const Text('Open API Token'),
-                      hint: '在墨墨 App：我的 -> 更多设置 -> 实验功能 -> 开放 API 获取',
-                      obscureText: _obscureMaiMemoToken,
-                    ),
+              Expanded(
+                child: FTextField(
+                  control: FTextFieldControl.managed(
+                    controller: _maimemoTokenCtrl,
                   ),
-                  const SizedBox(width: 8),
-                  FButton.icon(
-                    onPress: () => setState(
-                      () => _obscureMaiMemoToken = !_obscureMaiMemoToken,
-                    ),
-                    child: Icon(
-                      _obscureMaiMemoToken ? FIcons.eye : FIcons.eyeOff,
-                      size: 16,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              FTextField(
-                control: FTextFieldControl.managed(
-                  controller: _maimemoBaseUrlCtrl,
+                  label: _fieldLabel(context, 'Open API Token'),
+                  hint: '在墨墨 App：我的 -> 更多设置 -> 实验功能 -> 开放 API 获取',
+                  obscureText: _obscureMaiMemoToken,
                 ),
-                label: const Text('API 代理 / Base URL（可选）'),
-                hint: '留空自动使用：$resolvedUrl',
               ),
-              if (_maimemoTestResult != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.secondary,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      FBadge(
-                        variant: _maimemoTestResult!.ok
-                            ? FBadgeVariant.primary
-                            : FBadgeVariant.destructive,
-                        child: Text(_maimemoTestResult!.ok ? '已连通' : '失败'),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _maimemoTestResult!.message,
-                          style: typography.xs,
-                        ),
-                      ),
-                    ],
-                  ),
+              const SizedBox(width: 8),
+              LxIconAction(
+                icon: _obscureMaiMemoToken ? FIcons.eye : FIcons.eyeOff,
+                tooltip: _obscureMaiMemoToken ? '显示 Token' : '隐藏 Token',
+                onPress: () => setState(
+                  () => _obscureMaiMemoToken = !_obscureMaiMemoToken,
                 ),
-              ],
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.end,
-                children: [
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    onPress: _testingMaiMemo ? null : _testMaiMemo,
-                    prefix: _testingMaiMemo
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : const Icon(FIcons.sparkles, size: 15),
-                    child: Text(_testingMaiMemo ? '测试中...' : '测试连接 & 今日进度'),
-                  ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    onPress: _loadingNotepads ? null : _loadMaiMemoNotepads,
-                    prefix: _loadingNotepads
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : const Icon(FIcons.bookOpen, size: 15),
-                    child: Text(_loadingNotepads ? '读取中...' : '查看云词本'),
-                  ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    onPress: _saveMaiMemoConfig,
-                    prefix: const Icon(FIcons.check, size: 15),
-                    child: const Text('保存墨墨配置'),
-                  ),
-                ],
               ),
             ],
           ),
-        ),
-        if (_notepads.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          FCard(
-            title: Text('我的墨墨云词本 (${_notepads.length})'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          FTextField(
+            control: FTextFieldControl.managed(controller: _maimemoBaseUrlCtrl),
+            label: _fieldLabel(context, 'API 代理 / Base URL（可选）'),
+            hint: '留空自动使用：$resolvedUrl',
+          ),
+          if (_maimemoTestResult != null)
+            _ResultBanner(
+              tone: _maimemoTestResult!.ok ? _Tone.success : _Tone.danger,
+              label: _maimemoTestResult!.ok ? '已连通' : '失败',
+              message: _maimemoTestResult!.message,
+            ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _testingMaiMemo ? null : _testMaiMemo,
+                prefix: _testingMaiMemo
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.sparkles, size: 15),
+                child: Text(_testingMaiMemo ? '测试中...' : '测试连接 & 今日进度'),
+              ),
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _loadingNotepads ? null : _loadMaiMemoNotepads,
+                prefix: _loadingNotepads
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.bookOpen, size: 15),
+                child: Text(_loadingNotepads ? '读取中...' : '查看云词本'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveMaiMemoConfig,
+              prefix: const Icon(FIcons.check, size: 15),
+              child: const Text('保存墨墨配置'),
+            ),
+          ),
+        ],
+      ),
+      if (_notepads.isNotEmpty)
+        _FormCard(
+          title: '我的墨墨云词本 (${_notepads.length})',
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final np in _notepads)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
                       children: [
                         Expanded(
@@ -1208,335 +986,197 @@ class _SettingsPageState extends State<SettingsPage> {
                             children: [
                               Text(
                                 np.title,
-                                style: typography.sm.copyWith(
-                                  fontWeight: FontWeight.w600,
+                                style: _ts(
+                                  context,
+                                  size: 14,
+                                  weight: FontWeight.w600,
                                 ),
                               ),
                               if (np.brief.isNotEmpty)
                                 Text(
                                   np.brief,
-                                  style: typography.xs.copyWith(
-                                    color: colors.mutedForeground,
+                                  style: _ts(
+                                    context,
+                                    size: 12,
+                                    color: lx.textMuted,
                                   ),
                                 ),
                             ],
                           ),
                         ),
-                        if (np.tags.isNotEmpty)
-                          FBadge(
-                            variant: FBadgeVariant.secondary,
-                            child: Text(np.tags.first),
-                          ),
+                        if (np.tags.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          _TagPill(label: np.tags.first),
+                        ],
                       ],
                     ),
                   ),
               ],
             ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildAppearanceTab(BuildContext context, {required bool compact}) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final settings = widget.controller.settings;
-    final glass = isGlassMode(settings);
-    final isLight = isLightSurface(context, glass);
-    final dividerColor = isLight ? kLightBorder : colors.border;
-
-    final scaleButtons = [
-      for (final preset in [
-        (0.75, '75%'),
-        (0.85, '85%'),
-        (1.0, '100%'),
-        (1.15, '115%'),
-      ])
-        MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            onTap: () => _saveSettings(
-              settings.copyWith(uiScale: preset.$1),
-              showToast: false,
-            ),
-            behavior: HitTestBehavior.opaque,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 8 : 11,
-                vertical: compact ? 9 : 6,
-              ),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: (settings.uiScale - preset.$1).abs() < 0.03
-                    ? (isLight ? kLightCard : colors.background)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(7),
-                boxShadow: isLight &&
-                        (settings.uiScale - preset.$1).abs() < 0.03
-                    ? const [
-                        BoxShadow(
-                          color: Color(0x0F0F172A),
-                          blurRadius: 4,
-                          offset: Offset(0, 1),
-                        ),
-                      ]
-                    : null,
-              ),
-              child: Text(
-                preset.$2,
-                style: typography.xs.copyWith(
-                  fontWeight: (settings.uiScale - preset.$1).abs() < 0.03
-                      ? FontWeight.w600
-                      : FontWeight.w500,
-                ),
-              ),
-            ),
-          ),
+          ],
         ),
     ];
-
-    final scaleControl = Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: isLight ? kLightSubtleFill : colors.secondary,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          for (final btn in scaleButtons)
-            compact ? Expanded(child: btn) : btn,
-        ],
-      ),
-    );
-
-    final paletteControl = Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final item in [
-          ('zinc', 'Zinc 极简黑', const Color(0xFF18181B)),
-          ('slate', 'Slate 岩灰', const Color(0xFF475569)),
-          ('blue', 'Blue 学院蓝', const Color(0xFF2563EB)),
-        ])
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: () => _saveSettings(
-                settings.copyWith(themeColor: item.$1),
-                showToast: false,
-              ),
-              behavior: HitTestBehavior.opaque,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 160),
-                padding: EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: compact ? 9 : 7,
-                ),
-                decoration: BoxDecoration(
-                  color: settings.themeColor == item.$1
-                      ? (isLight ? const Color(0xFFEEF4FF) : colors.secondary)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(
-                    color: settings.themeColor == item.$1
-                        ? const Color(0xFF2563EB)
-                        : dividerColor,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: item.$3,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      item.$2,
-                      style: typography.xs.copyWith(
-                        fontWeight: settings.themeColor == item.$1
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-
-    return GlassSurface(
-      glass: glass,
-      radius: 16,
-      padding: EdgeInsets.all(compact ? 16 : 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            '界面模式',
-            style: typography.md.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '选择你喜欢的视觉风格，支持干净浅色、深色护眼与暗夜毛玻璃',
-            style: typography.xs.copyWith(color: colors.mutedForeground),
-          ),
-          const SizedBox(height: 14),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final narrow = constraints.maxWidth < 520;
-              final cards = [
-                _ThemePreviewCard(
-                  title: '干净浅色',
-                  subtitle: 'Notion 风格柔和灰白',
-                  selected: settings.themeMode == 'light',
-                  previewCanvas: const Color(0xFFF5F6F8),
-                  previewSidebar: const Color(0xFFFFFFFF),
-                  previewCard: const Color(0xFFFFFFFF),
-                  previewAccent: const Color(0xFF2563EB),
-                  onTap: () => _saveSettings(
-                    settings.copyWith(themeMode: 'light'),
-                    showToast: false,
-                  ),
-                ),
-                _ThemePreviewCard(
-                  title: '深色模式',
-                  subtitle: '沉稳低对比暗色',
-                  selected: settings.themeMode == 'dark',
-                  previewCanvas: const Color(0xFF0E1117),
-                  previewSidebar: const Color(0xFF161B22),
-                  previewCard: const Color(0xFF1C2128),
-                  previewAccent: const Color(0xFF3B82F6),
-                  onTap: () => _saveSettings(
-                    settings.copyWith(themeMode: 'dark'),
-                    showToast: false,
-                  ),
-                ),
-                _ThemePreviewCard(
-                  title: '暗夜毛玻璃',
-                  subtitle: '流光渐变高斯模糊',
-                  selected: settings.themeMode == 'glass',
-                  previewCanvas: const Color(0xFF090B12),
-                  previewSidebar: const Color(0xFF191D32),
-                  previewCard: const Color(0xFF212642),
-                  previewAccent: const Color(0xFF7C3AED),
-                  hasGlow: true,
-                  onTap: () => _saveSettings(
-                    settings.copyWith(themeMode: 'glass'),
-                    showToast: false,
-                  ),
-                ),
-              ];
-
-              if (narrow) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < cards.length; i++) ...[
-                      cards[i],
-                      if (i < cards.length - 1) const SizedBox(height: 10),
-                    ],
-                  ],
-                );
-              }
-
-              return Row(
-                children: [
-                  Expanded(child: cards[0]),
-                  const SizedBox(width: 12),
-                  Expanded(child: cards[1]),
-                  const SizedBox(width: 12),
-                  Expanded(child: cards[2]),
-                ],
-              );
-            },
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: compact ? 16 : 20),
-            child: Container(height: 1, color: dividerColor),
-          ),
-          _ResponsiveSettingRow(
-            compact: compact,
-            title: '字体缩放',
-            subtitle: '适配高分屏或手机预览尺寸',
-            control: scaleControl,
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: compact ? 16 : 20),
-            child: Container(height: 1, color: dividerColor),
-          ),
-          _ResponsiveSettingRow(
-            compact: compact,
-            title: '主题色板',
-            subtitle: '非毛玻璃模式下生效的主色调',
-            control: paletteControl,
-          ),
-        ],
-      ),
-    );
   }
 
-  Widget _buildGoalsTab(BuildContext context, {required bool compact}) {
-    final typography = context.theme.typography;
+  List<Widget> _appearanceCards(BuildContext context) {
+    final scope = LxScope.of(context);
+    final compact = scope.compact;
     final settings = widget.controller.settings;
-    final glass = isGlassMode(settings);
 
-    return GlassSurface(
-      glass: glass,
-      radius: 16,
-      padding: EdgeInsets.all(compact ? 16 : 22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final themes = [
+      (
+        mode: 'light',
+        title: '干净浅色',
+        subtitle: 'Notion 风格柔和灰白',
+        palette: LxColors.build(
+          isDark: false,
+          glass: false,
+          accent: scope.accent,
+        ),
+      ),
+      (
+        mode: 'dark',
+        title: '深色模式',
+        subtitle: '沉稳低对比暗色',
+        palette: LxColors.build(
+          isDark: true,
+          glass: false,
+          accent: scope.accent,
+        ),
+      ),
+      (
+        mode: 'glass',
+        title: '暗夜毛玻璃',
+        subtitle: '流光渐变高斯模糊',
+        palette: LxColors.build(
+          isDark: true,
+          glass: true,
+          accent: scope.accent,
+        ),
+      ),
+    ];
+
+    const scales = [0.75, 0.85, 1.0, 1.15];
+
+    const palettes = [
+      ('indigo', 'Indigo 灵感紫', Color(0xFF4F46E5)),
+      ('zinc', 'Zinc 极简黑', Color(0xFF18181B)),
+      ('slate', 'Slate 岩灰', Color(0xFF475569)),
+      ('blue', 'Blue 学院蓝', Color(0xFF2563EB)),
+    ];
+
+    return [
+      _FormCard(
+        title: '界面模式',
+        description: '选择你喜欢的视觉风格，支持干净浅色、深色护眼与暗夜毛玻璃',
         children: [
-          Text(
-            '学习目标设置',
-            style: typography.md.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
-          if (compact) ...[
-            FTextField(
-              control: FTextFieldControl.managed(controller: _newWordsCtrl),
-              label: const Text('每日新词上限'),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 12),
-            FTextField(
-              control: FTextFieldControl.managed(controller: _reviewLimitCtrl),
-              label: const Text('每日复习上限'),
-              keyboardType: TextInputType.number,
-            ),
-          ] else
-            Row(
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: FTextField(
-                    control: FTextFieldControl.managed(controller: _newWordsCtrl),
-                    label: const Text('每日新词上限'),
-                    keyboardType: TextInputType.number,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: FTextField(
-                    control: FTextFieldControl.managed(
-                      controller: _reviewLimitCtrl,
+                for (var i = 0; i < themes.length; i++) ...[
+                  if (i > 0) SizedBox(width: compact ? 8 : 12),
+                  Expanded(
+                    child: _ThemeOptionCard(
+                      title: themes[i].title,
+                      subtitle: themes[i].subtitle,
+                      palette: themes[i].palette,
+                      selected: settings.themeMode == themes[i].mode,
+                      onTap: () => _saveSettings(
+                        settings.copyWith(themeMode: themes[i].mode),
+                        showToast: false,
+                      ),
                     ),
-                    label: const Text('每日复习上限'),
-                    keyboardType: TextInputType.number,
                   ),
-                ),
+                ],
               ],
             ),
-          const SizedBox(height: 14),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '字体缩放',
+        description: '适配高分屏或手机预览尺寸',
+        children: [
+          LxChipBar(
+            children: [
+              for (final scale in scales)
+                LxChip(
+                  label: '${(scale * 100).round()}%',
+                  selected: (settings.uiScale - scale).abs() < 0.03,
+                  onTap: () => _saveSettings(
+                    settings.copyWith(uiScale: scale),
+                    showToast: false,
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '主题色板',
+        description: '非毛玻璃模式下生效的主色调',
+        children: [
+          Row(
+            children: [
+              for (final item in palettes)
+                Expanded(
+                  child: Center(
+                    child: _PaletteSwatch(
+                      label: item.$2,
+                      color: item.$3,
+                      selected: settings.themeColor == item.$1,
+                      onTap: () => _saveSettings(
+                        settings.copyWith(themeColor: item.$1),
+                        showToast: false,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _goalCards(BuildContext context) {
+    final settings = widget.controller.settings;
+    final compact = LxScope.of(context).compact;
+
+    final newWordsField = FTextField(
+      control: FTextFieldControl.managed(controller: _newWordsCtrl),
+      label: _fieldLabel(context, '每日新词上限'),
+      keyboardType: TextInputType.number,
+    );
+    final reviewField = FTextField(
+      control: FTextFieldControl.managed(controller: _reviewLimitCtrl),
+      label: _fieldLabel(context, '每日复习上限'),
+      keyboardType: TextInputType.number,
+    );
+
+    return [
+      _FormCard(
+        title: '学习目标设置',
+        description: '每日新词 5–200，复习 10–500',
+        children: [
+          if (compact)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                newWordsField,
+                const SizedBox(height: 16),
+                reviewField,
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: newWordsField),
+                const SizedBox(width: 12),
+                Expanded(child: reviewField),
+              ],
+            ),
           FSwitch(
             label: const Text('自动播放发音（预留）'),
             value: settings.autoPlayAudio,
@@ -1545,56 +1185,223 @@ class _SettingsPageState extends State<SettingsPage> {
               showToast: false,
             ),
           ),
-          const SizedBox(height: 16),
-          if (compact)
-            FButton(
-              size: FButtonSizeVariant.md,
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
               onPress: _saveLearningGoals,
               child: const Text('保存学习目标'),
-            )
-          else
-            Align(
-              alignment: Alignment.centerRight,
-              child: FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: MainAxisSize.min,
-                onPress: _saveLearningGoals,
-                child: const Text('保存学习目标'),
-              ),
             ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _storageCards(BuildContext context) {
+    final lx = LxColors.of(context);
+    return [
+      _FormCard(
+        title: '本地 SQLite 存储状态',
+        description: '当前仅使用本地存储模式（Rust Core + SQLite 架构已就绪），暂不启用云端数据同步。',
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: lx.accentSoft,
+                  borderRadius: BorderRadius.circular(LxRadius.md),
+                ),
+                child: Icon(FIcons.database, size: 18, color: lx.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  '本地 SQLite 模式',
+                  style: _ts(context, size: 14, weight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    ];
+  }
+}
+
+/// Text style helper: forui small typography (keeps the CJK fallback).
+TextStyle _ts(
+  BuildContext context, {
+  double size = 14,
+  FontWeight weight = FontWeight.w400,
+  Color? color,
+}) {
+  return context.theme.typography.sm.copyWith(
+    fontSize: size,
+    fontWeight: weight,
+    color: color ?? LxColors.of(context).text,
+  );
+}
+
+Text _fieldLabel(BuildContext context, String text) =>
+    Text(text, style: _ts(context, size: 13, weight: FontWeight.w600));
+
+Text _help(BuildContext context, String text) => Text(
+  text,
+  style: _ts(context, size: 12, color: LxColors.of(context).textMuted),
+);
+
+/// Settings card: title (16 w700), optional description (13 muted), then
+/// children separated by 16 px.
+class _FormCard extends StatelessWidget {
+  final String title;
+  final String? description;
+  final List<Widget> children;
+
+  const _FormCard({
+    required this.title,
+    this.description,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(title, style: _ts(context, size: 16, weight: FontWeight.w700)),
+          if (description != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              description!,
+              style: _ts(context, size: 13, color: lx.textMuted),
+            ),
+          ],
+          const SizedBox(height: 16),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 16),
+            children[i],
+          ],
         ],
       ),
     );
   }
+}
 
-  Widget _buildStorageTab(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final glass = isGlassMode(widget.controller.settings);
+/// Label (13 w600) above a control, 8 px gap.
+class _Labeled extends StatelessWidget {
+  final String label;
+  final Widget child;
 
-    return GlassSurface(
-      glass: glass,
-      radius: 16,
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  const _Labeled({required this.label, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_fieldLabel(context, label), const SizedBox(height: 8), child],
+    );
+  }
+}
+
+/// Action buttons: phone stacks secondary buttons in a row above a full-width
+/// 48 px primary; desktop right-aligns everything in one wrap.
+class _ActionRow extends StatelessWidget {
+  final List<Widget> secondary;
+  final Widget primary;
+
+  const _ActionRow({required this.secondary, required this.primary});
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    if (!compact) {
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.end,
+        children: [...secondary, primary],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final button in secondary) ...[
+          SizedBox(height: 44, child: button),
+          const SizedBox(height: 8),
+        ],
+        SizedBox(height: 48, child: primary),
+      ],
+    );
+  }
+}
+
+enum _Tone { success, warning, danger }
+
+class _StatusPill extends StatelessWidget {
+  final String label;
+  final _Tone tone;
+
+  const _StatusPill({required this.label, required this.tone});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final (Color fg, Color bg) = switch (tone) {
+      _Tone.success => (lx.success, lx.successSoft),
+      _Tone.warning => (lx.warning, lx.warningSoft),
+      _Tone.danger => (lx.danger, lx.dangerSoft),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Text(
+        label,
+        style: _ts(context, size: 12, weight: FontWeight.w600, color: fg),
+      ),
+    );
+  }
+}
+
+class _ResultBanner extends StatelessWidget {
+  final _Tone tone;
+  final String label;
+  final String message;
+
+  const _ResultBanner({
+    required this.tone,
+    required this.label,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+        border: Border.all(color: lx.border),
+      ),
+      child: Row(
         children: [
-          Text(
-            '本地 SQLite 存储状态',
-            style: typography.md.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              const Icon(FIcons.database, size: 18),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  '当前仅使用本地存储模式（Rust Core + SQLite 架构已就绪），暂不启用云端数据同步。',
-                  style: typography.sm.copyWith(color: colors.mutedForeground),
-                ),
-              ),
-            ],
+          _StatusPill(label: label, tone: tone),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: _ts(context, size: 12, color: lx.textMuted),
+            ),
           ),
         ],
       ),
@@ -1602,58 +1409,150 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-class _SettingsTabButton extends StatelessWidget {
+class _TagPill extends StatelessWidget {
   final String label;
+
+  const _TagPill({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Text(label, style: _ts(context, size: 12, color: lx.textMuted)),
+    );
+  }
+}
+
+/// Phone list row: 60 px tall, 36 px accent icon box, title + subtitle,
+/// trailing chevron.
+class _MenuRow extends StatelessWidget {
   final IconData icon;
-  final bool selected;
-  final bool isLight;
+  final String title;
+  final Widget subtitle;
   final VoidCallback onTap;
 
-  const _SettingsTabButton({
-    required this.label,
+  const _MenuRow({
     required this.icon,
-    required this.selected,
-    required this.isLight,
+    required this.title,
+    required this.subtitle,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final activeColor = isLight ? const Color(0xFF1D4ED8) : colors.foreground;
-    final inactiveColor = colors.mutedForeground;
+    final lx = LxColors.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        height: 60,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: lx.accentSoft,
+                  borderRadius: BorderRadius.circular(LxRadius.md),
+                ),
+                child: Icon(icon, size: 18, color: lx.accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: _ts(context, size: 15, weight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 2),
+                    subtitle,
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(FIcons.chevronRight, size: 18, color: lx.textSubtle),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop nav tile, styled like the main sidebar tiles.
+class _NavTile extends StatefulWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _NavTile({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  State<_NavTile> createState() => _NavTileState();
+}
+
+class _NavTileState extends State<_NavTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final selected = widget.selected;
+    final bg = selected
+        ? lx.accentSoft
+        : (_hovered ? lx.surfaceMuted : const Color(0x00000000));
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: GestureDetector(
-        onTap: onTap,
         behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          duration: const Duration(milliseconds: 150),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                width: 2,
-                color: selected ? const Color(0xFF2563EB) : Colors.transparent,
-              ),
-            ),
+            color: bg,
+            borderRadius: BorderRadius.circular(LxRadius.md),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                icon,
-                size: 15,
-                color: selected ? activeColor : inactiveColor,
+                widget.icon,
+                size: 16,
+                color: selected ? lx.accent : lx.textMuted,
               ),
-              const SizedBox(width: 7),
-              Text(
-                label,
-                style: typography.sm.copyWith(
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected ? activeColor : inactiveColor,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _ts(
+                    context,
+                    size: 14,
+                    weight: selected ? FontWeight.w600 : FontWeight.w500,
+                    color: selected ? lx.accent : lx.text,
+                  ),
                 ),
               ),
             ],
@@ -1664,382 +1563,252 @@ class _SettingsTabButton extends StatelessWidget {
   }
 }
 
-class _ThemePreviewCard extends StatelessWidget {
+/// Theme option: a 56 px preview tile plus label. Accent border when selected.
+class _ThemeOptionCard extends StatelessWidget {
   final String title;
   final String subtitle;
+  final LxColors palette;
   final bool selected;
-  final Color previewCanvas;
-  final Color previewSidebar;
-  final Color previewCard;
-  final Color previewAccent;
-  final bool hasGlow;
   final VoidCallback onTap;
 
-  const _ThemePreviewCard({
+  const _ThemeOptionCard({
     required this.title,
     required this.subtitle,
+    required this.palette,
     required this.selected,
-    required this.previewCanvas,
-    required this.previewSidebar,
-    required this.previewCard,
-    required this.previewAccent,
     required this.onTap,
-    this.hasGlow = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final isLight = colors.brightness == Brightness.light;
-
+    final lx = LxColors.of(context);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: selected
-                ? (isLight
-                    ? const Color(0xFFEEF4FF).withValues(alpha: 0.45)
-                    : colors.secondary.withValues(alpha: 0.65))
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color: selected ? lx.accentSoft : lx.surface,
+            borderRadius: BorderRadius.circular(LxRadius.md),
             border: Border.all(
-              width: selected ? 2 : 1,
-              color: selected
-                  ? const Color(0xFF2563EB)
-                  : (isLight ? kLightBorder : colors.border),
+              color: selected ? lx.accent : lx.border,
+              width: 1.5,
             ),
           ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                height: 68,
-                decoration: BoxDecoration(
-                  color: previewCanvas,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: Colors.black.withValues(alpha: 0.08),
+              _ThemePreviewTile(palette: palette, selected: selected),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: _ts(context, size: 13, weight: FontWeight.w600),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: _ts(context, size: 12, color: lx.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mini preview painted with a theme's own canvas and surface colors.
+class _ThemePreviewTile extends StatelessWidget {
+  final LxColors palette;
+  final bool selected;
+
+  const _ThemePreviewTile({required this.palette, required this.selected});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = palette;
+    return SizedBox(
+      height: 56,
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: p.canvas,
+          borderRadius: BorderRadius.circular(LxRadius.sm),
+          border: Border.all(color: p.border),
+        ),
+        child: Stack(
+          children: [
+            if (p.glass)
+              Positioned(
+                right: -12,
+                top: -14,
+                child: Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: p.accent.withValues(alpha: 0.45),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  children: [
-                    if (hasGlow)
-                      Positioned(
-                        right: -12,
-                        top: -12,
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: previewAccent.withValues(alpha: 0.45),
-                          ),
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 22,
+                  color: p.surface,
+                  padding: const EdgeInsets.all(4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: p.accent,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
-                    Row(
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 12,
+                        height: 3,
+                        color: p.textSubtle.withValues(alpha: 0.5),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Column(
                       children: [
                         Container(
-                          width: 34,
-                          color: previewSidebar,
-                          padding: const EdgeInsets.all(6),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Container(
-                                height: 5,
-                                width: 16,
-                                decoration: BoxDecoration(
-                                  color: previewAccent,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                              const SizedBox(height: 5),
-                              Container(
-                                height: 4,
-                                width: 20,
-                                decoration: BoxDecoration(
-                                  color: Colors.grey.withValues(alpha: 0.35),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Container(
-                                height: 4,
-                                width: 14,
-                                decoration: BoxDecoration(
-                                  color: Colors.grey.withValues(alpha: 0.25),
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ],
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.circular(4),
                           ),
                         ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Container(
-                                  height: 18,
-                                  decoration: BoxDecoration(
-                                    color: previewCard,
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: Container(
-                                    height: 12,
-                                    width: 36,
-                                    decoration: BoxDecoration(
-                                      color: previewAccent,
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                        const Spacer(),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            width: 22,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: p.accent,
+                              borderRadius: BorderRadius.circular(3),
                             ),
                           ),
                         ),
                       ],
                     ),
-                    if (selected)
-                      Positioned(
-                        right: 6,
-                        top: 6,
-                        child: Container(
-                          width: 16,
-                          height: 16,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF2563EB),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            FIcons.check,
-                            size: 10,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ),
-                  ],
+                  ),
+                ),
+              ],
+            ),
+            if (selected)
+              Positioned(
+                right: 5,
+                top: 5,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: p.accent,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(FIcons.check, size: 10, color: p.onAccent),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                title,
-                style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: typography.xs.copyWith(color: colors.mutedForeground),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _MobileSettingsTile extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool isLight;
-  final VoidCallback onTap;
-
-  const _MobileSettingsTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.isLight,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 60),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: isLight
-                      ? const Color(0xFFEEF4FF)
-                      : colors.secondary,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  icon,
-                  size: 17,
-                  color: isLight ? const Color(0xFF2563EB) : colors.foreground,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: typography.xs.copyWith(
-                        color: colors.mutedForeground,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                FIcons.chevronRight,
-                size: 16,
-                color: colors.mutedForeground,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DesktopCategoryTile extends StatelessWidget {
-  final IconData icon;
+/// Accent swatch: 36 px circle with check when selected. The name sits under
+/// it and is part of the same tap target.
+class _PaletteSwatch extends StatelessWidget {
   final String label;
+  final Color color;
   final bool selected;
-  final bool isLight;
   final VoidCallback onTap;
 
-  const _DesktopCategoryTile({
-    required this.icon,
+  const _PaletteSwatch({
     required this.label,
+    required this.color,
     required this.selected,
-    required this.isLight,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-    final activeText = isLight ? const Color(0xFF1D4ED8) : colors.foreground;
-
+    final lx = LxColors.of(context);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          decoration: BoxDecoration(
-            color: selected
-                ? (isLight ? const Color(0xFFEEF4FF) : colors.secondary)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected ? activeText : colors.mutedForeground,
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: selected
+                    ? Border.all(color: lx.accent, width: 2)
+                    : null,
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  label,
-                  style: typography.sm.copyWith(
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    color: selected ? activeText : colors.foreground,
-                  ),
+              child: Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: lx.borderStrong),
+                ),
+                child: selected
+                    ? const Icon(
+                        FIcons.check,
+                        size: 18,
+                        color: Color(0xFFFFFFFF),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 6),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: _ts(
+                  context,
+                  size: 12,
+                  weight: selected ? FontWeight.w600 : FontWeight.w500,
+                  color: selected ? lx.text : lx.textMuted,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
-    );
-  }
-}
-
-class _ResponsiveSettingRow extends StatelessWidget {
-  final bool compact;
-  final String title;
-  final String subtitle;
-  final Widget control;
-
-  const _ResponsiveSettingRow({
-    required this.compact,
-    required this.title,
-    required this.subtitle,
-    required this.control,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.theme.colors;
-    final typography = context.theme.typography;
-
-    final label = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: typography.sm.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          subtitle,
-          style: typography.xs.copyWith(color: colors.mutedForeground),
-        ),
-      ],
-    );
-
-    if (compact) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          label,
-          const SizedBox(height: 10),
-          control,
-        ],
-      );
-    }
-
-    return Row(
-      children: [
-        Expanded(child: label),
-        const SizedBox(width: 12),
-        control,
-      ],
     );
   }
 }

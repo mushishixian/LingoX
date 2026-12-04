@@ -61,7 +61,10 @@ enum WritingIssueKind {
     WritingIssueCategory? fallbackCategory,
   }) {
     final norm = raw?.trim().toLowerCase() ?? '';
-    if (norm == 'improvement' || norm == 'improve' || norm == 'style' || norm == 'upgrade') {
+    if (norm == 'improvement' ||
+        norm == 'improve' ||
+        norm == 'style' ||
+        norm == 'upgrade') {
       return WritingIssueKind.improvement;
     }
     if (norm == 'correction' || norm == 'fix' || norm == 'error') {
@@ -274,7 +277,9 @@ class StudyCard {
     category: category ?? this.category,
     front: front ?? this.front,
     back: back ?? this.back,
-    typingAnswer: clearTypingAnswer ? null : (typingAnswer ?? this.typingAnswer),
+    typingAnswer: clearTypingAnswer
+        ? null
+        : (typingAnswer ?? this.typingAnswer),
     originalText: originalText ?? this.originalText,
     suggestionText: suggestionText ?? this.suggestionText,
     tags: tags ?? this.tags,
@@ -567,10 +572,18 @@ class AppSettings {
   final String maimemoToken;
   final String maimemoBaseUrl;
   final double uiScale;
+  final String ankiConnectUrl;
+  final String ankiConnectKey;
+  final String ankiDeck;
+  final String ankiModel;
+  final List<String> ankiModelFields;
+  final Map<String, String> ankiFieldMap;
+  final String ankiExtraTags;
+  final bool ankiAllowDuplicate;
 
   const AppSettings({
     this.themeMode = 'light',
-    this.themeColor = 'zinc',
+    this.themeColor = 'indigo',
     this.dailyNewWords = 20,
     this.dailyReviewLimit = 80,
     this.autoPlayAudio = true,
@@ -594,6 +607,14 @@ class AppSettings {
     this.maimemoToken = '',
     this.maimemoBaseUrl = '',
     this.uiScale = 1.0,
+    this.ankiConnectUrl = 'http://127.0.0.1:8765',
+    this.ankiConnectKey = '',
+    this.ankiDeck = '',
+    this.ankiModel = '',
+    this.ankiModelFields = const <String>[],
+    this.ankiFieldMap = const <String, String>{},
+    this.ankiExtraTags = 'LingoX',
+    this.ankiAllowDuplicate = false,
   });
 
   AiProfile get activeProfile {
@@ -629,6 +650,14 @@ class AppSettings {
     String? maimemoToken,
     String? maimemoBaseUrl,
     double? uiScale,
+    String? ankiConnectUrl,
+    String? ankiConnectKey,
+    String? ankiDeck,
+    String? ankiModel,
+    List<String>? ankiModelFields,
+    Map<String, String>? ankiFieldMap,
+    String? ankiExtraTags,
+    bool? ankiAllowDuplicate,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -648,6 +677,14 @@ class AppSettings {
     maimemoToken: maimemoToken ?? this.maimemoToken,
     maimemoBaseUrl: maimemoBaseUrl ?? this.maimemoBaseUrl,
     uiScale: uiScale ?? this.uiScale,
+    ankiConnectUrl: ankiConnectUrl ?? this.ankiConnectUrl,
+    ankiConnectKey: ankiConnectKey ?? this.ankiConnectKey,
+    ankiDeck: ankiDeck ?? this.ankiDeck,
+    ankiModel: ankiModel ?? this.ankiModel,
+    ankiModelFields: ankiModelFields ?? this.ankiModelFields,
+    ankiFieldMap: ankiFieldMap ?? this.ankiFieldMap,
+    ankiExtraTags: ankiExtraTags ?? this.ankiExtraTags,
+    ankiAllowDuplicate: ankiAllowDuplicate ?? this.ankiAllowDuplicate,
   );
 
   Map<String, dynamic> toJson() => {
@@ -668,6 +705,14 @@ class AppSettings {
     'maimemoToken': maimemoToken,
     'maimemoBaseUrl': maimemoBaseUrl,
     'uiScale': uiScale,
+    'ankiConnectUrl': ankiConnectUrl,
+    'ankiConnectKey': ankiConnectKey,
+    'ankiDeck': ankiDeck,
+    'ankiModel': ankiModel,
+    'ankiModelFields': ankiModelFields,
+    'ankiFieldMap': ankiFieldMap,
+    'ankiExtraTags': ankiExtraTags,
+    'ankiAllowDuplicate': ankiAllowDuplicate,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> m) {
@@ -686,13 +731,12 @@ class AppSettings {
             ),
           ];
     final rawThemeMode = m['themeMode'] as String?;
-    final resolvedThemeMode =
-        (rawThemeMode == null || rawThemeMode == 'system')
-            ? 'light'
-            : rawThemeMode;
+    final resolvedThemeMode = (rawThemeMode == null || rawThemeMode == 'system')
+        ? 'light'
+        : rawThemeMode;
     return AppSettings(
       themeMode: resolvedThemeMode,
-      themeColor: m['themeColor'] as String? ?? 'zinc',
+      themeColor: m['themeColor'] as String? ?? 'indigo',
       dailyNewWords: (m['dailyNewWords'] as num?)?.toInt() ?? 20,
       dailyReviewLimit: (m['dailyReviewLimit'] as num?)?.toInt() ?? 80,
       autoPlayAudio: m['autoPlayAudio'] as bool? ?? true,
@@ -708,6 +752,20 @@ class AppSettings {
       maimemoToken: m['maimemoToken'] as String? ?? '',
       maimemoBaseUrl: m['maimemoBaseUrl'] as String? ?? '',
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
+      ankiConnectUrl: m['ankiConnectUrl'] as String? ?? 'http://127.0.0.1:8765',
+      ankiConnectKey: m['ankiConnectKey'] as String? ?? '',
+      ankiDeck: m['ankiDeck'] as String? ?? '',
+      ankiModel: m['ankiModel'] as String? ?? '',
+      ankiModelFields:
+          (m['ankiModelFields'] as List?)?.map((e) => e.toString()).toList() ??
+          const <String>[],
+      ankiFieldMap:
+          (m['ankiFieldMap'] as Map?)?.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          ) ??
+          const <String, String>{},
+      ankiExtraTags: m['ankiExtraTags'] as String? ?? 'LingoX',
+      ankiAllowDuplicate: m['ankiAllowDuplicate'] as bool? ?? false,
     );
   }
 }

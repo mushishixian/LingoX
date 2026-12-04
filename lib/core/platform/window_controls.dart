@@ -3,7 +3,7 @@ import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
-import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/tokens.dart';
 
 class WindowControls {
   static const MethodChannel _channel = MethodChannel('lingox/window');
@@ -104,22 +104,15 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.theme.colors;
     final typography = context.theme.typography;
-    final isDark = widget.glass || colors.brightness == Brightness.dark;
+    final lx = LxColors.of(context, glass: widget.glass);
 
     final bgColor = widget.glass
         ? Colors.transparent
-        : (isDark ? colors.background : kLightCard);
-    final borderColor = widget.glass
-        ? Colors.white.withValues(alpha: 0.08)
-        : (isDark ? colors.border : kLightBorder);
-    final iconColor = isDark
-        ? Colors.white.withValues(alpha: 0.78)
-        : const Color(0xFF4B5563);
-    final hoverBg = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : const Color(0xFFF3F4F6);
+        : (lx.isDark ? lx.canvas : lx.surface);
+    final borderColor = lx.border;
+    final iconColor = lx.textMuted;
+    final hoverBg = lx.surfaceMuted;
     final inPhone = widget.phonePreview || MediaQuery.sizeOf(context).width < 768.0;
 
     return Container(
@@ -143,7 +136,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
                     widget.phonePreview ? 'LingoX · 1080×2400' : 'LingoX',
                     style: typography.xs.copyWith(
                       fontWeight: FontWeight.w600,
-                      color: colors.mutedForeground,
+                      color: lx.textMuted,
                       letterSpacing: 0.3,
                     ),
                   ),
@@ -162,7 +155,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
               prefix: Icon(
                 FIcons.arrowLeftRight,
                 size: 12,
-                color: colors.mutedForeground,
+                color: lx.textMuted,
               ),
               onPress: () async {
                 final nextPhone = !widget.phonePreview;
@@ -176,7 +169,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
               },
               child: Text(
                 inPhone ? '桌面比例' : '手机 1080×2400',
-                style: typography.xs.copyWith(color: colors.mutedForeground),
+                style: typography.xs.copyWith(color: lx.textMuted),
               ),
             ),
           ),
@@ -212,7 +205,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: widget.glass ? const Color(0xFF090B12) : bgColor,
+                          color: widget.glass ? lx.canvas : bgColor,
                           border: Border.all(color: iconColor, width: 1.2),
                           borderRadius: BorderRadius.circular(1.5),
                         ),

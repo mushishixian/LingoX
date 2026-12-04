@@ -28,6 +28,7 @@
     ```bat
     cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat run -d windows
     ```
+  - **Recommended one-command flow:** `tools/dev_windows.sh start|stop|attach|reload|restart|sync`. `start` mirrors the tree, runs `flutter run -d windows` in tmux session `lingox`, and a `sync` window watches WSL edits (hot reload for `lib/`/`assets/`, full relaunch for `pubspec.yaml`/`windows/`). Use `attach` to view it; the flutter log is at `/tmp/lingox_flutter_win.log`.
 - **Optional Web Preview** (fallback only):
   - `flutter run -d web-server --web-hostname 0.0.0.0 --web-port 18080`
   - Web builds cannot load native SQLite (`localStorage` is used instead) and require `tools/maimemo_dev_proxy.py` (`localhost:18081`) to bypass browser CORS for MaiMemo API.
@@ -36,7 +37,12 @@
 
 ## 3. Architecture & Module Conventions
 - **Responsive Shell** (`lib/app/app.dart`, `lib/app/responsive_shell.dart`):
-  - Breakpoint `768.0`: `< 768` uses `FTheme` `.touch` + `FBottomNavigationBar`; `>= 768` uses `FTheme` `.desktop` + `FSidebar`.
+  - Breakpoint `768.0` (or phone preview): `< 768` = touch theme (`buildLingoTheme(..., touch: true)`) + floating labelled bottom nav, no global header; `>= 768` = desktop theme + 240px sidebar.
+- **UI Design System** (`lib/core/ui/tokens.dart`, `lib/core/ui/components.dart`):
+  - Colors only via `LxColors.of(context)` (light/dark/glass + accent from `settings.themeColor`: `indigo` default, `blue`, `slate`, `zinc`); spacing/radii via `LxSpace` / `LxRadius`. No hard-coded `Color(0x…)` in pages.
+  - Phone vs desktop via `LxScope.of(context).compact`. Every page starts with `LxPageHeader`; use `LxCard`, `LxChip`/`LxChipBar` (scrolls on phone), `LxSegmented`, `LxStatRow`, `LxEmptyState`, `LxIconAction`, `showLxSheet` (bottom sheet on phone, dialog on desktop).
+  - Phone rules: touch targets >= 40px, no text < 12px, one row of primary controls under the header, secondary actions in header icons or sheets, primary CTA = full-width 48px button.
+  - Screenshot review: `test/screenshots/run.sh <out_dir>` renders all tabs x {light,dark,glass} x {phone,desktop} + a component gallery (`SCREENSHOT_FILTER=tab2` to narrow).
   - Keep `forui 0.21.3` API conventions (`typography.md`, `FCircularProgressSizeVariant.sm`, `FTextFieldControl.managed(...)`, `FTabs(expands: false, ...)`).
 - **AI Conversation** (`lib/features/ai_chat/ai_chat_page.dart`):
   - Left/right chat bubble layout.
@@ -49,6 +55,11 @@
   - Do **not** add a built-in "加入卡片" button to `CorrectionIssues` (reserved for Anki integration).
 - **Vocabulary Training** (`lib/features/vocab/vocab_page.dart`):
   - MaiMemo-style SRS (`认识 / 模糊 / 忘记`) + 拼写巩固 mode + AI mnemonic generation (`notes` writeback) + `advance_study` + notepad export.
+- **Anki Sync** (`lib/core/services/anki_connect_client.dart`, `anki_sync_service.dart`, `anki_fields.dart`; UI in Settings -> `Anki 同步` and Cards page):
+  - Desktop only (`AnkiConnectClient.isSupportedPlatform`); talks to the AnkiConnect add-on (`2055492159`, `http://127.0.0.1:8765`, API v6, batched via `multi` with `version: 6` per sub-action).
+  - One-way LingoX -> Anki. `ankiNoteId == null` -> addNote; has id and not `synced` -> updateNote (recreated if `notesInfo` returns `{}`); deleting a card with `deleteInAnki` queues a tombstone (`lingox_anki_deletions_v1`) applied as `deleteNotes` on the next sync.
+  - Field mapping: `AppSettings.ankiModelFields` + `ankiFieldMap` (Anki field -> column key from `kAnkiColumns`); values are HTML-escaped with `\n` -> `<br>`. Use `setStudyCardAnkiState` (not `updateStudyCard`) to record sync results so cards aren't re-marked dirty.
+  - Tests use `LocalFallbackRepository.inMemory()` + a `MockClient` fake AnkiConnect (`test/anki_sync_test.dart`).
 - **MaiMemo API Constraints**:
   - `open.maimemo.com` does **not** expose any endpoint to modify word familiarity or submit review ratings; only `add_words` and `advance_study` can mutate study state.
   - Respect rate limits: 20 req/10s, 40 req/60s.
