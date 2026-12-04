@@ -112,13 +112,25 @@ class _TranslationPageState extends State<TranslationPage> {
   int? _selectedRecordId;
   List<TranslationRecord> _history = [];
   final Set<String> _addedIssueKeys = {};
+  int _lastDataVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastDataVersion = widget.controller.dataVersion;
+    widget.controller.addListener(_onControllerChanged);
     _applyPrompt(_builtInPrompts.first);
     _syncAddedCards();
     _loadHistory();
+  }
+
+  void _onControllerChanged() {
+    final v = widget.controller.dataVersion;
+    if (v != _lastDataVersion) {
+      _lastDataVersion = v;
+      _syncAddedCards();
+      _loadHistory();
+    }
   }
 
   String _issueKey(WritingIssue issue) =>
@@ -148,6 +160,7 @@ class _TranslationPageState extends State<TranslationPage> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _sourceController.dispose();
     _userController.dispose();
     _historySearchCtrl.dispose();

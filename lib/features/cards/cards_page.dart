@@ -45,15 +45,27 @@ class _CardsPageState extends State<CardsPage> {
   String? _syncStage;
   int _syncDone = 0;
   int _syncTotal = 0;
+  int _lastDataVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastDataVersion = widget.controller.dataVersion;
+    widget.controller.addListener(_onControllerChanged);
     _loadCards();
+  }
+
+  void _onControllerChanged() {
+    final v = widget.controller.dataVersion;
+    if (v != _lastDataVersion) {
+      _lastDataVersion = v;
+      _loadCards();
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _searchCtrl.dispose();
     super.dispose();
   }

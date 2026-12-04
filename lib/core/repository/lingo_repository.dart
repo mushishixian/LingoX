@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/storage/kv_store.dart';
 
 /// Abstract storage repository backed by Rust + SQLite in production.
@@ -91,6 +92,20 @@ abstract class LingoRepository {
 
   /// Marks every 'synced' card as 'dirty'. Returns how many cards changed.
   Future<int> markAllSyncedCardsDirty();
+
+  // Cloud sync (PocketBase)
+  set onLocalMutation(void Function()? callback);
+  Future<SyncLocalState> exportSyncState();
+  Future<SyncApplyResult> applyRemoteSyncItems(
+    List<SyncItemRecord> items, {
+    String? newCursor,
+    required bool syncSettings,
+  });
+  Future<void> markSyncResult({
+    String? cursor,
+    Map<String, String>? pushedVersions,
+  });
+  Future<void> resetSyncState();
 }
 
 /// In-memory fallback repository so the UI runs out-of-the-box before
@@ -104,6 +119,7 @@ class LocalFallbackRepository implements LingoRepository {
   static const _kCardsKey = 'lingox_cards_v1';
   static const _kNextIdKey = 'lingox_next_id_v1';
   static const _kAnkiDeletionsKey = 'lingox_anki_deletions_v1';
+  static const _kSyncMetaKey = 'lingox_sync_meta_v1';
 
   /// Default instance: state is persisted through the kv store (~/.lingox).
   LocalFallbackRepository() : _persist = true;
@@ -129,6 +145,73 @@ class LocalFallbackRepository implements LingoRepository {
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
 
+  void Function()? _onLocalMutation;
+  final Random _syncRng = Random();
+  String _deviceId = '';
+  String _lastRemoteCursor = '';
+  final Map<String, String> _entityKeys = {};
+  final Map<String, String> _entityUpdatedAt = {};
+  final Map<String, String> _tombstones = {};
+  final Map<String, String> _syncedVersions = {};
+
+  @override
+  set onLocalMutation(void Function()? callback) {
+    _onLocalMutation = callback;
+  }
+
+  void _notifyMutation() {
+    _onLocalMutation?.call();
+  }
+
+  String _nowIso() => DateTime.now().toUtc().toIso8601String();
+
+  String _ensureDeviceId() {
+    if (_deviceId.isEmpty) {
+      final rand = _syncRng.nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0');
+      _deviceId = 'dev_${DateTime.now().toUtc().millisecondsSinceEpoch}_$rand';
+    }
+    return _deviceId;
+  }
+
+  String _newSyncKey(String prefix) {
+    final micros = DateTime.now().toUtc().microsecondsSinceEpoch;
+    final rand = _syncRng.nextInt(0xFFFF).toRadixString(16).padLeft(4, '0');
+    return '${prefix}_${micros}_$rand';
+  }
+
+  String _composite(String entityType, String syncKey) => '$entityType|$syncKey';
+
+  String _vocabSyncKey(String word) => 'word:${word.trim().toLowerCase()}';
+
+  String _ensureEntityKey(String entityType, int localId, {String? fallback}) {
+    final mapKey = '$entityType:$localId';
+    final existing = _entityKeys[mapKey];
+    if (existing != null && existing.isNotEmpty) return existing;
+    final assigned = fallback ?? '${entityType}_legacy_$localId';
+    _entityKeys[mapKey] = assigned;
+    return assigned;
+  }
+
+  int? _findLocalIdBySyncKey(String entityType, String syncKey) {
+    final prefix = '$entityType:';
+    for (final entry in _entityKeys.entries) {
+      if (entry.key.startsWith(prefix) && entry.value == syncKey) {
+        return int.tryParse(entry.key.substring(prefix.length));
+      }
+    }
+    return null;
+  }
+
+  bool _isRemoteNewer(String remoteIso, String? localIso) {
+    if (localIso == null || localIso.isEmpty) return true;
+    final remoteDt = DateTime.tryParse(remoteIso);
+    final localDt = DateTime.tryParse(localIso);
+    if (remoteDt != null && localDt != null) {
+      return remoteDt.isAfter(localDt);
+    }
+    return remoteIso.compareTo(localIso) > 0;
+  }
+
   void _saveAll() {
     _writeKv(_kNextIdKey, _nextId.toString());
     _writeKv(_kSettingsKey, jsonEncode(_settings.toJson()));
@@ -147,6 +230,17 @@ class LocalFallbackRepository implements LingoRepository {
     _writeKv(_kVocabKey, jsonEncode([for (final w in _words) w.toJson()]));
     _writeKv(_kCardsKey, jsonEncode([for (final c in _cards) c.toJson()]));
     _writeKv(_kAnkiDeletionsKey, jsonEncode(_ankiDeletions));
+    _writeKv(
+      _kSyncMetaKey,
+      jsonEncode({
+        'deviceId': _ensureDeviceId(),
+        'lastRemoteCursor': _lastRemoteCursor,
+        'entityKeys': _entityKeys,
+        'entityUpdatedAt': _entityUpdatedAt,
+        'tombstones': _tombstones,
+        'syncedVersions': _syncedVersions,
+      }),
+    );
   }
 
   @override
@@ -236,6 +330,30 @@ class LocalFallbackRepository implements LingoRepository {
           ..addAll(list.map((e) => (e as num).toInt()));
       } catch (_) {}
     }
+
+    final rawSyncMeta = _readKv(_kSyncMetaKey);
+    if (rawSyncMeta != null && rawSyncMeta.isNotEmpty) {
+      try {
+        final meta = jsonDecode(rawSyncMeta) as Map<String, dynamic>;
+        _deviceId = meta['deviceId'] as String? ?? '';
+        _lastRemoteCursor = meta['lastRemoteCursor'] as String? ?? '';
+        void loadMap(String k, Map<String, String> target) {
+          target.clear();
+          final raw = meta[k];
+          if (raw is Map) {
+            for (final e in raw.entries) {
+              target[e.key.toString()] = e.value.toString();
+            }
+          }
+        }
+
+        loadMap('entityKeys', _entityKeys);
+        loadMap('entityUpdatedAt', _entityUpdatedAt);
+        loadMap('tombstones', _tombstones);
+        loadMap('syncedVersions', _syncedVersions);
+      } catch (_) {}
+    }
+    _ensureDeviceId();
 
     if (_words.isEmpty) {
       final now = DateTime.now().toUtc().toIso8601String();
@@ -358,22 +476,34 @@ class LocalFallbackRepository implements LingoRepository {
       updatedAt: now,
     );
     _sessions.insert(0, session);
+    final key = _newSyncKey('cs');
+    _entityKeys['${SyncEntityType.chatSession}:${session.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.chatSession, key)] = now;
+    _tombstones.remove(_composite(SyncEntityType.chatSession, key));
     _saveAll();
+    _notifyMutation();
     return session;
   }
 
   @override
   Future<ChatSession> updateChatSession(ChatSession session) async {
     final idx = _sessions.indexWhere((s) => s.id == session.id);
-    final updated = session.copyWith(
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
-    );
+    final now = _nowIso();
+    final updated = session.copyWith(updatedAt: now);
     if (idx != -1) {
       _sessions[idx] = updated;
     } else {
       _sessions.insert(0, updated);
     }
+    final key = _ensureEntityKey(
+      SyncEntityType.chatSession,
+      updated.id,
+      fallback: _newSyncKey('cs'),
+    );
+    _entityUpdatedAt[_composite(SyncEntityType.chatSession, key)] = now;
+    _tombstones.remove(_composite(SyncEntityType.chatSession, key));
     _saveAll();
+    _notifyMutation();
     return updated;
   }
 
@@ -383,9 +513,25 @@ class LocalFallbackRepository implements LingoRepository {
 
   @override
   Future<void> deleteChatSession(int sessionId) async {
+    final now = _nowIso();
+    final sessionKey = _entityKeys.remove('${SyncEntityType.chatSession}:$sessionId');
+    if (sessionKey != null && sessionKey.isNotEmpty) {
+      final comp = _composite(SyncEntityType.chatSession, sessionKey);
+      _entityUpdatedAt.remove(comp);
+      _tombstones[comp] = now;
+    }
+    for (final m in _messages.where((m) => m.sessionId == sessionId)) {
+      final msgKey = _entityKeys.remove('${SyncEntityType.chatMessage}:${m.id}');
+      if (msgKey != null && msgKey.isNotEmpty) {
+        final comp = _composite(SyncEntityType.chatMessage, msgKey);
+        _entityUpdatedAt.remove(comp);
+        _tombstones[comp] = now;
+      }
+    }
     _sessions.removeWhere((s) => s.id == sessionId);
     _messages.removeWhere((m) => m.sessionId == sessionId);
     _saveAll();
+    _notifyMutation();
   }
 
   @override
@@ -411,7 +557,12 @@ class LocalFallbackRepository implements LingoRepository {
       createdAt: now,
     );
     _messages.add(msg);
+    final key = _newSyncKey('cm');
+    _entityKeys['${SyncEntityType.chatMessage}:${msg.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.chatMessage, key)] = now;
+    _tombstones.remove(_composite(SyncEntityType.chatMessage, key));
     _saveAll();
+    _notifyMutation();
     return msg;
   }
 
@@ -438,7 +589,13 @@ class LocalFallbackRepository implements LingoRepository {
       createdAt: DateTime.now().toUtc().toIso8601String(),
     );
     _translations.insert(0, record);
+    final key = _newSyncKey('tr');
+    _entityKeys['${SyncEntityType.translation}:${record.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.translation, key)] =
+        record.createdAt;
+    _tombstones.remove(_composite(SyncEntityType.translation, key));
     _saveAll();
+    _notifyMutation();
     return record;
   }
 
@@ -452,14 +609,28 @@ class LocalFallbackRepository implements LingoRepository {
     if (index == -1) return false;
     final next = !_translations[index].isFavorite;
     _translations[index] = _translations[index].copyWith(isFavorite: next);
+    final key = _ensureEntityKey(
+      SyncEntityType.translation,
+      id,
+      fallback: _newSyncKey('tr'),
+    );
+    _entityUpdatedAt[_composite(SyncEntityType.translation, key)] = _nowIso();
     _saveAll();
+    _notifyMutation();
     return next;
   }
 
   @override
   Future<void> deleteTranslationRecord(int id) async {
+    final key = _entityKeys.remove('${SyncEntityType.translation}:$id');
+    if (key != null && key.isNotEmpty) {
+      final comp = _composite(SyncEntityType.translation, key);
+      _entityUpdatedAt.remove(comp);
+      _tombstones[comp] = _nowIso();
+    }
     _translations.removeWhere((r) => r.id == id);
     _saveAll();
+    _notifyMutation();
   }
 
   @override
@@ -532,7 +703,12 @@ class LocalFallbackRepository implements LingoRepository {
     }
 
     _words[idx] = updated;
+    final key = _vocabSyncKey(updated.word);
+    _entityKeys['${SyncEntityType.vocab}:${updated.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.vocab, key)] = _nowIso();
+    _tombstones.remove(_composite(SyncEntityType.vocab, key));
     _saveAll();
+    _notifyMutation();
     return ReviewResult(word: updated, requeueInSession: requeue);
   }
 
@@ -561,7 +737,12 @@ class LocalFallbackRepository implements LingoRepository {
       nextReviewAt: DateTime.now().toUtc().toIso8601String(),
     );
     _words.insert(0, item);
+    final key = _vocabSyncKey(item.word);
+    _entityKeys['${SyncEntityType.vocab}:${item.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.vocab, key)] = _nowIso();
+    _tombstones.remove(_composite(SyncEntityType.vocab, key));
     _saveAll();
+    _notifyMutation();
     return item;
   }
 
@@ -597,8 +778,17 @@ class LocalFallbackRepository implements LingoRepository {
 
   @override
   Future<AppSettings> updateSettings(AppSettings settings) async {
+    final syncChanged =
+        jsonEncode(_settings.toSyncJson()) != jsonEncode(settings.toSyncJson());
     _settings = settings;
+    if (syncChanged) {
+      _entityUpdatedAt[_composite(SyncEntityType.settings, 'default')] =
+          _nowIso();
+    }
     _saveAll();
+    if (syncChanged) {
+      _notifyMutation();
+    }
     return _settings;
   }
 
@@ -636,14 +826,19 @@ class LocalFallbackRepository implements LingoRepository {
       updatedAt: now,
     );
     _cards.insert(0, card);
+    final key = _newSyncKey('sc');
+    _entityKeys['${SyncEntityType.studyCard}:${card.id}'] = key;
+    _entityUpdatedAt[_composite(SyncEntityType.studyCard, key)] = now;
+    _tombstones.remove(_composite(SyncEntityType.studyCard, key));
     _saveAll();
+    _notifyMutation();
     return card;
   }
 
   @override
   Future<StudyCard> updateStudyCard(StudyCard card) async {
     final idx = _cards.indexWhere((c) => c.id == card.id);
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = _nowIso();
     final nextStatus =
         card.ankiNoteId != null && card.ankiSyncStatus == 'synced'
         ? 'dirty'
@@ -654,7 +849,15 @@ class LocalFallbackRepository implements LingoRepository {
     } else {
       _cards.insert(0, updated);
     }
+    final key = _ensureEntityKey(
+      SyncEntityType.studyCard,
+      updated.id,
+      fallback: _newSyncKey('sc'),
+    );
+    _entityUpdatedAt[_composite(SyncEntityType.studyCard, key)] = now;
+    _tombstones.remove(_composite(SyncEntityType.studyCard, key));
     _saveAll();
+    _notifyMutation();
     return updated;
   }
 
@@ -667,8 +870,15 @@ class LocalFallbackRepository implements LingoRepository {
         _ankiDeletions.add(noteId);
       }
     }
+    final key = _entityKeys.remove('${SyncEntityType.studyCard}:$id');
+    if (key != null && key.isNotEmpty) {
+      final comp = _composite(SyncEntityType.studyCard, key);
+      _entityUpdatedAt.remove(comp);
+      _tombstones[comp] = _nowIso();
+    }
     _cards.removeWhere((c) => c.id == id);
     _saveAll();
+    _notifyMutation();
   }
 
   @override
@@ -713,5 +923,426 @@ class LocalFallbackRepository implements LingoRepository {
     }
     _saveAll();
     return count;
+  }
+
+  @override
+  Future<SyncLocalState> exportSyncState() async {
+    final devId = _ensureDeviceId();
+    final items = <SyncItemRecord>[];
+
+    final settingsTs = _entityUpdatedAt[_composite(SyncEntityType.settings, 'default')];
+    if (settingsTs != null && settingsTs.isNotEmpty) {
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.settings,
+          syncKey: 'default',
+          clientUpdatedAt: settingsTs,
+          deleted: false,
+          payload: _settings.toSyncJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final s in _sessions) {
+      final key = _ensureEntityKey(SyncEntityType.chatSession, s.id);
+      final comp = _composite(SyncEntityType.chatSession, key);
+      final ts = _entityUpdatedAt[comp] ??= s.updatedAt;
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.chatSession,
+          syncKey: key,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: s.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final m in _messages) {
+      final key = _ensureEntityKey(SyncEntityType.chatMessage, m.id);
+      final comp = _composite(SyncEntityType.chatMessage, key);
+      final ts = _entityUpdatedAt[comp] ??= m.createdAt;
+      final sessionKey = _ensureEntityKey(
+        SyncEntityType.chatSession,
+        m.sessionId,
+      );
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.chatMessage,
+          syncKey: key,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: {...m.toJson(), 'sessionSyncKey': sessionKey},
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final r in _translations) {
+      final key = _ensureEntityKey(SyncEntityType.translation, r.id);
+      final comp = _composite(SyncEntityType.translation, key);
+      final ts = _entityUpdatedAt[comp] ??= r.createdAt;
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.translation,
+          syncKey: key,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: r.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final w in _words) {
+      final key = _vocabSyncKey(w.word);
+      _entityKeys['${SyncEntityType.vocab}:${w.id}'] = key;
+      final comp = _composite(SyncEntityType.vocab, key);
+      final ts = _entityUpdatedAt[comp] ??=
+          (w.lastReviewedAt ?? '1970-01-01T00:00:00.000Z');
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.vocab,
+          syncKey: key,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: w.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final c in _cards) {
+      final key = _ensureEntityKey(SyncEntityType.studyCard, c.id);
+      final comp = _composite(SyncEntityType.studyCard, key);
+      final ts = _entityUpdatedAt[comp] ??= c.updatedAt;
+      final payload = c.toJson()
+        ..remove('ankiNoteId')
+        ..remove('ankiSyncStatus');
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.studyCard,
+          syncKey: key,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: payload,
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final entry in _tombstones.entries) {
+      final sep = entry.key.indexOf('|');
+      if (sep <= 0) continue;
+      final type = entry.key.substring(0, sep);
+      final key = entry.key.substring(sep + 1);
+      items.add(
+        SyncItemRecord(
+          entityType: type,
+          syncKey: key,
+          clientUpdatedAt: entry.value,
+          deleted: true,
+          payload: const {},
+          deviceId: devId,
+        ),
+      );
+    }
+
+    return SyncLocalState(
+      deviceId: devId,
+      lastRemoteCursor: _lastRemoteCursor,
+      syncedVersions: Map.unmodifiable(_syncedVersions),
+      items: items,
+    );
+  }
+
+  @override
+  Future<SyncApplyResult> applyRemoteSyncItems(
+    List<SyncItemRecord> items, {
+    String? newCursor,
+    required bool syncSettings,
+  }) async {
+    var pulled = 0;
+    var deleted = 0;
+    var settingsUpdated = false;
+
+    final byType = <String, List<SyncItemRecord>>{};
+    for (final item in items) {
+      byType.putIfAbsent(item.entityType, () => []).add(item);
+    }
+
+    for (final type in SyncEntityType.ordered) {
+      final group = byType[type];
+      if (group == null || group.isEmpty) continue;
+      for (final item in group) {
+        final comp = item.compositeKey;
+        var localTs = _entityUpdatedAt[comp] ?? _tombstones[comp];
+
+        if (type == SyncEntityType.vocab && localTs == null) {
+          final normWord =
+              (item.payload['word'] as String? ?? '').trim().toLowerCase();
+          final existingIdx = _words.indexWhere(
+            (w) => w.word.trim().toLowerCase() == normWord,
+          );
+          if (existingIdx != -1) {
+            final existing = _words[existingIdx];
+            localTs = existing.lastReviewedAt ?? '1970-01-01T00:00:00.000Z';
+          }
+        }
+
+        if (!_isRemoteNewer(item.clientUpdatedAt, localTs)) {
+          _syncedVersions[comp] = item.clientUpdatedAt;
+          continue;
+        }
+
+        if (item.deleted) {
+          if (_applyRemoteDelete(type, item.syncKey, item.clientUpdatedAt)) {
+            deleted++;
+          }
+          _syncedVersions[comp] = item.clientUpdatedAt;
+          continue;
+        }
+
+        switch (type) {
+          case SyncEntityType.settings:
+            if (syncSettings) {
+              _settings = _settings.mergeFromSyncJson(item.payload);
+              _entityUpdatedAt[comp] = item.clientUpdatedAt;
+              settingsUpdated = true;
+              pulled++;
+            }
+          case SyncEntityType.chatSession:
+            final remote = ChatSession.fromJson(item.payload);
+            var localId = _findLocalIdBySyncKey(type, item.syncKey);
+            if (localId == null) {
+              localId = _nextId++;
+              _entityKeys['$type:$localId'] = item.syncKey;
+            }
+            final merged = ChatSession(
+              id: localId,
+              title: remote.title,
+              scenario: remote.scenario,
+              groupName: remote.groupName,
+              systemPrompt: remote.systemPrompt,
+              createdAt: remote.createdAt,
+              updatedAt: remote.updatedAt,
+            );
+            final idx = _sessions.indexWhere((s) => s.id == localId);
+            if (idx != -1) {
+              _sessions[idx] = merged;
+            } else {
+              _sessions.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.chatMessage:
+            final sessionSyncKey = item.payload['sessionSyncKey'] as String? ?? '';
+            final sessionId = sessionSyncKey.isNotEmpty
+                ? _findLocalIdBySyncKey(SyncEntityType.chatSession, sessionSyncKey)
+                : null;
+            if (sessionId == null) {
+              continue;
+            }
+            final remote = ChatMessage.fromJson(item.payload);
+            var localId = _findLocalIdBySyncKey(type, item.syncKey);
+            if (localId == null) {
+              localId = _nextId++;
+              _entityKeys['$type:$localId'] = item.syncKey;
+            }
+            final merged = ChatMessage(
+              id: localId,
+              sessionId: sessionId,
+              role: remote.role,
+              content: remote.content,
+              feedback: remote.feedback,
+              issues: remote.issues,
+              createdAt: remote.createdAt,
+            );
+            final idx = _messages.indexWhere((m) => m.id == localId);
+            if (idx != -1) {
+              _messages[idx] = merged;
+            } else {
+              _messages.add(merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.translation:
+            final remote = TranslationRecord.fromJson(item.payload);
+            var localId = _findLocalIdBySyncKey(type, item.syncKey);
+            if (localId == null) {
+              localId = _nextId++;
+              _entityKeys['$type:$localId'] = item.syncKey;
+            }
+            final merged = TranslationRecord(
+              id: localId,
+              direction: remote.direction,
+              sourceText: remote.sourceText,
+              userTranslation: remote.userTranslation,
+              referenceTranslation: remote.referenceTranslation,
+              correctedText: remote.correctedText,
+              feedback: remote.feedback,
+              issues: remote.issues,
+              isFavorite: remote.isFavorite,
+              createdAt: remote.createdAt,
+            );
+            final idx = _translations.indexWhere((r) => r.id == localId);
+            if (idx != -1) {
+              _translations[idx] = merged;
+            } else {
+              _translations.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.vocab:
+            final remote = VocabWord.fromJson(item.payload);
+            final normWord = remote.word.trim().toLowerCase();
+            final idx = _words.indexWhere(
+              (w) => w.word.trim().toLowerCase() == normWord,
+            );
+            final localId = idx != -1 ? _words[idx].id : _nextId++;
+            _entityKeys['$type:$localId'] = item.syncKey;
+            final merged = VocabWord(
+              id: localId,
+              word: remote.word,
+              phonetic: remote.phonetic,
+              partOfSpeech: remote.partOfSpeech,
+              meaningZh: remote.meaningZh,
+              exampleEn: remote.exampleEn,
+              exampleZh: remote.exampleZh,
+              familiarity: remote.familiarity,
+              easeFactor: remote.easeFactor,
+              intervalDays: remote.intervalDays,
+              repetitions: remote.repetitions,
+              lapseCount: remote.lapseCount,
+              nextReviewAt: remote.nextReviewAt,
+              lastReviewedAt: remote.lastReviewedAt,
+            );
+            if (idx != -1) {
+              _words[idx] = merged;
+            } else {
+              _words.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.studyCard:
+            final remote = StudyCard.fromJson(item.payload);
+            var localId = _findLocalIdBySyncKey(type, item.syncKey);
+            final existingIdx = localId != null
+                ? _cards.indexWhere((c) => c.id == localId)
+                : -1;
+            final existing = existingIdx != -1 ? _cards[existingIdx] : null;
+            if (localId == null) {
+              localId = _nextId++;
+              _entityKeys['$type:$localId'] = item.syncKey;
+            }
+            final merged = StudyCard(
+              id: localId,
+              source: remote.source,
+              sourceLabel: remote.sourceLabel,
+              category: remote.category,
+              front: remote.front,
+              back: remote.back,
+              typingAnswer: remote.typingAnswer,
+              originalText: remote.originalText,
+              suggestionText: remote.suggestionText,
+              tags: remote.tags,
+              ankiNoteId: existing?.ankiNoteId,
+              ankiSyncStatus: existing == null
+                  ? 'pending'
+                  : (existing.ankiNoteId != null ? 'dirty' : existing.ankiSyncStatus),
+              createdAt: remote.createdAt,
+              updatedAt: remote.updatedAt,
+            );
+            if (existingIdx != -1) {
+              _cards[existingIdx] = merged;
+            } else {
+              _cards.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+        }
+        _syncedVersions[comp] = item.clientUpdatedAt;
+      }
+    }
+
+    if (newCursor != null && newCursor.isNotEmpty) {
+      _lastRemoteCursor = newCursor;
+    }
+    _saveAll();
+    return SyncApplyResult(
+      pulled: pulled,
+      deleted: deleted,
+      settingsUpdated: settingsUpdated,
+    );
+  }
+
+  bool _applyRemoteDelete(String type, String syncKey, String deletedAt) {
+    final comp = _composite(type, syncKey);
+    _entityUpdatedAt.remove(comp);
+    _tombstones[comp] = deletedAt;
+    final localId = _findLocalIdBySyncKey(type, syncKey);
+    if (localId == null) return false;
+    _entityKeys.remove('$type:$localId');
+
+    switch (type) {
+      case SyncEntityType.chatSession:
+        _sessions.removeWhere((s) => s.id == localId);
+        for (final m in _messages.where((m) => m.sessionId == localId)) {
+          final mKey = _entityKeys.remove('${SyncEntityType.chatMessage}:${m.id}');
+          if (mKey != null && mKey.isNotEmpty) {
+            final mComp = _composite(SyncEntityType.chatMessage, mKey);
+            _entityUpdatedAt.remove(mComp);
+            _tombstones[mComp] = deletedAt;
+          }
+        }
+        _messages.removeWhere((m) => m.sessionId == localId);
+        return true;
+      case SyncEntityType.chatMessage:
+        final before = _messages.length;
+        _messages.removeWhere((m) => m.id == localId);
+        return _messages.length < before;
+      case SyncEntityType.translation:
+        final before = _translations.length;
+        _translations.removeWhere((r) => r.id == localId);
+        return _translations.length < before;
+      case SyncEntityType.vocab:
+        final before = _words.length;
+        _words.removeWhere((w) => w.id == localId);
+        return _words.length < before;
+      case SyncEntityType.studyCard:
+        final before = _cards.length;
+        _cards.removeWhere((c) => c.id == localId);
+        return _cards.length < before;
+      default:
+        return false;
+    }
+  }
+
+  @override
+  Future<void> markSyncResult({
+    String? cursor,
+    Map<String, String>? pushedVersions,
+  }) async {
+    if (cursor != null && cursor.isNotEmpty) {
+      _lastRemoteCursor = cursor;
+    }
+    if (pushedVersions != null && pushedVersions.isNotEmpty) {
+      _syncedVersions.addAll(pushedVersions);
+    }
+    _saveAll();
+  }
+
+  @override
+  Future<void> resetSyncState() async {
+    _lastRemoteCursor = '';
+    _syncedVersions.clear();
+    _saveAll();
   }
 }

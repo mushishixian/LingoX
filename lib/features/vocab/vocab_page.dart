@@ -42,15 +42,27 @@ class _VocabPageState extends State<VocabPage> {
   int _sessionTotal = 0;
 
   final Map<int, AiMnemonicResult> _mnemonicCache = {};
+  int _lastDataVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastDataVersion = widget.controller.dataVersion;
+    widget.controller.addListener(_onControllerChanged);
     _loadSession();
+  }
+
+  void _onControllerChanged() {
+    final v = widget.controller.dataVersion;
+    if (v != _lastDataVersion) {
+      _lastDataVersion = v;
+      _loadSession();
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _spellingCtrl.dispose();
     super.dispose();
   }

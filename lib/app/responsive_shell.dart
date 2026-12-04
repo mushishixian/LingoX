@@ -251,6 +251,11 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: _buildMaiMemoStatusPill(context, lx),
         ),
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: _buildSyncStatusPill(context, lx),
+        ),
         const SizedBox(height: 20),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 10),
@@ -372,6 +377,68 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSyncStatusPill(BuildContext context, LxColors lx) {
+    final loggedIn = controller.isPbLoggedIn;
+    final syncing = controller.isSyncing;
+    final hasError =
+        controller.lastSyncError != null && controller.lastSyncError!.isNotEmpty;
+    final dotColor = syncing
+        ? lx.accent
+        : (hasError
+              ? lx.danger
+              : (loggedIn ? lx.success : lx.warning));
+    final label = syncing
+        ? '云同步中...'
+        : (hasError
+              ? '云同步异常'
+              : (loggedIn ? '云同步已就绪' : '云同步未登录'));
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (loggedIn) {
+            if (!syncing) controller.syncNow();
+          } else {
+            controller.setTab(4);
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: lx.surfaceMuted,
+            borderRadius: BorderRadius.circular(LxRadius.pill),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.theme.typography.xs.copyWith(
+                    fontSize: 12,
+                    color: lx.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

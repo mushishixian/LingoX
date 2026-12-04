@@ -580,6 +580,13 @@ class AppSettings {
   final Map<String, String> ankiFieldMap;
   final String ankiExtraTags;
   final bool ankiAllowDuplicate;
+  final String pbUrl;
+  final String pbEmail;
+  final String pbToken;
+  final String pbUserId;
+  final bool pbAutoSync;
+  final bool pbSyncSettings;
+  final String pbLastSyncAt;
 
   const AppSettings({
     this.themeMode = 'light',
@@ -615,6 +622,13 @@ class AppSettings {
     this.ankiFieldMap = const <String, String>{},
     this.ankiExtraTags = 'LingoX',
     this.ankiAllowDuplicate = false,
+    this.pbUrl = 'http://82.22.26.211',
+    this.pbEmail = '',
+    this.pbToken = '',
+    this.pbUserId = '',
+    this.pbAutoSync = true,
+    this.pbSyncSettings = true,
+    this.pbLastSyncAt = '',
   });
 
   AiProfile get activeProfile {
@@ -658,6 +672,13 @@ class AppSettings {
     Map<String, String>? ankiFieldMap,
     String? ankiExtraTags,
     bool? ankiAllowDuplicate,
+    String? pbUrl,
+    String? pbEmail,
+    String? pbToken,
+    String? pbUserId,
+    bool? pbAutoSync,
+    bool? pbSyncSettings,
+    String? pbLastSyncAt,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -685,6 +706,13 @@ class AppSettings {
     ankiFieldMap: ankiFieldMap ?? this.ankiFieldMap,
     ankiExtraTags: ankiExtraTags ?? this.ankiExtraTags,
     ankiAllowDuplicate: ankiAllowDuplicate ?? this.ankiAllowDuplicate,
+    pbUrl: pbUrl ?? this.pbUrl,
+    pbEmail: pbEmail ?? this.pbEmail,
+    pbToken: pbToken ?? this.pbToken,
+    pbUserId: pbUserId ?? this.pbUserId,
+    pbAutoSync: pbAutoSync ?? this.pbAutoSync,
+    pbSyncSettings: pbSyncSettings ?? this.pbSyncSettings,
+    pbLastSyncAt: pbLastSyncAt ?? this.pbLastSyncAt,
   );
 
   Map<String, dynamic> toJson() => {
@@ -713,7 +741,59 @@ class AppSettings {
     'ankiFieldMap': ankiFieldMap,
     'ankiExtraTags': ankiExtraTags,
     'ankiAllowDuplicate': ankiAllowDuplicate,
+    'pbUrl': pbUrl,
+    'pbEmail': pbEmail,
+    'pbToken': pbToken,
+    'pbUserId': pbUserId,
+    'pbAutoSync': pbAutoSync,
+    'pbSyncSettings': pbSyncSettings,
+    'pbLastSyncAt': pbLastSyncAt,
   };
+
+  /// Settings payload synced across devices. Excludes device-local connection
+  /// credentials/endpoints (PocketBase & AnkiConnect).
+  Map<String, dynamic> toSyncJson() => {
+    'themeMode': themeMode,
+    'themeColor': themeColor,
+    'dailyNewWords': dailyNewWords,
+    'dailyReviewLimit': dailyReviewLimit,
+    'autoPlayAudio': autoPlayAudio,
+    'aiBaseUrl': aiBaseUrl,
+    'aiApiKey': aiApiKey,
+    'aiModel': aiModel,
+    'aiProfiles': [for (final p in aiProfiles) p.toJson()],
+    'activeProfileId': activeProfileId,
+    'englishLevel': englishLevel,
+    'correctionStyle': correctionStyle,
+    'customCorrectionPrompt': customCorrectionPrompt,
+    'customQaPrompt': customQaPrompt,
+    'maimemoToken': maimemoToken,
+    'maimemoBaseUrl': maimemoBaseUrl,
+    'uiScale': uiScale,
+    'ankiDeck': ankiDeck,
+    'ankiModel': ankiModel,
+    'ankiModelFields': ankiModelFields,
+    'ankiFieldMap': ankiFieldMap,
+    'ankiExtraTags': ankiExtraTags,
+    'ankiAllowDuplicate': ankiAllowDuplicate,
+  };
+
+  /// Merges remotely synced preferences while preserving this device's
+  /// PocketBase and AnkiConnect connection settings.
+  AppSettings mergeFromSyncJson(Map<String, dynamic> m) {
+    final parsed = AppSettings.fromJson(m);
+    return parsed.copyWith(
+      ankiConnectUrl: ankiConnectUrl,
+      ankiConnectKey: ankiConnectKey,
+      pbUrl: pbUrl,
+      pbEmail: pbEmail,
+      pbToken: pbToken,
+      pbUserId: pbUserId,
+      pbAutoSync: pbAutoSync,
+      pbSyncSettings: pbSyncSettings,
+      pbLastSyncAt: pbLastSyncAt,
+    );
+  }
 
   factory AppSettings.fromJson(Map<String, dynamic> m) {
     final rawProfiles = m['aiProfiles'] as List?;
@@ -766,6 +846,13 @@ class AppSettings {
           const <String, String>{},
       ankiExtraTags: m['ankiExtraTags'] as String? ?? 'LingoX',
       ankiAllowDuplicate: m['ankiAllowDuplicate'] as bool? ?? false,
+      pbUrl: m['pbUrl'] as String? ?? 'http://82.22.26.211',
+      pbEmail: m['pbEmail'] as String? ?? '',
+      pbToken: m['pbToken'] as String? ?? '',
+      pbUserId: m['pbUserId'] as String? ?? '',
+      pbAutoSync: m['pbAutoSync'] as bool? ?? true,
+      pbSyncSettings: m['pbSyncSettings'] as bool? ?? true,
+      pbLastSyncAt: m['pbLastSyncAt'] as String? ?? '',
     );
   }
 }

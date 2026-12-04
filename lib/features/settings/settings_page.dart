@@ -5,11 +5,13 @@ import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
+import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 part 'anki_settings_section.dart';
+part 'pocketbase_settings_section.dart';
 
 class _AiPreset {
   final String label;
@@ -346,15 +348,17 @@ class _SettingsPageState extends State<SettingsPage> {
     ('学习目标', FIcons.flame),
     ('本地数据', FIcons.database),
     ('Anki 同步', FIcons.layers),
+    ('云同步', FIcons.cloud),
   ];
 
   /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
   static const _ankiTab = 5;
+  static const _syncTab = 6;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
     ('学习', [0, 3]),
-    ('连接', [1, _ankiTab]),
+    ('连接', [1, _ankiTab, _syncTab]),
     ('通用', [2, 4]),
   ];
 
@@ -369,6 +373,13 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _rowSubtitle(BuildContext context, int index) {
     final s = widget.controller.settings;
+    if (index == _syncTab) {
+      final loggedIn = widget.controller.isPbLoggedIn;
+      return _StatusPill(
+        label: loggedIn ? '已连接' : '未登录',
+        tone: loggedIn ? _Tone.success : _Tone.warning,
+      );
+    }
     if (index == _ankiTab) {
       final configured =
           s.ankiDeck.trim().isNotEmpty &&
@@ -604,6 +615,7 @@ class _SettingsPageState extends State<SettingsPage> {
       2 => _appearanceCards(context),
       3 => _goalCards(context),
       4 => _storageCards(context),
+      _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
       _ => [_AnkiSettingsSection(controller: widget.controller)],
     };
     final gap = LxScope.of(context).compact ? 12.0 : 16.0;
@@ -1204,7 +1216,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _FormCard(
         title: '本地 SQLite 存储状态',
-        description: '当前仅使用本地存储模式（Rust Core + SQLite 架构已就绪），暂不启用云端数据同步。',
+        description: '当前使用本地持久化存储（Rust Core + SQLite 架构已就绪），可在“云同步”标签页启用 PocketBase 跨设备同步。',
         children: [
           Row(
             children: [

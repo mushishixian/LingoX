@@ -48,12 +48,24 @@ class _AiChatPageState extends State<AiChatPage> {
   final Map<int, List<WritingIssue>> _userMessagePoints = {};
   final Set<int> _extractingUserMsgIds = {};
   final Set<String> _addedIssueKeys = {};
+  int _lastDataVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _lastDataVersion = widget.controller.dataVersion;
+    widget.controller.addListener(_onControllerChanged);
     _syncAddedCards();
     _loadSessions();
+  }
+
+  void _onControllerChanged() {
+    final v = widget.controller.dataVersion;
+    if (v != _lastDataVersion) {
+      _lastDataVersion = v;
+      _syncAddedCards();
+      _loadSessions();
+    }
   }
 
   Future<void> _syncAddedCards() async {
@@ -80,6 +92,7 @@ class _AiChatPageState extends State<AiChatPage> {
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -1752,18 +1765,18 @@ class _AiChatPageState extends State<AiChatPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '$summary（问答条目较多，弹窗顶部固定原句对照）',
-                  style: typography.xs.copyWith(
-                    color: lx.textMuted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    Text(
+                      summary,
+                      style: typography.xs.copyWith(
+                        color: lx.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                     _PillAction(
                       icon: FIcons.eye,
                       label: '对照原句查看 (${msg.issues.length})',

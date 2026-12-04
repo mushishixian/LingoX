@@ -1,0 +1,200 @@
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/models/sync_models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/services/pocketbase_client.dart';
+
+class PocketBaseSyncReport {
+  final bool ok;
+  final int pushed;
+  final int pulled;
+  final int deleted;
+  final bool settingsUpdated;
+  final String syncedAt;
+  final String message;
+  final bool authExpired;
+
+  const PocketBaseSyncReport({
+    required this.ok,
+    this.pushed = 0,
+    this.pulled = 0,
+    this.deleted = 0,
+    this.settingsUpdated = false,
+    this.syncedAt = '',
+    required this.message,
+    this.authExpired = false,
+  });
+
+  bool get hasLocalChanges => pulled > 0 || deleted > 0 || settingsUpdated;
+}
+
+class PocketBaseSyncService {
+  final LingoRepository repository;
+  final PocketBaseClient client;
+
+  PocketBaseSyncService({
+    required this.repository,
+    required this.client,
+  });
+
+  Future<PocketBaseSyncReport> sync(
+    AppSettings settings, {
+    bool fullResync = false,
+  }) async {
+    final baseUrl = client.normalizeBaseUrl(settings.pbUrl);
+    final token = settings.pbToken.trim();
+    final userId = settings.pbUserId.trim();
+
+    if (token.isEmpty || userId.isEmpty) {
+      return const PocketBaseSyncReport(
+        ok: false,
+        message: '请先登录 PocketBase 同步账号',
+      );
+    }
+
+    try {
+      if (fullResync) {
+        await repository.resetSyncState();
+      }
+
+      final local = await repository.exportSyncState();
+      final isInitialOrFull = fullResync || local.lastRemoteCursor.isEmpty;
+
+      final remoteItems = await client.listSyncItems(
+        baseUrl,
+        token,
+        updatedAfter: isInitialOrFull ? null : local.lastRemoteCursor,
+      );
+
+      final remoteByKey = <String, SyncItemRecord>{};
+      String? maxRemoteUpdated =
+          local.lastRemoteCursor.isEmpty ? null : local.lastRemoteCursor;
+
+      for (final r in remoteItems) {
+        remoteByKey[r.compositeKey] = r;
+        final ru = r.remoteUpdated;
+        if (ru != null &&
+            ru.isNotEmpty &&
+            (maxRemoteUpdated == null || ru.compareTo(maxRemoteUpdated) > 0)) {
+          maxRemoteUpdated = ru;
+        }
+      }
+
+      final toApplyLocally = <SyncItemRecord>[];
+      final toPushRemotely = <({SyncItemRecord item, String? existingId})>[];
+      final localByKey = <String, SyncItemRecord>{
+        for (final l in local.items) l.compositeKey: l,
+      };
+
+      // 1. Reconcile remote items against local items.
+      for (final r in remoteItems) {
+        final l = localByKey[r.compositeKey];
+        if (l == null) {
+          toApplyLocally.add(r);
+          continue;
+        }
+        final cmp = _compareIso(r.clientUpdatedAt, l.clientUpdatedAt);
+        if (cmp > 0) {
+          toApplyLocally.add(r);
+        } else if (cmp < 0) {
+          toPushRemotely.add((item: l, existingId: r.remoteId));
+        }
+      }
+
+      // 2. Determine local items that need pushing.
+      for (final l in local.items) {
+        if (remoteByKey.containsKey(l.compositeKey)) {
+          continue; // Already reconciled above.
+        }
+        // Skip pushing unreviewed seed vocab words when they were never mutated locally.
+        if (l.entityType == SyncEntityType.vocab &&
+            l.clientUpdatedAt == '1970-01-01T00:00:00.000Z') {
+          continue;
+        }
+        final syncedVersion = local.syncedVersions[l.compositeKey];
+        if (isInitialOrFull ||
+            syncedVersion == null ||
+            _compareIso(l.clientUpdatedAt, syncedVersion) > 0) {
+          toPushRemotely.add((item: l, existingId: null));
+        }
+      }
+
+      // 3. Push local changes first (in dependency order).
+      final orderMap = {
+        for (var i = 0; i < SyncEntityType.ordered.length; i++)
+          SyncEntityType.ordered[i]: i,
+      };
+      toPushRemotely.sort(
+        (a, b) => (orderMap[a.item.entityType] ?? 99).compareTo(
+          orderMap[b.item.entityType] ?? 99,
+        ),
+      );
+
+      var pushed = 0;
+      final pushedVersions = <String, String>{};
+      for (final entry in toPushRemotely) {
+        final saved = await client.upsertSyncItem(
+          baseUrl,
+          token,
+          ownerId: userId,
+          item: entry.item,
+          existingRecordId: entry.existingId,
+        );
+        pushed++;
+        pushedVersions[entry.item.compositeKey] = entry.item.clientUpdatedAt;
+        final ru = saved.remoteUpdated;
+        if (ru != null &&
+            ru.isNotEmpty &&
+            (maxRemoteUpdated == null || ru.compareTo(maxRemoteUpdated) > 0)) {
+          maxRemoteUpdated = ru;
+        }
+      }
+
+      // 4. Apply remote changes locally.
+      final applyRes = await repository.applyRemoteSyncItems(
+        toApplyLocally,
+        newCursor: maxRemoteUpdated,
+        syncSettings: settings.pbSyncSettings,
+      );
+
+      await repository.markSyncResult(
+        cursor: maxRemoteUpdated,
+        pushedVersions: pushedVersions,
+      );
+
+      final nowIso = DateTime.now().toUtc().toIso8601String();
+      final parts = <String>[
+        if (pushed > 0) '上传 $pushed',
+        if (applyRes.pulled > 0) '拉取 ${applyRes.pulled}',
+        if (applyRes.deleted > 0) '删除 ${applyRes.deleted}',
+      ];
+      final summary = parts.isEmpty ? '已是最新' : '同步完成（${parts.join(' / ')}）';
+
+      return PocketBaseSyncReport(
+        ok: true,
+        pushed: pushed,
+        pulled: applyRes.pulled,
+        deleted: applyRes.deleted,
+        settingsUpdated: applyRes.settingsUpdated,
+        syncedAt: nowIso,
+        message: summary,
+      );
+    } on PocketBaseException catch (e) {
+      return PocketBaseSyncReport(
+        ok: false,
+        authExpired: e.isAuthError,
+        message: e.isAuthError ? '登录状态已过期，请重新登录' : e.message,
+      );
+    } catch (e) {
+      return PocketBaseSyncReport(ok: false, message: '同步异常：$e');
+    }
+  }
+
+  static int _compareIso(String a, String b) {
+    final dtA = DateTime.tryParse(a);
+    final dtB = DateTime.tryParse(b);
+    if (dtA != null && dtB != null) {
+      return dtA.compareTo(dtB);
+    }
+    return a.compareTo(b);
+  }
+}
