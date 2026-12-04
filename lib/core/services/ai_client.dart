@@ -170,6 +170,44 @@ class AiClient {
     return null;
   }
 
+  List<WritingIssue> _parseIssues(List? rawIssues, String sourceText) {
+    return (rawIssues ?? const [])
+        .map((item) {
+          final m = item as Map<String, dynamic>;
+          final rawQa = m['qa'] as Map<String, dynamic>?;
+          final category = WritingIssueCategory.fromString(
+            m['category']?.toString(),
+          );
+          final base = WritingIssue(
+            kind: WritingIssueKind.fromString(
+              m['kind']?.toString(),
+              fallbackCategory: category,
+            ),
+            category: category,
+            original: m['original']?.toString() ?? '',
+            suggestion: m['suggestion']?.toString() ?? '',
+            explanation: m['explanation']?.toString() ?? '',
+            qa: rawQa != null
+                ? WritingQa(
+                    question: rawQa['question']?.toString() ?? '',
+                    answer: rawQa['answer']?.toString() ?? '',
+                    typingAnswer: rawQa['typing']?.toString(),
+                  )
+                : null,
+          );
+          return WritingIssue(
+            kind: base.kind,
+            category: base.category,
+            original: base.original,
+            suggestion: base.suggestion,
+            explanation: base.explanation,
+            qa: ensureIssueQa(base),
+          );
+        })
+        .where((i) => _issueAnchoredIn(sourceText, i))
+        .toList();
+  }
+
   /// The model is asked to put an exact substring of the learner text in
   /// `original`, but it sometimes hallucinates issues from earlier turns or
   /// invents examples. Never display an issue that is not anchored in the text
@@ -307,87 +345,79 @@ class AiClient {
 
     final customBlock = _customPromptBlock(settings);
     final qaBlock = _qaPromptBlock(settings);
+    final chatMessages = <Map<String, String>>[
+      {
+        'role': 'system',
+        'content':
+            'You are an immersive English conversation partner. $personaRule$vocabHint\n'
+            'STRICT RULE FOR IMMERSION:\n'
+            '- "reply" MUST be 100% pure, natural, in-character English dialogue ONLY (2-3 sentences). '
+            'NEVER mention grammar rules, corrections, typos, or phrasing advice inside "reply"!\n'
+            '- Put ALL corrections and phrasing improvements strictly inside the "issues" array '
+            '(create a SEPARATE item for EACH distinct point in the user message, even if there are 2, 3, or more).\n'
+            '- Classify each item\'s "kind": "correction" for actual errors (grammar, tense, spelling, wrong word/preposition), '
+            'or "improvement" for already-correct phrasing that can sound more natural, idiomatic, or concise. '
+            '$styleInstruction$customBlock$qaBlock\n'
+            'Respond ONLY in valid JSON:\n'
+            '{"reply": "pure in-character English dialogue", '
+            '"feedback": "brief 1-sentence Chinese summary or empty string", '
+            '"issues": [{"kind": "correction|improvement", '
+            '"category": "grammar|preposition|tense|vocabulary|spelling|style|other", '
+            '"original": "exact substring from userInput", "suggestion": "better expression", '
+            '"explanation": "concise Chinese explanation", '
+            '"qa": {"question": "Chinese Q&A prompt for Anki", "answer": "answer + rule", "typing": "optional short English answer <=20 chars"}}]}',
+      },
+      ...history.take(10).map((m) => {'role': m.role, 'content': m.content}),
+      {'role': 'user', 'content': userInput},
+    ];
     final raw = await _chatCompletion(
       settings: settings,
       temperature: 0.65,
-      messages: [
-        {
-          'role': 'system',
-          'content':
-              'You are an immersive English conversation partner. $personaRule$vocabHint\n'
-              'STRICT RULE FOR IMMERSION:\n'
-              '- "reply" MUST be 100% pure, natural, in-character English dialogue ONLY (2-3 sentences). '
-              'NEVER mention grammar rules, corrections, typos, or phrasing advice inside "reply"!\n'
-              '- Put ALL corrections and phrasing improvements strictly inside the "issues" array '
-              '(create a SEPARATE item for EACH distinct point in the user message, even if there are 2, 3, or more).\n'
-              '- Classify each item\'s "kind": "correction" for actual errors (grammar, tense, spelling, wrong word/preposition), '
-              'or "improvement" for already-correct phrasing that can sound more natural, idiomatic, or concise. '
-              '$styleInstruction$customBlock$qaBlock\n'
-              'Respond ONLY in valid JSON:\n'
-              '{"reply": "pure in-character English dialogue", '
-              '"feedback": "brief 1-sentence Chinese summary or empty string", '
-              '"issues": [{"kind": "correction|improvement", '
-              '"category": "grammar|preposition|tense|vocabulary|spelling|style|other", '
-              '"original": "exact substring from userInput", "suggestion": "better expression", '
-              '"explanation": "concise Chinese explanation", '
-              '"qa": {"question": "Chinese Q&A prompt for Anki", "answer": "answer + rule", "typing": "optional short English answer <=20 chars"}}]}',
-        },
-        ...history.take(10).map((m) => {'role': m.role, 'content': m.content}),
-        {'role': 'user', 'content': userInput},
-      ],
+      messages: chatMessages,
     );
 
     if (raw != null) {
       final parsed = _tryParseJson(raw);
       if (parsed != null) {
-        final rawIssues = parsed['issues'] as List? ?? [];
-        final issues = rawIssues
-            .map((item) {
-              final m = item as Map<String, dynamic>;
-              final rawQa = m['qa'] as Map<String, dynamic>?;
-              final category = WritingIssueCategory.fromString(
-                m['category']?.toString(),
-              );
-              final baseIssue = WritingIssue(
-                kind: WritingIssueKind.fromString(
-                  m['kind']?.toString(),
-                  fallbackCategory: category,
-                ),
-                category: category,
-                original: m['original']?.toString() ?? '',
-                suggestion: m['suggestion']?.toString() ?? '',
-                explanation: m['explanation']?.toString() ?? '',
-                qa: rawQa != null
-                    ? WritingQa(
-                        question: rawQa['question']?.toString() ?? '',
-                        answer: rawQa['answer']?.toString() ?? '',
-                        typingAnswer: rawQa['typing']?.toString(),
-                      )
-                    : null,
-              );
-              return WritingIssue(
-                kind: baseIssue.kind,
-                category: baseIssue.category,
-                original: baseIssue.original,
-                suggestion: baseIssue.suggestion,
-                explanation: baseIssue.explanation,
-                qa: ensureIssueQa(baseIssue),
-              );
-            })
-            .where((i) => _issueAnchoredIn(userInput, i))
-            .toList();
-
+        // Main call returned proper JSON: use its reply + issues + feedback.
         return AiChatReply(
           reply: parsed['reply']?.toString() ?? raw.trim(),
           feedback: parsed['feedback']?.toString(),
-          issues: issues,
+          issues: _parseIssues(parsed['issues'] as List?, userInput),
         );
       }
 
+      // Reasoning-disabled models often ignore the long system prompt and
+      // answer in plain text. Keep that reply intact (it has the conversation
+      // context) and fetch corrections separately with a focused, history-free
+      // prompt — history pulls the model back into free-form chat mode.
+      final correctionRaw = await _chatCompletion(
+        settings: settings,
+        temperature: 0.3,
+        messages: [
+          {
+            'role': 'system',
+            'content':
+                'OUTPUT VALID JSON ONLY - no prose, no markdown, start with { and end with }.\n'
+                'Format: {"reply":"","feedback":"Chinese or empty",'
+                '"issues":[{"kind":"correction|improvement","category":"grammar",'
+                '"original":"exact substring of user message","suggestion":"better","explanation":"Chinese",'
+                '"qa":{"question":"q","answer":"a","typing":"optional"}}]}\n'
+                'Custom Anki Q&A instructions: $_qaPromptBlock(settings)\n'
+                'Every grammar/phrasing fix goes in issues. Empty issues array if no mistakes.',
+          },
+          {'role': 'user', 'content': userInput},
+        ],
+      );
+      final correctionParsed = correctionRaw != null
+          ? _tryParseJson(correctionRaw)
+          : null;
       final parts = raw.split('[表达建议]');
       return AiChatReply(
         reply: parts.first.trim(),
-        feedback: parts.length > 1 ? parts[1].trim() : null,
+        feedback: correctionParsed?['feedback']?.toString() ??
+            (parts.length > 1 ? parts[1].trim() : null),
+        issues: _parseIssues(correctionParsed?['issues'] as List?, userInput),
       );
     }
 
