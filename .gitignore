@@ -1,0 +1,23 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+
+# Rust
+rust/target/
+**/*.rs.bk
+
+# Local SQLite databases
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

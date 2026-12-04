@@ -1,0 +1,11 @@
+{
+  "name": "LingoX",
+  "short_name": "LingoX",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#18181b",
+  "description": "Responsive English Learning App",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false
+}
