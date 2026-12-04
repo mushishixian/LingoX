@@ -124,6 +124,12 @@ class AiClient {
       'messages': messages,
       'temperature': temperature,
       if (maxTokens != null) 'max_tokens': maxTokens,
+      // Disable chain-of-thought for every model: an English-learning app does
+      // not need deep reasoning, and it makes every call noticeably slower.
+      // Both keys are widely accepted by OpenAI-compatible endpoints; models
+      // that don't support one simply ignore it.
+      'enable_thinking': false,
+      'reasoning_effort': 'none',
     };
 
     try {
@@ -209,6 +215,8 @@ class AiClient {
                 {'role': 'user', 'content': 'Hi'},
               ],
               'max_tokens': 5,
+              'enable_thinking': false,
+              'reasoning_effort': 'none',
             }),
           )
           .timeout(const Duration(seconds: 15));

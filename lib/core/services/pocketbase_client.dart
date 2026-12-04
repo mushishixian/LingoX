@@ -99,8 +99,21 @@ class PocketBaseClient {
     }
 
     final msg = decoded['message']?.toString().trim();
+    final dataMap = decoded['data'];
+    var detail = '';
+    if (dataMap is Map && dataMap.isNotEmpty) {
+      final parts = <String>[];
+      for (final entry in dataMap.entries) {
+        final v = entry.value;
+        if (v is Map && v['message'] != null) {
+          parts.add('${entry.key}: ${v['message']}');
+        }
+      }
+      if (parts.isNotEmpty) detail = ' (${parts.join(', ')})';
+    }
     throw PocketBaseException(
-      (msg != null && msg.isNotEmpty) ? msg : 'HTTP ${resp.statusCode}',
+      ((msg != null && msg.isNotEmpty) ? msg : 'HTTP ${resp.statusCode}') +
+          detail,
       statusCode: resp.statusCode,
     );
   }
