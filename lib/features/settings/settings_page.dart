@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
@@ -8,6 +9,8 @@ import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/font_options.dart';
+import 'package:lingox/core/ui/smooth_scroll.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 part 'anki_settings_section.dart';
@@ -1036,6 +1039,14 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
+  Future<void> _applyFontFamily(BuildContext sheetContext, String family) async {
+    await _saveSettings(
+      widget.controller.settings.copyWith(fontFamily: family.trim()),
+      showToast: false,
+    );
+    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+  }
+
   List<Widget> _appearanceCards(BuildContext context) {
     final scope = LxScope.of(context);
     final compact = scope.compact;
@@ -1131,6 +1142,39 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      if (lxFontPickerSupported(defaultTargetPlatform))
+        _FormCard(
+          title: '界面字体',
+          description: '使用系统已安装的字体，切换后立即生效',
+          children: [
+            _FontPickerRow(
+              family: settings.fontFamily,
+              onTap: () => showLxSheet<void>(
+                context,
+                title: '选择界面字体',
+                builder: (sheetContext) => _FontSheet(
+                  current: widget.controller.settings.fontFamily,
+                  onSelect: (family) => _applyFontFamily(sheetContext, family),
+                ),
+              ),
+            ),
+          ],
+        ),
+      if (lxSmoothScrollSupported(defaultTargetPlatform))
+        _FormCard(
+          title: '平滑滚动',
+          description: '鼠标滚轮滚动时平滑过渡，而不是逐格跳动',
+          children: [
+            FSwitch(
+              label: const Text('启用平滑滚动'),
+              value: settings.smoothScroll,
+              onChange: (v) => _saveSettings(
+                settings.copyWith(smoothScroll: v),
+                showToast: false,
+              ),
+            ),
+          ],
+        ),
       _FormCard(
         title: '主题色板',
         description: '非毛玻璃模式下生效的主色调',
@@ -1272,6 +1316,239 @@ Text _help(BuildContext context, String text) => Text(
   text,
   style: _ts(context, size: 12, color: LxColors.of(context).textMuted),
 );
+
+const _fontPreviewText = 'LingoX 学英语 Aa 123';
+
+/// Style for a font preview line: the theme's md step, rendered in [family]
+/// (the default Inter when [family] is empty).
+TextStyle _fontPreviewStyle(
+  BuildContext context,
+  String family, {
+  required double size,
+  Color? color,
+}) {
+  return context.theme.typography.md.copyWith(
+    fontSize: size,
+    fontFamily: family.isEmpty ? FTypography.defaultFontFamily : family,
+    color: color ?? LxColors.of(context).text,
+  );
+}
+
+/// Tappable row in the appearance card showing the current UI font.
+class _FontPickerRow extends StatelessWidget {
+  final String family;
+  final VoidCallback onTap;
+
+  const _FontPickerRow({required this.family, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    final current = family.trim();
+    final option = lxFontOptionsFor(
+      defaultTargetPlatform,
+    ).where((o) => o.family == current).firstOrNull;
+    final label = option?.label ?? (current.isEmpty ? '默认' : '自定义：$current');
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: compact ? 48 : 44),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: lx.surfaceMuted,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+              border: Border.all(color: lx.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: _ts(context, size: 13, color: lx.textMuted),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _fontPreviewText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _fontPreviewStyle(context, current, size: 16),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Icon(FIcons.chevronRight, size: 18, color: lx.textSubtle),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sheet body: the platform's font presets plus a custom installed-font name.
+class _FontSheet extends StatefulWidget {
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  const _FontSheet({required this.current, required this.onSelect});
+
+  @override
+  State<_FontSheet> createState() => _FontSheetState();
+}
+
+class _FontSheetState extends State<_FontSheet> {
+  late final TextEditingController _customCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    final current = widget.current.trim();
+    final isPreset = lxFontOptionsFor(
+      defaultTargetPlatform,
+    ).any((o) => o.family == current);
+    _customCtrl = TextEditingController(text: isPreset ? '' : current);
+  }
+
+  @override
+  void dispose() {
+    _customCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final current = widget.current.trim();
+    final options = lxFontOptionsFor(defaultTargetPlatform);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final option in options) ...[
+          _FontOptionTile(
+            option: option,
+            selected: option.family == current,
+            onTap: () => widget.onSelect(option.family),
+          ),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 12),
+        Text('自定义字体', style: _ts(context, size: 14, weight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        FTextField(
+          control: FTextFieldControl.managed(controller: _customCtrl),
+          hint: '输入已安装字体名称，例如 LXGW WenKai',
+        ),
+        const SizedBox(height: 12),
+        if (compact)
+          SizedBox(
+            height: 48,
+            child: FButton(
+              onPress: () => widget.onSelect(_customCtrl.text.trim()),
+              child: const Text('应用'),
+            ),
+          )
+        else
+          Align(
+            alignment: Alignment.centerRight,
+            child: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: () => widget.onSelect(_customCtrl.text.trim()),
+              child: const Text('应用'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One preset in [_FontSheet]: label, family/note, and a preview line.
+class _FontOptionTile extends StatelessWidget {
+  final LxFontOption option;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FontOptionTile({
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: compact ? 48 : 44),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? lx.accentSoft : lx.surface,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+              border: Border.all(
+                color: selected ? lx.accent : lx.border,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        option.label,
+                        style: _ts(context, size: 14, weight: FontWeight.w600),
+                      ),
+                      Text(
+                        option.note ?? option.family,
+                        style: _ts(context, size: 12, color: lx.textMuted),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _fontPreviewText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _fontPreviewStyle(
+                          context,
+                          option.family,
+                          size: 15,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (selected) ...[
+                  const SizedBox(width: 8),
+                  Icon(FIcons.check, size: 18, color: lx.accent),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Settings card: title (16 w700), optional description (13 muted), then
 /// children separated by 16 px.

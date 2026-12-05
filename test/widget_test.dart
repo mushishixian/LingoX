@@ -15,6 +15,7 @@ void main() {
 
     expect(find.text('AI对话'), findsWidgets);
     expect(find.text('翻译练习'), findsWidgets);
+    expect(find.text('AI查询'), findsWidgets);
   });
 
   testWidgets('Cycling all themes and tabs produces no framework errors', (
@@ -38,7 +39,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       expect(tester.takeException(), isNull);
 
-      for (final tab in [1, 2, 3, 4, 0]) {
+      for (final tab in [for (var i = 1; i < LxTabs.count; i++) i, 0]) {
         controller.setTab(tab);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
@@ -56,7 +57,7 @@ void main() {
 
     final controller = AppController(repository: LocalFallbackRepository());
     await controller.initialize();
-    controller.setTab(4);
+    controller.setTab(LxTabs.settings);
 
     await tester.pumpWidget(LingoXApp(controller: controller));
     await tester.pumpAndSettle();
@@ -78,7 +79,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('All 5 pages render cleanly at mobile 390x844 viewport', (
+  testWidgets('All 6 pages render cleanly at mobile 390x844 viewport', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -92,7 +93,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
 
-    for (final tab in [1, 2, 3, 4, 0]) {
+    for (final tab in [for (var i = 1; i < LxTabs.count; i++) i, 0]) {
       controller.setTab(tab);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 260));
@@ -109,7 +110,7 @@ void main() {
 
     final controller = AppController(repository: LocalFallbackRepository());
     await controller.initialize();
-    controller.setTab(4);
+    controller.setTab(LxTabs.settings);
 
     await tester.pumpWidget(LingoXApp(controller: controller));
     await tester.pumpAndSettle();

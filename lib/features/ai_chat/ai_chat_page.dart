@@ -8,6 +8,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
@@ -796,33 +797,37 @@ class _AiChatPageState extends State<AiChatPage> {
                         ),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '原句对照',
-                            style: typography.xs.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.primary,
+                      child: LxSelectable(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '原句对照',
+                              style: typography.xs.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colors.primary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            originalSentence,
-                            maxLines: 4,
-                            overflow: TextOverflow.ellipsis,
-                            style: typography.sm.copyWith(height: 1.45),
-                          ),
-                        ],
+                            const SizedBox(height: 3),
+                            Text(
+                              originalSentence,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: typography.sm.copyWith(height: 1.45),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   if (feedback != null && feedback.trim().isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    Text(
-                      '提示：$feedback',
-                      style: typography.xs.copyWith(
-                        color: colors.mutedForeground,
-                        height: 1.45,
+                    LxSelectable(
+                      child: Text(
+                        '提示：$feedback',
+                        style: typography.xs.copyWith(
+                          color: colors.mutedForeground,
+                          height: 1.45,
+                        ),
                       ),
                     ),
                   ],
@@ -912,6 +917,7 @@ class _AiChatPageState extends State<AiChatPage> {
       suggestionText: issue.suggestion,
       tags: ['AI对话', _selectedScenario, issue.category.name],
     );
+    widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {
       _addedIssueKeys.add(_issueKey(issue));
@@ -951,6 +957,7 @@ class _AiChatPageState extends State<AiChatPage> {
         _addedIssueKeys.add(qa.question.trim());
       }
     }
+    widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {});
     showFToast(
@@ -1592,11 +1599,13 @@ class _AiChatPageState extends State<AiChatPage> {
                 tone: lx.accentFill,
                 borderColor: lx.accentFill,
                 padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
-                child: Text(
-                  msg.content,
-                  style: typography.sm.copyWith(
-                    color: lx.onAccent,
-                    height: 1.55,
+                child: LxSelectable(
+                  child: Text(
+                    msg.content,
+                    style: typography.sm.copyWith(
+                      color: lx.onAccent,
+                      height: 1.55,
+                    ),
                   ),
                 ),
               ),
@@ -1697,39 +1706,41 @@ class _AiChatPageState extends State<AiChatPage> {
                   child: _Panel(
                     radius: _aiBubbleRadius,
                     padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Immersive English only; translation is opt-in.
-                        Text(
-                          msg.content,
-                          style: typography.sm.copyWith(
-                            height: 1.6,
-                            color: lx.text,
+                    child: LxSelectable(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Immersive English only; translation is opt-in.
+                          Text(
+                            msg.content,
+                            style: typography.sm.copyWith(
+                              height: 1.6,
+                              color: lx.text,
+                            ),
                           ),
-                        ),
-                        if (translated != null) ...[
-                          const SizedBox(height: 10),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 9,
-                            ),
-                            decoration: BoxDecoration(
-                              color: lx.surfaceMuted,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              translated,
-                              style: typography.sm.copyWith(
-                                color: lx.textMuted,
-                                height: 1.5,
+                          if (translated != null) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: lx.surfaceMuted,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                translated,
+                                style: typography.sm.copyWith(
+                                  color: lx.textMuted,
+                                  height: 1.5,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -1818,21 +1829,23 @@ class _AiChatPageState extends State<AiChatPage> {
             radius: BorderRadius.circular(LxRadius.md),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             tone: lx.surfaceMuted,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(FIcons.lightbulb, size: 14, color: lx.accent),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '提示：$feedback',
-                    style: typography.xs.copyWith(
-                      color: lx.textMuted,
-                      height: 1.5,
+            child: LxSelectable(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(FIcons.lightbulb, size: 14, color: lx.accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '提示：$feedback',
+                      style: typography.xs.copyWith(
+                        color: lx.textMuted,
+                        height: 1.5,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -1943,107 +1956,111 @@ class _AiChatPageState extends State<AiChatPage> {
 
     if (_polishResult != null) {
       final polish = _polishResult!;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            polish.polished,
-            style: typography.sm.copyWith(
-              fontWeight: FontWeight.w600,
-              color: lx.text,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            polish.explanation,
-            style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _panelButton(
-                context,
-                label: '一键替换到输入框',
-                onPress: () {
-                  _inputController.text = polish.polished;
-                  setState(() => _polishResult = null);
-                },
+      return LxSelectable(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              polish.polished,
+              style: typography.sm.copyWith(
+                fontWeight: FontWeight.w600,
+                color: lx.text,
               ),
-              _panelButton(
-                context,
-                label: '存为问答卡片',
-                outline: true,
-                onPress: () => _saveIssueAsCard(
-                  WritingIssue(
-                    category: WritingIssueCategory.style,
-                    original: _inputController.text.trim(),
-                    suggestion: polish.polished,
-                    explanation: polish.explanation,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              polish.explanation,
+              style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _panelButton(
+                  context,
+                  label: '一键替换到输入框',
+                  onPress: () {
+                    _inputController.text = polish.polished;
+                    setState(() => _polishResult = null);
+                  },
+                ),
+                _panelButton(
+                  context,
+                  label: '存为问答卡片',
+                  outline: true,
+                  onPress: () => _saveIssueAsCard(
+                    WritingIssue(
+                      category: WritingIssueCategory.style,
+                      original: _inputController.text.trim(),
+                      suggestion: polish.polished,
+                      explanation: polish.explanation,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       );
     }
 
     if (_evalResult != null) {
       final eval = _evalResult!;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              _Tag(
-                label: '语法 ${eval.grammarScore}',
-                fg: lx.accent,
-                bg: lx.accentSoft,
-              ),
-              _Tag(
-                label: '地道度 ${eval.naturalnessScore}',
-                fg: lx.accent,
-                bg: lx.accentSoft,
-              ),
-              _Tag(
-                label: '词汇 ${eval.vocabScore}',
-                fg: lx.accent,
-                bg: lx.accentSoft,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '地道改写：${eval.idiomaticRewrite}',
-            style: typography.sm.copyWith(
-              fontWeight: FontWeight.w600,
-              color: lx.text,
+      return LxSelectable(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _Tag(
+                  label: '语法 ${eval.grammarScore}',
+                  fg: lx.accent,
+                  bg: lx.accentSoft,
+                ),
+                _Tag(
+                  label: '地道度 ${eval.naturalnessScore}',
+                  fg: lx.accent,
+                  bg: lx.accentSoft,
+                ),
+                _Tag(
+                  label: '词汇 ${eval.vocabScore}',
+                  fg: lx.accent,
+                  bg: lx.accentSoft,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            eval.critique,
-            style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
-          ),
-          const SizedBox(height: 10),
-          _panelButton(
-            context,
-            label: '存为问答卡片',
-            outline: true,
-            onPress: () => _saveIssueAsCard(
-              WritingIssue(
-                category: WritingIssueCategory.style,
-                original: _inputController.text.trim(),
-                suggestion: eval.idiomaticRewrite,
-                explanation: eval.critique,
+            const SizedBox(height: 10),
+            Text(
+              '地道改写：${eval.idiomaticRewrite}',
+              style: typography.sm.copyWith(
+                fontWeight: FontWeight.w600,
+                color: lx.text,
               ),
             ),
-          ),
-        ],
+            const SizedBox(height: 4),
+            Text(
+              eval.critique,
+              style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+            ),
+            const SizedBox(height: 10),
+            _panelButton(
+              context,
+              label: '存为问答卡片',
+              outline: true,
+              onPress: () => _saveIssueAsCard(
+                WritingIssue(
+                  category: WritingIssueCategory.style,
+                  original: _inputController.text.trim(),
+                  suggestion: eval.idiomaticRewrite,
+                  explanation: eval.critique,
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     }
 
@@ -2094,12 +2111,14 @@ class _AiChatPageState extends State<AiChatPage> {
     bool outline = false,
   }) {
     final compact = LxScope.of(context).compact;
-    return FButton(
-      size: compact ? FButtonSizeVariant.md : FButtonSizeVariant.xs,
-      mainAxisSize: MainAxisSize.min,
-      variant: outline ? FButtonVariant.outline : FButtonVariant.primary,
-      onPress: onPress,
-      child: Text(label),
+    return LxNoSelect(
+      child: FButton(
+        size: compact ? FButtonSizeVariant.md : FButtonSizeVariant.xs,
+        mainAxisSize: MainAxisSize.min,
+        variant: outline ? FButtonVariant.outline : FButtonVariant.primary,
+        onPress: onPress,
+        child: Text(label),
+      ),
     );
   }
 
@@ -2122,113 +2141,121 @@ class _AiChatPageState extends State<AiChatPage> {
       padding: const EdgeInsets.all(12),
       tone: toneSoft,
       borderColor: tone.withValues(alpha: 0.3),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              _Tag(label: '${index + 1}', fg: tone, bg: lx.surface),
-              const SizedBox(width: 6),
-              _Tag(label: issue.kind.labelZh, fg: tone, bg: lx.surface),
-              const SizedBox(width: 6),
-              _Tag(
-                label: issue.category.labelZh,
-                fg: lx.textMuted,
-                bg: lx.surface,
-              ),
-              const Spacer(),
-              _PillAction(
-                icon: added ? FIcons.check : FIcons.plus,
-                label: added ? '已加入卡片' : '收入卡片',
-                active: added,
-                onTap: added
-                    ? null
-                    : () async {
-                        await _saveIssueAsCard(issue);
-                        onSaved?.call();
-                      },
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              if (issue.original.isNotEmpty)
-                Text(
-                  issue.original,
-                  style: typography.xs.copyWith(
-                    decoration: TextDecoration.lineThrough,
-                    color: lx.textMuted,
-                  ),
-                ),
-              Icon(FIcons.arrowRight, size: 12, color: lx.textSubtle),
-              Text(
-                issue.suggestion,
-                style: typography.xs.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: lx.success,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-          if (issue.explanation.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              issue.explanation,
-              style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: lx.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: lx.border),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LxSelectable(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
               children: [
-                Text.rich(
-                  TextSpan(
-                    style: typography.xs.copyWith(height: 1.55, color: lx.text),
-                    children: [
-                      TextSpan(
-                        text: '问：',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: tone,
-                        ),
-                      ),
-                      TextSpan(text: qa.question),
-                    ],
-                  ),
+                _Tag(label: '${index + 1}', fg: tone, bg: lx.surface),
+                const SizedBox(width: 6),
+                _Tag(label: issue.kind.labelZh, fg: tone, bg: lx.surface),
+                const SizedBox(width: 6),
+                _Tag(
+                  label: issue.category.labelZh,
+                  fg: lx.textMuted,
+                  bg: lx.surface,
                 ),
-                const SizedBox(height: 4),
-                Text.rich(
-                  TextSpan(
-                    style: typography.xs.copyWith(height: 1.55, color: lx.text),
-                    children: [
-                      TextSpan(
-                        text: '答：',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: tone,
-                        ),
-                      ),
-                      TextSpan(text: qa.answer),
-                    ],
+                const Spacer(),
+                _PillAction(
+                  icon: added ? FIcons.check : FIcons.plus,
+                  label: added ? '已加入卡片' : '收入卡片',
+                  active: added,
+                  onTap: added
+                      ? null
+                      : () async {
+                          await _saveIssueAsCard(issue);
+                          onSaved?.call();
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (issue.original.isNotEmpty)
+                  Text(
+                    issue.original,
+                    style: typography.xs.copyWith(
+                      decoration: TextDecoration.lineThrough,
+                      color: lx.textMuted,
+                    ),
+                  ),
+                Icon(FIcons.arrowRight, size: 12, color: lx.textSubtle),
+                Text(
+                  issue.suggestion,
+                  style: typography.xs.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: lx.success,
+                    height: 1.4,
                   ),
                 ),
               ],
             ),
-          ),
-        ],
+            if (issue.explanation.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                issue.explanation,
+                style: typography.xs.copyWith(color: lx.textMuted, height: 1.5),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: lx.surface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: lx.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      style: typography.xs.copyWith(
+                        height: 1.55,
+                        color: lx.text,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: '问：',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: tone,
+                          ),
+                        ),
+                        TextSpan(text: qa.question),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(
+                      style: typography.xs.copyWith(
+                        height: 1.55,
+                        color: lx.text,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: '答：',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: tone,
+                          ),
+                        ),
+                        TextSpan(text: qa.answer),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -2335,16 +2362,18 @@ class _PillAction extends StatelessWidget {
         ],
       ),
     );
-    return MouseRegion(
-      cursor: onTap == null
-          ? SystemMouseCursors.basic
-          : SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Opacity(
-          opacity: onTap == null && !active ? 0.5 : 1,
-          child: pill,
+    return LxNoSelect(
+      child: MouseRegion(
+        cursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Opacity(
+            opacity: onTap == null && !active ? 0.5 : 1,
+            child: pill,
+          ),
         ),
       ),
     );

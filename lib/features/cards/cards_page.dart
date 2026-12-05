@@ -6,12 +6,14 @@ import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _sourceOptions = <(String, String)>[
   ('all', '全部来源'),
   ('chat', 'AI对话'),
   ('translation', '翻译练习'),
+  ('query', 'AI查询'),
   ('manual', '手动'),
 ];
 
@@ -35,7 +37,8 @@ class _CardsPageState extends State<CardsPage> {
   final TextEditingController _searchCtrl = TextEditingController();
 
   List<StudyCard> _cards = [];
-  String _sourceFilter = 'all'; // 'all' | 'chat' | 'translation' | 'manual'
+  String _sourceFilter =
+      'all'; // 'all' | 'chat' | 'translation' | 'query' | 'manual'
   String _syncFilter = 'all'; // 'all' | 'pending' | 'synced' | 'dirty'
   bool _loading = true;
 
@@ -46,19 +49,23 @@ class _CardsPageState extends State<CardsPage> {
   int _syncDone = 0;
   int _syncTotal = 0;
   int _lastDataVersion = 0;
+  int _lastCardsVersion = 0;
 
   @override
   void initState() {
     super.initState();
     _lastDataVersion = widget.controller.dataVersion;
+    _lastCardsVersion = widget.controller.cardsVersion;
     widget.controller.addListener(_onControllerChanged);
     _loadCards();
   }
 
   void _onControllerChanged() {
     final v = widget.controller.dataVersion;
-    if (v != _lastDataVersion) {
+    final cv = widget.controller.cardsVersion;
+    if (v != _lastDataVersion || cv != _lastCardsVersion) {
       _lastDataVersion = v;
+      _lastCardsVersion = cv;
       _loadCards();
     }
   }
@@ -144,7 +151,7 @@ class _CardsPageState extends State<CardsPage> {
         mainAxisSize: MainAxisSize.min,
         onPress: () {
           entry.dismiss();
-          widget.controller.setTab(4);
+          widget.controller.setTab(LxTabs.settings);
         },
         child: const Text('去设置'),
       ),
@@ -471,6 +478,7 @@ class _CardsPageState extends State<CardsPage> {
   String _sourceText(String source) => switch (source) {
     'chat' => 'AI对话',
     'translation' => '翻译练习',
+    'query' => 'AI查询',
     _ => '手动',
   };
 
@@ -732,7 +740,7 @@ class _CardsPageState extends State<CardsPage> {
         child: LxEmptyState(
           icon: FIcons.bookOpen,
           title: '还没有卡片',
-          message: '在「AI对话」或「翻译练习」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。',
+          message: '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。',
           actionLabel: '新建卡片',
           onAction: () => _showCardEditor(),
         ),
@@ -917,52 +925,62 @@ class _CardsPageState extends State<CardsPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            card.category.labelZh,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: typography.xs.copyWith(
-              color: lx.textSubtle,
-              fontWeight: FontWeight.w600,
+          // The card text can be selected and copied; the action row below
+          // stays outside the selection.
+          LxSelectable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  card.category.labelZh,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.xs.copyWith(
+                    color: lx.textSubtle,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  card.front,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.sm.copyWith(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    height: 1.4,
+                    color: lx.text,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  card.back,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: typography.sm.copyWith(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: lx.textMuted,
+                  ),
+                ),
+                if (card.originalText.isNotEmpty ||
+                    card.suggestionText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _buildCorrection(context, card),
+                ],
+                if (card.typingAnswer != null) ...[
+                  const SizedBox(height: 8),
+                  _Tag(
+                    label: '拼写：${card.typingAnswer}',
+                    fg: lx.textMuted,
+                    bg: const Color(0x00000000),
+                    border: lx.border,
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            card.front,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: typography.sm.copyWith(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-              height: 1.4,
-              color: lx.text,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            card.back,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: typography.sm.copyWith(
-              fontSize: 13,
-              height: 1.5,
-              color: lx.textMuted,
-            ),
-          ),
-          if (card.originalText.isNotEmpty ||
-              card.suggestionText.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _buildCorrection(context, card),
-          ],
-          if (card.typingAnswer != null) ...[
-            const SizedBox(height: 8),
-            _Tag(
-              label: '拼写：${card.typingAnswer}',
-              fg: lx.textMuted,
-              bg: const Color(0x00000000),
-              border: lx.border,
-            ),
-          ],
           const SizedBox(height: 12),
           Row(
             children: [

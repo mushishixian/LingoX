@@ -42,6 +42,14 @@ abstract class LingoRepository {
   Future<bool> toggleFavoriteTranslation(int id);
   Future<void> deleteTranslationRecord(int id);
 
+  // AI query history (local only, not synced)
+  /// Newest first.
+  Future<List<AiQueryRecord>> listAiQueries();
+  /// Replaces the record with the same id, or inserts it at the front.
+  Future<AiQueryRecord> saveAiQuery(AiQueryRecord record);
+  Future<void> deleteAiQuery(int id);
+  Future<void> clearAiQueries();
+
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
   Future<ReviewResult> submitVocabReview(int wordId, ReviewRating rating);
@@ -115,11 +123,13 @@ class LocalFallbackRepository implements LingoRepository {
   static const _kSessionsKey = 'lingox_sessions_v1';
   static const _kMessagesKey = 'lingox_messages_v1';
   static const _kTranslationsKey = 'lingox_translations_v1';
+  static const _kAiQueriesKey = 'lingox_ai_queries_v1';
   static const _kVocabKey = 'lingox_vocab_v1';
   static const _kCardsKey = 'lingox_cards_v1';
   static const _kNextIdKey = 'lingox_next_id_v1';
   static const _kAnkiDeletionsKey = 'lingox_anki_deletions_v1';
   static const _kSyncMetaKey = 'lingox_sync_meta_v1';
+  static const _kAiQueryLimit = 300;
 
   /// Default instance: state is persisted through the kv store (~/.lingox).
   LocalFallbackRepository() : _persist = true;
@@ -139,6 +149,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<ChatSession> _sessions = [];
   final List<ChatMessage> _messages = [];
   final List<TranslationRecord> _translations = [];
+  final List<AiQueryRecord> _aiQueries = [];
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
   final Set<int> _reviewedTodayIds = {};
@@ -210,6 +221,13 @@ class LocalFallbackRepository implements LingoRepository {
       return remoteDt.isAfter(localDt);
     }
     return remoteIso.compareTo(localIso) > 0;
+  }
+
+  void _saveAiQueries() {
+    _writeKv(
+      _kAiQueriesKey,
+      jsonEncode([for (final r in _aiQueries) r.toJson()]),
+    );
   }
 
   void _saveAll() {
@@ -292,6 +310,20 @@ class LocalFallbackRepository implements LingoRepository {
           ..addAll(
             list.map(
               (e) => TranslationRecord.fromJson(e as Map<String, dynamic>),
+            ),
+          );
+      } catch (_) {}
+    }
+
+    final rawAiQueries = _readKv(_kAiQueriesKey);
+    if (rawAiQueries != null && rawAiQueries.isNotEmpty) {
+      try {
+        final list = jsonDecode(rawAiQueries) as List;
+        _aiQueries
+          ..clear()
+          ..addAll(
+            list.map(
+              (e) => AiQueryRecord.fromJson(e as Map<String, dynamic>),
             ),
           );
       } catch (_) {}
@@ -602,6 +634,37 @@ class LocalFallbackRepository implements LingoRepository {
   @override
   Future<List<TranslationRecord>> listTranslationRecords() async =>
       List.unmodifiable(_translations);
+
+  @override
+  Future<List<AiQueryRecord>> listAiQueries() async =>
+      List.unmodifiable(_aiQueries);
+
+  @override
+  Future<AiQueryRecord> saveAiQuery(AiQueryRecord record) async {
+    final index = _aiQueries.indexWhere((r) => r.id == record.id);
+    if (index != -1) {
+      _aiQueries[index] = record;
+    } else {
+      _aiQueries.insert(0, record);
+    }
+    if (_aiQueries.length > _kAiQueryLimit) {
+      _aiQueries.removeRange(_kAiQueryLimit, _aiQueries.length);
+    }
+    _saveAiQueries();
+    return record;
+  }
+
+  @override
+  Future<void> deleteAiQuery(int id) async {
+    _aiQueries.removeWhere((r) => r.id == id);
+    _saveAiQueries();
+  }
+
+  @override
+  Future<void> clearAiQueries() async {
+    _aiQueries.clear();
+    _saveAiQueries();
+  }
 
   @override
   Future<bool> toggleFavoriteTranslation(int id) async {

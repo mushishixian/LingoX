@@ -4,6 +4,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 class VocabPage extends StatefulWidget {
@@ -648,7 +649,7 @@ class _VocabPageState extends State<VocabPage> {
     if (hasToken) return header;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => widget.controller.setTab(4),
+      onTap: () => widget.controller.setTab(LxTabs.settings),
       child: header,
     );
   }
@@ -843,11 +844,13 @@ class _VocabPageState extends State<VocabPage> {
         ConstrainedBox(
           constraints: BoxConstraints(minHeight: compact ? 260 : 300),
           child: LxCard(
-            child: _buildCardContent(
-              context,
-              compact: compact,
-              word: word,
-              hasToken: hasToken,
+            child: LxSelectable(
+              child: _buildCardContent(
+                context,
+                compact: compact,
+                word: word,
+                hasToken: hasToken,
+              ),
             ),
           ),
         ),
@@ -919,12 +922,14 @@ class _VocabPageState extends State<VocabPage> {
             onSubmit: (_) => _checkSpelling(word),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 48,
-            child: FButton(
-              mainAxisSize: MainAxisSize.max,
-              onPress: () => _checkSpelling(word),
-              child: const Text('核对拼写'),
+          LxNoSelect(
+            child: SizedBox(
+              height: 48,
+              child: FButton(
+                mainAxisSize: MainAxisSize.max,
+                onPress: () => _checkSpelling(word),
+                child: const Text('核对拼写'),
+              ),
             ),
           ),
         ] else ...[
@@ -961,13 +966,15 @@ class _VocabPageState extends State<VocabPage> {
         ],
         SizedBox(height: compact ? 20 : 24),
         if (!_revealed && !_spellingMode)
-          Center(
-            child: FButton(
-              mainAxisSize: MainAxisSize.min,
-              variant: FButtonVariant.outline,
-              prefix: const Icon(FIcons.eye, size: 16),
-              onPress: () => setState(() => _revealed = true),
-              child: const Text('点击查看释义与例句'),
+          LxNoSelect(
+            child: Center(
+              child: FButton(
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.eye, size: 16),
+                onPress: () => setState(() => _revealed = true),
+                child: const Text('点击查看释义与例句'),
+              ),
             ),
           )
         else if (_revealed)
@@ -1014,33 +1021,35 @@ class _VocabPageState extends State<VocabPage> {
           ),
         ],
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FButton(
-              size: FButtonSizeVariant.md,
-              mainAxisSize: MainAxisSize.min,
-              variant: FButtonVariant.outline,
-              onPress: _generatingMnemonic
-                  ? null
-                  : () => _generateAiMnemonic(word),
-              prefix: _generatingMnemonic
-                  ? const FCircularProgress(
-                      size: FCircularProgressSizeVariant.sm,
-                    )
-                  : const Icon(FIcons.sparkles, size: 14),
-              child: Text(_generatingMnemonic ? '生成中...' : 'AI 生成助记与例句'),
-            ),
-            if (hasToken)
+        LxNoSelect(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
               FButton(
                 size: FButtonSizeVariant.md,
                 mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.ghost,
-                onPress: () => _advanceInMaiMemo(word),
-                child: const Text('墨墨安排提前复习'),
+                variant: FButtonVariant.outline,
+                onPress: _generatingMnemonic
+                    ? null
+                    : () => _generateAiMnemonic(word),
+                prefix: _generatingMnemonic
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.sparkles, size: 14),
+                child: Text(_generatingMnemonic ? '生成中...' : 'AI 生成助记与例句'),
               ),
-          ],
+              if (hasToken)
+                FButton(
+                  size: FButtonSizeVariant.md,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.ghost,
+                  onPress: () => _advanceInMaiMemo(word),
+                  child: const Text('墨墨安排提前复习'),
+                ),
+            ],
+          ),
         ),
         if (mnemonic != null) ...[
           const SizedBox(height: 16),
@@ -1071,16 +1080,18 @@ class _VocabPageState extends State<VocabPage> {
           ),
           if (hasToken) ...[
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FButton(
-                size: FButtonSizeVariant.md,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: _syncingNote
-                    ? null
-                    : () => _writeMnemonicToMaiMemo(word, mnemonic.mnemonic),
-                child: Text(_syncingNote ? '写入中...' : '将此助记写回墨墨'),
+            LxNoSelect(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FButton(
+                  size: FButtonSizeVariant.md,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  onPress: _syncingNote
+                      ? null
+                      : () => _writeMnemonicToMaiMemo(word, mnemonic.mnemonic),
+                  child: Text(_syncingNote ? '写入中...' : '将此助记写回墨墨'),
+                ),
               ),
             ),
           ],

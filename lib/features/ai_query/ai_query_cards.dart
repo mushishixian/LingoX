@@ -1,0 +1,531 @@
+part of 'ai_query_page.dart';
+
+/// Front/back of a card about to be saved (possibly edited by the user).
+class _CardDraft {
+  final String front;
+  final String back;
+
+  const _CardDraft(this.front, this.back);
+}
+
+/// Small text tag (mode name, category, counts).
+class _Pill extends StatelessWidget {
+  final String label;
+  final Color fg;
+  final Color bg;
+
+  const _Pill({required this.label, required this.fg, required this.bg});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Text(
+        label,
+        style: _aqText(context, size: 12, color: fg, weight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+const String _kQueryHint = '直接提问：查单词、问语法、贴句子纠错……';
+
+/// Question input with the primary 查询 action.
+class _QueryInputCard extends StatelessWidget {
+  final TextEditingController controller;
+  final bool compact;
+  final bool loading;
+  final VoidCallback onSubmit;
+
+  const _QueryInputCard({
+    required this.controller,
+    required this.compact,
+    required this.loading,
+    required this.onSubmit,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final submitShortcut = {
+      const SingleActivator(LogicalKeyboardKey.enter, control: true): onSubmit,
+      const SingleActivator(LogicalKeyboardKey.enter, meta: true): onSubmit,
+    };
+
+    final field = FTextField.multiline(
+      control: FTextFieldControl.managed(controller: controller),
+      minLines: 3,
+      maxLines: 8,
+      hint: _kQueryHint,
+    );
+
+    final button = FButton(
+      size: compact ? FButtonSizeVariant.lg : FButtonSizeVariant.sm,
+      mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+      onPress: loading ? null : onSubmit,
+      prefix: loading
+          ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+          : const Icon(FIcons.sparkles, size: 15),
+      child: Text(loading ? '查询中...' : '查询'),
+    );
+
+    final shortcutHint = defaultTargetPlatform == TargetPlatform.macOS
+        ? '⌘ + Enter 快速查询'
+        : 'Ctrl + Enter 快速查询';
+    final helperStyle = _aqText(context, size: 12, color: lx.textSubtle);
+
+    return CallbackShortcuts(
+      bindings: compact ? const {} : submitShortcut,
+      child: LxCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            field,
+            const SizedBox(height: 8),
+            if (compact) ...[
+              Text('AI 会自动判断问题类型', style: helperStyle),
+              const SizedBox(height: 12),
+              SizedBox(height: 48, width: double.infinity, child: button),
+            ] else
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'AI 自动判断类型 · $shortcutHint',
+                      style: helperStyle,
+                    ),
+                  ),
+                  SizedBox(height: 40, child: button),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LoadingCard extends StatelessWidget {
+  const _LoadingCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return LxCard(
+      child: Row(
+        children: [
+          const FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '正在查询，通常需要几秒钟...',
+              style: _aqText(context, size: 14, color: lx.textMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The answer of the selected record, with copy / save actions and the
+/// suggested cards.
+class _ResultCard extends StatelessWidget {
+  final AiQueryRecord record;
+  final VoidCallback onCopy;
+  final VoidCallback onAddWhole;
+  final ValueChanged<int> onAddCard;
+  final ValueChanged<int> onEditCard;
+  final VoidCallback onAddAll;
+
+  const _ResultCard({
+    required this.record,
+    required this.onCopy,
+    required this.onAddWhole,
+    required this.onAddCard,
+    required this.onEditCard,
+    required this.onAddAll,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    final buttonSize = compact ? FButtonSizeVariant.md : FButtonSizeVariant.sm;
+    final cards = record.cards;
+    final pendingCount =
+        cards.length -
+        record.addedCardIndexes.where((i) => i < cards.length).toSet().length;
+
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Question and answer are selectable and copyable together.
+          LxSelectable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _Pill(
+                      label: record.modeName,
+                      fg: lx.accent,
+                      bg: lx.accentSoft,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        record.question,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: _aqText(
+                          context,
+                          size: 15,
+                          color: lx.text,
+                          weight: FontWeight.w600,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _formatTime(record.createdAt),
+                      style: _aqText(context, size: 12, color: lx.textSubtle),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text.rich(
+                  _answerSpan(
+                    record.answer,
+                    base: _aqText(
+                      context,
+                      size: 15,
+                      color: lx.text,
+                      height: 1.6,
+                    ),
+                    heading: lx.accent,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FButton(
+                size: buttonSize,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.copy, size: 14),
+                onPress: onCopy,
+                child: const Text('复制'),
+              ),
+              FButton(
+                size: buttonSize,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.secondary,
+                prefix: Icon(
+                  record.wholeAdded ? FIcons.check : FIcons.bookmarkPlus,
+                  size: 14,
+                ),
+                onPress: record.wholeAdded ? null : onAddWhole,
+                child: Text(record.wholeAdded ? '已加入' : '整条加入卡片'),
+              ),
+            ],
+          ),
+          if (cards.isEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              '这次回答没有推荐卡片。',
+              style: _aqText(context, size: 13, color: lx.textSubtle),
+            ),
+          ] else ...[
+            const SizedBox(height: 16),
+            LxSectionTitle(
+              '推荐卡片',
+              trailing: pendingCount == 0
+                  ? null
+                  : FButton(
+                      size: buttonSize,
+                      mainAxisSize: MainAxisSize.min,
+                      variant: FButtonVariant.ghost,
+                      prefix: const Icon(FIcons.plus, size: 14),
+                      onPress: onAddAll,
+                      child: const Text('全部加入'),
+                    ),
+            ),
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _SuggestedCardTile(
+                card: cards[i],
+                added: record.addedCardIndexes.contains(i),
+                onAdd: () => onAddCard(i),
+                onEdit: () => onEditCard(i),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One suggested card: question, expandable answer and save buttons.
+class _SuggestedCardTile extends StatefulWidget {
+  final AiQueryCard card;
+  final bool added;
+  final VoidCallback onAdd;
+  final VoidCallback onEdit;
+
+  const _SuggestedCardTile({
+    required this.card,
+    required this.added,
+    required this.onAdd,
+    required this.onEdit,
+  });
+
+  @override
+  State<_SuggestedCardTile> createState() => _SuggestedCardTileState();
+}
+
+class _SuggestedCardTileState extends State<_SuggestedCardTile> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    final buttonSize = compact ? FButtonSizeVariant.md : FButtonSizeVariant.sm;
+    final card = widget.card;
+    final typing = card.typingAnswer?.trim() ?? '';
+    final long =
+        card.answer.length > 80 || '\n'.allMatches(card.answer).length >= 3;
+
+    return LxCard(
+      muted: true,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LxSelectable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _Pill(
+                    label: card.category.labelZh,
+                    fg: lx.textMuted,
+                    bg: lx.surface,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  card.question,
+                  style: _aqText(
+                    context,
+                    size: 14,
+                    color: lx.text,
+                    weight: FontWeight.w600,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  card.answer,
+                  maxLines: _expanded || !long ? null : 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: _aqText(
+                    context,
+                    size: 14,
+                    color: lx.textMuted,
+                    height: 1.6,
+                  ),
+                ),
+                if (long)
+                  LxNoSelect(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _expanded = !_expanded),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Text(
+                          _expanded ? '收起' : '展开',
+                          style: _aqText(
+                            context,
+                            size: 13,
+                            color: lx.accent,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (typing.isNotEmpty)
+                  Text(
+                    '拼写答案：$typing',
+                    style: _aqText(context, size: 13, color: lx.textSubtle),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 8,
+            runSpacing: 8,
+            children: widget.added
+                ? [
+                    FButton(
+                      size: buttonSize,
+                      mainAxisSize: MainAxisSize.min,
+                      variant: FButtonVariant.secondary,
+                      prefix: const Icon(FIcons.check, size: 14),
+                      onPress: null,
+                      child: const Text('已加入'),
+                    ),
+                  ]
+                : [
+                    FButton(
+                      size: buttonSize,
+                      mainAxisSize: MainAxisSize.min,
+                      variant: FButtonVariant.ghost,
+                      prefix: const Icon(FIcons.pencil, size: 14),
+                      onPress: widget.onEdit,
+                      child: const Text('编辑后加入'),
+                    ),
+                    FButton(
+                      size: buttonSize,
+                      mainAxisSize: MainAxisSize.min,
+                      prefix: const Icon(FIcons.plus, size: 14),
+                      onPress: widget.onAdd,
+                      child: const Text('加入卡片'),
+                    ),
+                  ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sheet body for editing a suggested card before saving it.
+class _CardEditorBody extends StatefulWidget {
+  final String initialFront;
+  final String initialBack;
+
+  const _CardEditorBody({
+    required this.initialFront,
+    required this.initialBack,
+  });
+
+  @override
+  State<_CardEditorBody> createState() => _CardEditorBodyState();
+}
+
+class _CardEditorBodyState extends State<_CardEditorBody> {
+  late final TextEditingController _front = TextEditingController(
+    text: widget.initialFront,
+  );
+  late final TextEditingController _back = TextEditingController(
+    text: widget.initialBack,
+  );
+
+  @override
+  void dispose() {
+    _front.dispose();
+    _back.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LxSectionTitle('正面（问题）'),
+        FTextField.multiline(
+          control: FTextFieldControl.managed(controller: _front),
+          minLines: 2,
+          maxLines: 4,
+        ),
+        const SizedBox(height: 12),
+        const LxSectionTitle('背面（答案）'),
+        FTextField.multiline(
+          control: FTextFieldControl.managed(controller: _back),
+          minLines: 3,
+          maxLines: 8,
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FButton(
+              size: compact ? FButtonSizeVariant.md : FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.outline,
+              onPress: () => Navigator.of(context).maybePop(),
+              child: const Text('取消'),
+            ),
+            const SizedBox(width: 8),
+            FButton(
+              size: compact ? FButtonSizeVariant.md : FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              prefix: const Icon(FIcons.plus, size: 14),
+              onPress: () {
+                final front = _front.text.trim();
+                final back = _back.text.trim();
+                if (front.isEmpty || back.isEmpty) {
+                  showFToast(context: context, title: const Text('正面和背面都不能为空'));
+                  return;
+                }
+                Navigator.of(context).pop(_CardDraft(front, back));
+              },
+              child: const Text('加入卡片'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '保存到「卡片整理」，可在那里继续编辑。',
+          style: _aqText(context, size: 12, color: lx.textSubtle),
+        ),
+      ],
+    );
+  }
+}
+
+/// Answer text with the AI's 【小标题】 section headings emphasised (bold,
+/// accent colour), so long answers are easy to scan.
+TextSpan _answerSpan(
+  String text, {
+  required TextStyle base,
+  required Color heading,
+}) {
+  final headingStyle = base.copyWith(
+    fontWeight: FontWeight.w700,
+    color: heading,
+  );
+  final spans = <TextSpan>[];
+  var last = 0;
+  for (final m in RegExp(r'【[^】\n]{1,20}】').allMatches(text)) {
+    if (m.start > last) {
+      spans.add(TextSpan(text: text.substring(last, m.start)));
+    }
+    spans.add(TextSpan(text: m.group(0), style: headingStyle));
+    last = m.end;
+  }
+  if (last < text.length) spans.add(TextSpan(text: text.substring(last)));
+  return TextSpan(style: base, children: spans);
+}

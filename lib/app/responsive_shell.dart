@@ -8,6 +8,7 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/ai_chat/ai_chat_page.dart';
+import 'package:lingox/features/ai_query/ai_query_page.dart';
 import 'package:lingox/features/cards/cards_page.dart';
 import 'package:lingox/features/settings/settings_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
@@ -28,6 +29,7 @@ class _NavItem {
 const _navItems = [
   _NavItem(label: 'AI对话', shortLabel: '对话', icon: FIcons.botMessageSquare),
   _NavItem(label: '翻译练习', shortLabel: '翻译', icon: FIcons.languages),
+  _NavItem(label: 'AI查询', shortLabel: '查询', icon: FIcons.textSearch),
   _NavItem(label: '卡片整理', shortLabel: '卡片', icon: FIcons.bookOpen),
   _NavItem(label: '墨墨背词', shortLabel: '背词', icon: FIcons.graduationCap),
   _NavItem(label: '设置', shortLabel: '设置', icon: FIcons.settings),
@@ -60,6 +62,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     _pages = [
       AiChatPage(controller: controller),
       TranslationPage(controller: controller),
+      AiQueryPage(controller: controller),
       CardsPage(controller: controller),
       VocabPage(controller: controller),
       SettingsPage(controller: controller),
@@ -273,7 +276,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           padding: EdgeInsets.symmetric(horizontal: 10),
           child: LxSectionTitle('学习空间'),
         ),
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < LxTabs.settings; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _DesktopNavTile(
@@ -292,12 +295,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           children: [
             Expanded(
               child: _DesktopNavTile(
-                icon: _navItems[4].icon,
-                label: _navItems[4].label,
-                selected: current == 4,
-                navIndex: 4,
+                icon: _navItems[LxTabs.settings].icon,
+                label: _navItems[LxTabs.settings].label,
+                selected: current == LxTabs.settings,
+                navIndex: LxTabs.settings,
                 hoveredNav: _hoveredNavIndex,
-                onTap: () => controller.setTab(4),
+                onTap: () => controller.setTab(LxTabs.settings),
               ),
             ),
             const SizedBox(width: 6),
@@ -458,7 +461,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         if (loggedIn) {
           if (!syncing) controller.syncNow();
         } else {
-          controller.setTab(4);
+          controller.setTab(LxTabs.settings);
         }
       },
     );
@@ -530,7 +533,7 @@ class _MobileNavItem extends StatelessWidget {
               AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                width: 52,
+                width: 48,
                 height: 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(

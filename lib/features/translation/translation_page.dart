@@ -4,6 +4,7 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
@@ -168,8 +169,9 @@ class _TranslationPageState extends State<TranslationPage> {
   }
 
   List<_TranslationPrompt> get _filteredPrompts {
-    final byDirection =
-        _builtInPrompts.where((p) => p.direction == _direction).toList();
+    final byDirection = _builtInPrompts
+        .where((p) => p.direction == _direction)
+        .toList();
     final pool = byDirection.isNotEmpty ? byDirection : _builtInPrompts;
     if (_selectedLevel == '全部' || _selectedLevel == '自定义') {
       return pool;
@@ -508,8 +510,9 @@ class _TranslationPageState extends State<TranslationPage> {
                 ? _ReferenceToggle(
                     label: showReference ? '隐藏参考' : '显示参考',
                     icon: showReference ? FIcons.eyeOff : FIcons.eye,
-                    onTap: () =>
-                        setState(() => _referenceRevealed = !_referenceRevealed),
+                    onTap: () => setState(
+                      () => _referenceRevealed = !_referenceRevealed,
+                    ),
                   )
                 : null,
           ),
@@ -535,11 +538,11 @@ class _TranslationPageState extends State<TranslationPage> {
                   child: child,
                 ),
               ),
-              child: _buildPromptBlock(context, lx),
+              child: LxSelectable(child: _buildPromptBlock(context, lx)),
             ),
           if (showReference) ...[
             const SizedBox(height: 12),
-            _buildReferenceBox(context, lx),
+            LxSelectable(child: _buildReferenceBox(context, lx)),
           ],
         ],
       ),
@@ -581,10 +584,7 @@ class _TranslationPageState extends State<TranslationPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '参考译文',
-            style: _ts(context, size: 12, color: lx.textSubtle),
-          ),
+          Text('参考译文', style: _ts(context, size: 12, color: lx.textSubtle)),
           const SizedBox(height: 4),
           Text(
             _currentReference!,
@@ -617,9 +617,18 @@ class _TranslationPageState extends State<TranslationPage> {
       spacing: 14,
       runSpacing: 4,
       children: [
-        Text('词数 ${stats.words}', style: _ts(context, size: 12, color: lx.textSubtle)),
-        Text('字符 ${stats.characters}', style: _ts(context, size: 12, color: lx.textSubtle)),
-        Text('句数 ${stats.sentences}', style: _ts(context, size: 12, color: lx.textSubtle)),
+        Text(
+          '词数 ${stats.words}',
+          style: _ts(context, size: 12, color: lx.textSubtle),
+        ),
+        Text(
+          '字符 ${stats.characters}',
+          style: _ts(context, size: 12, color: lx.textSubtle),
+        ),
+        Text(
+          '句数 ${stats.sentences}',
+          style: _ts(context, size: 12, color: lx.textSubtle),
+        ),
       ],
     );
 
@@ -683,8 +692,13 @@ class _TranslationPageState extends State<TranslationPage> {
       typingAnswer: qa.typingAnswer,
       originalText: issue.original,
       suggestionText: issue.suggestion,
-      tags: ['翻译练习', _direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+      tags: [
+        '翻译练习',
+        _direction == 'zh2en' ? '中译英' : '英译中',
+        issue.category.name,
+      ],
     );
+    widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {
       _addedIssueKeys.add(_issueKey(issue));
@@ -717,13 +731,18 @@ class _TranslationPageState extends State<TranslationPage> {
         typingAnswer: qa.typingAnswer,
         originalText: issue.original,
         suggestionText: issue.suggestion,
-        tags: ['翻译练习', _direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+        tags: [
+          '翻译练习',
+          _direction == 'zh2en' ? '中译英' : '英译中',
+          issue.category.name,
+        ],
       );
       _addedIssueKeys.add(_issueKey(issue));
       if (qa.question.trim().isNotEmpty) {
         _addedIssueKeys.add(qa.question.trim());
       }
     }
+    widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {});
     showFToast(
@@ -760,144 +779,154 @@ class _TranslationPageState extends State<TranslationPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LxCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(FIcons.sparkles, size: 16, color: lx.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '批改结果',
-                      style: _ts(
-                        context,
-                        size: 16,
-                        color: lx.text,
-                        weight: FontWeight.w700,
+          child: LxSelectable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(FIcons.sparkles, size: 16, color: lx.accent),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '批改结果',
+                        style: _ts(
+                          context,
+                          size: 16,
+                          color: lx.text,
+                          weight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  _CountPill(
-                    label: issueCount == 0
-                        ? '零问题'
-                        : '$issueCount 个问题 · $issueCount 条问答',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    prefix: const Icon(FIcons.copy, size: 14),
-                    onPress: () {
-                      Clipboard.setData(
-                        ClipboardData(text: correction.corrected),
-                      );
-                      showFToast(
-                        context: context,
-                        title: const Text('已复制修改版'),
-                      );
-                    },
-                    child: const Text('复制'),
-                  ),
-                  FButton(
-                    size: FButtonSizeVariant.sm,
-                    mainAxisSize: MainAxisSize.min,
-                    variant: FButtonVariant.outline,
-                    onPress: () {
-                      setState(() {
-                        _userController.text = correction.corrected;
-                        _correctedBodySnapshot = correction.corrected;
-                      });
-                    },
-                    child: const Text('采用此版本'),
-                  ),
-                ],
-              ),
-              if (isStale) ...[
+                    _CountPill(
+                      label: issueCount == 0
+                          ? '零问题'
+                          : '$issueCount 个问题 · $issueCount 条问答',
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 12),
-                _buildStaleNotice(context, lx),
-              ],
-              if (correction.comment.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                _buildFeedbackBox(context, lx, correction.comment),
-              ],
-              const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, c) {
-                  final yourBox = _buildAnnotatedYourTextBox(
-                    context,
-                    lx,
-                    yourSegments,
-                  );
-                  final diffBox = _buildDiffCorrectedBox(
-                    context,
-                    lx,
-                    diffSegments,
-                  );
-                  if (c.maxWidth >= 500) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: yourBox),
-                        const SizedBox(width: 10),
-                        Expanded(child: diffBox),
-                      ],
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                LxNoSelect(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      yourBox,
-                      const SizedBox(height: 10),
-                      diffBox,
+                      FButton(
+                        size: FButtonSizeVariant.sm,
+                        mainAxisSize: MainAxisSize.min,
+                        variant: FButtonVariant.outline,
+                        prefix: const Icon(FIcons.copy, size: 14),
+                        onPress: () {
+                          Clipboard.setData(
+                            ClipboardData(text: correction.corrected),
+                          );
+                          showFToast(
+                            context: context,
+                            title: const Text('已复制修改版'),
+                          );
+                        },
+                        child: const Text('复制'),
+                      ),
+                      FButton(
+                        size: FButtonSizeVariant.sm,
+                        mainAxisSize: MainAxisSize.min,
+                        variant: FButtonVariant.outline,
+                        onPress: () {
+                          setState(() {
+                            _userController.text = correction.corrected;
+                            _correctedBodySnapshot = correction.corrected;
+                          });
+                        },
+                        child: const Text('采用此版本'),
+                      ),
                     ],
-                  );
-                },
-              ),
-            ],
+                  ),
+                ),
+                if (isStale) ...[
+                  const SizedBox(height: 12),
+                  _buildStaleNotice(context, lx),
+                ],
+                if (correction.comment.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _buildFeedbackBox(context, lx, correction.comment),
+                ],
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, c) {
+                    final yourBox = _buildAnnotatedYourTextBox(
+                      context,
+                      lx,
+                      yourSegments,
+                    );
+                    final diffBox = _buildDiffCorrectedBox(
+                      context,
+                      lx,
+                      diffSegments,
+                    );
+                    if (c.maxWidth >= 500) {
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: yourBox),
+                          const SizedBox(width: 10),
+                          Expanded(child: diffBox),
+                        ],
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [yourBox, const SizedBox(height: 10), diffBox],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 12),
         LxCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LxSectionTitle(
-                '问题详情',
-                trailing: issueCount == 0
-                    ? null
-                    : FButton(
-                        size: FButtonSizeVariant.sm,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: allAdded
-                            ? FButtonVariant.secondary
-                            : FButtonVariant.outline,
-                        prefix: Icon(
-                          allAdded ? FIcons.check : FIcons.plus,
-                          size: 13,
+          child: LxSelectable(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LxSectionTitle(
+                  '问题详情',
+                  trailing: issueCount == 0
+                      ? null
+                      : LxNoSelect(
+                          child: FButton(
+                            size: FButtonSizeVariant.sm,
+                            mainAxisSize: MainAxisSize.min,
+                            variant: allAdded
+                                ? FButtonVariant.secondary
+                                : FButtonVariant.outline,
+                            prefix: Icon(
+                              allAdded ? FIcons.check : FIcons.plus,
+                              size: 13,
+                            ),
+                            onPress: allAdded
+                                ? null
+                                : () =>
+                                      _saveAllIssuesAsCards(correction.issues),
+                            child: Text(allAdded ? '已全部加入卡片' : '全部收入卡片'),
+                          ),
                         ),
-                        onPress: allAdded
-                            ? null
-                            : () => _saveAllIssuesAsCards(correction.issues),
-                        child: Text(allAdded ? '已全部加入卡片' : '全部收入卡片'),
+                ),
+                if (issueCount == 0)
+                  _buildNoIssuesBox(context, lx)
+                else
+                  for (var i = 0; i < issueCount; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _buildIssueItem(
+                        context,
+                        lx,
+                        i,
+                        correction.issues[i],
                       ),
-              ),
-              if (issueCount == 0)
-                _buildNoIssuesBox(context, lx)
-              else
-                for (var i = 0; i < issueCount; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: _buildIssueItem(context, lx, i, correction.issues[i]),
-                  ),
-            ],
+                    ),
+              ],
+            ),
           ),
         ),
       ],
@@ -926,13 +955,15 @@ class _TranslationPageState extends State<TranslationPage> {
             ),
           ),
           const SizedBox(width: 8),
-          FButton(
-            size: FButtonSizeVariant.sm,
-            mainAxisSize: MainAxisSize.min,
-            variant: FButtonVariant.outline,
-            prefix: const Icon(FIcons.rotateCw, size: 13),
-            onPress: _requestCorrection,
-            child: const Text('重新批改'),
+          LxNoSelect(
+            child: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.outline,
+              prefix: const Icon(FIcons.rotateCw, size: 13),
+              onPress: _requestCorrection,
+              child: const Text('重新批改'),
+            ),
           ),
         ],
       ),
@@ -1157,24 +1188,22 @@ class _TranslationPageState extends State<TranslationPage> {
                   weight: FontWeight.w700,
                 ),
               ),
-              _Pill(
-                label: issue.category.labelZh,
-                fg: tone.fg,
-                bg: tone.bg,
-              ),
+              _Pill(label: issue.category.labelZh, fg: tone.fg, bg: tone.bg),
               Text(
                 issue.kind.labelZh,
                 style: _ts(context, size: 12, color: lx.textSubtle),
               ),
-              FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: MainAxisSize.min,
-                variant: added
-                    ? FButtonVariant.secondary
-                    : FButtonVariant.ghost,
-                prefix: Icon(added ? FIcons.check : FIcons.plus, size: 13),
-                onPress: added ? null : () => _saveIssueAsCard(issue),
-                child: Text(added ? '已加入卡片' : '收入卡片'),
+              LxNoSelect(
+                child: FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: added
+                      ? FButtonVariant.secondary
+                      : FButtonVariant.ghost,
+                  prefix: Icon(added ? FIcons.check : FIcons.plus, size: 13),
+                  onPress: added ? null : () => _saveIssueAsCard(issue),
+                  child: Text(added ? '已加入卡片' : '收入卡片'),
+                ),
               ),
             ],
           ),
@@ -1294,11 +1323,7 @@ class _TranslationPageState extends State<TranslationPage> {
           _historySearchField(update: setState),
           const SizedBox(height: 12),
           Expanded(
-            child: _historyList(
-              context,
-              shrink: false,
-              update: setState,
-            ),
+            child: _historyList(context, shrink: false, update: setState),
           ),
         ],
       ),
@@ -1398,18 +1423,11 @@ class _TranslationPageState extends State<TranslationPage> {
     }
     final items = _filteredHistory;
     if (items.isEmpty) {
-      return const LxEmptyState(
-        icon: FIcons.search,
-        title: '暂无匹配历史记录',
-      );
+      return const LxEmptyState(icon: FIcons.search, title: '暂无匹配历史记录');
     }
 
-    Widget tile(TranslationRecord item) => _historyTile(
-      context,
-      item,
-      update: update,
-      afterOpen: afterOpen,
-    );
+    Widget tile(TranslationRecord item) =>
+        _historyTile(context, item, update: update, afterOpen: afterOpen);
 
     if (shrink) {
       return Column(
@@ -1500,8 +1518,9 @@ class _TranslationPageState extends State<TranslationPage> {
                   icon: FIcons.trash2,
                   tooltip: '删除',
                   onPress: () async {
-                    await widget.controller.repository
-                        .deleteTranslationRecord(item.id);
+                    await widget.controller.repository.deleteTranslationRecord(
+                      item.id,
+                    );
                     await _loadHistory();
                     update(() {});
                   },
@@ -1531,7 +1550,12 @@ class _TranslationPageState extends State<TranslationPage> {
                 item.userTranslation,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: _ts(context, size: 13, color: lx.textMuted, height: 1.45),
+                style: _ts(
+                  context,
+                  size: 13,
+                  color: lx.textMuted,
+                  height: 1.45,
+                ),
               ),
             ),
           ],

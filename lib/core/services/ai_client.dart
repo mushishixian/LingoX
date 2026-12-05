@@ -97,6 +97,78 @@ class AiMnemonicResult {
   });
 }
 
+/// Answer and suggested cards of one AI query. [modeId] is the type the AI
+/// chose (always one of the modes passed to `AiClient.query`).
+class AiQueryResult {
+  final String answer;
+  final String modeId;
+  final List<AiQueryCard> cards;
+
+  const AiQueryResult({
+    required this.answer,
+    required this.modeId,
+    required this.cards,
+  });
+}
+
+/// Preface of the AI query system prompt: the AI routes the question to one
+/// of the types listed after it.
+const String _kAiQueryPreface =
+    '你是一名面向中文母语者的英语学习助手。先判断用户输入属于下列哪一种类型，再严格按照该类型的回答要求作答。';
+
+/// Fixed output contract appended to every AI query prompt (not user-editable).
+const String _kAiQueryFormatBlock =
+    '输出格式（系统固定要求，必须遵守）：只返回一个 JSON 对象，不要输出 JSON 以外的任何文字，也不要使用 Markdown 代码块。'
+    'JSON 结构如下：'
+    '{"type": "<所选类型的 id>", '
+    '"answer": "给用户看的回答，纯文本，以中文为主；不要使用 #、*、** 等 Markdown 符号；用换行分段，小标题用【小标题】格式", '
+    '"cards": [{"question": "清晰具体的中文提示或挖空题", '
+    '"answer": "完整但简洁的答案", '
+    '"typingAnswer": "用于拼写练习的简短英文答案，没有则为空字符串", '
+    '"category": "grammar|preposition|tense|vocabulary|spelling|style|other"}]}。'
+    'cards 为 1-3 张最值得记忆的卡片（Anki 风格）；没有值得记忆的内容时 cards 为空数组 []。';
+
+/// System prompt: preface, one block per type (id, name, 适用场景, 回答要求),
+/// the fixed format contract, then the optional custom Q&A instructions.
+String _buildAiQuerySystemPrompt(AppSettings settings, List<AiQueryMode> modes) {
+  final blocks = <String>[
+    _kAiQueryPreface,
+    ...modes.map((mode) {
+      final scenario = mode.hint.trim();
+      return '类型 id: ${mode.id}（${mode.name}）\n'
+          '适用场景：${scenario.isEmpty ? '未填写，请根据类型名称判断' : scenario}\n'
+          '回答要求：${mode.prompt.trim()}';
+    }),
+    _kAiQueryFormatBlock,
+  ];
+  final customQa = settings.customQaPrompt.trim();
+  return [
+    blocks.join('\n\n'),
+    if (customQa.isNotEmpty) 'Custom Anki Q&A card instructions: $customQa',
+  ].join('\n');
+}
+
+/// The type the AI chose when it is one of [modes]; otherwise `free`, else the
+/// first mode.
+String _resolveAiQueryModeId(String? chosen, List<AiQueryMode> modes) {
+  if (chosen != null && modes.any((m) => m.id == chosen)) return chosen;
+  if (modes.any((m) => m.id == 'free')) return 'free';
+  return modes.first.id;
+}
+
+const Set<String> _kKnownCategoryNames = {
+  'grammar',
+  'preposition',
+  'particle',
+  'tense',
+  'conjugation',
+  'vocabulary',
+  'word',
+  'spelling',
+  'style',
+  'other',
+};
+
 class AiClient {
   String _normalizeBaseUrl(String raw) =>
       raw.trim().replaceAll(RegExp(r'/+$'), '');
@@ -112,6 +184,7 @@ class AiClient {
     required List<Map<String, String>> messages,
     double temperature = 0.5,
     int? maxTokens,
+    Duration timeout = const Duration(seconds: 25),
   }) async {
     if (!_canCallRemote(settings)) return null;
     final baseUrl = _normalizeBaseUrl(settings.aiBaseUrl);
@@ -139,7 +212,7 @@ class AiClient {
             headers: headers,
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 25));
+          .timeout(timeout);
 
       if (res.statusCode >= 200 && res.statusCode < 300) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
@@ -973,5 +1046,87 @@ class AiClient {
           qa: ensureIssueQa(i2),
         ),
     ];
+  }
+
+  /// Runs one AI query. The AI picks one of [modes] as the question's type and
+  /// answers in that type's style. Returns null when AI isn't configured or the
+  /// request fails.
+  Future<AiQueryResult?> query({
+    required AppSettings settings,
+    required List<AiQueryMode> modes,
+    required String question,
+  }) async {
+    if (modes.isEmpty) return null;
+    final raw = await _chatCompletion(
+      settings: settings,
+      temperature: 0.4,
+      maxTokens: 1500,
+      timeout: const Duration(seconds: 60),
+      messages: [
+        {'role': 'system', 'content': _buildAiQuerySystemPrompt(settings, modes)},
+        {'role': 'user', 'content': question.trim()},
+      ],
+    );
+    if (raw == null) return null;
+
+    final parsed = _tryParseJson(raw);
+    final modeId = _resolveAiQueryModeId(
+      parsed?['type']?.toString().trim(),
+      modes,
+    );
+    if (parsed != null) {
+      final answer = _cleanAiQueryText(parsed['answer']?.toString() ?? '');
+      if (answer.isNotEmpty) {
+        return AiQueryResult(
+          answer: answer,
+          modeId: modeId,
+          cards: _parseAiQueryCards(parsed['cards'], modeId),
+        );
+      }
+    }
+
+    // Model ignored the JSON contract: show its text as the answer.
+    final text = _cleanAiQueryText(raw);
+    if (text.isEmpty) return null;
+    return AiQueryResult(answer: text, modeId: modeId, cards: const []);
+  }
+
+  /// Removes Markdown fences, bold markers and leading heading hashes.
+  String _cleanAiQueryText(String raw) {
+    var text = raw.trim();
+    text = text
+        .replaceFirst(RegExp(r'^```[A-Za-z]*\s*'), '')
+        .replaceFirst(RegExp(r'\s*```$'), '');
+    text = text.replaceAll('**', '');
+    text = text.replaceAll(RegExp(r'^[ \t]*#{1,6}[ \t]*', multiLine: true), '');
+    return text.trim();
+  }
+
+  /// Skips malformed entries and keeps at most 5 cards.
+  List<AiQueryCard> _parseAiQueryCards(Object? rawCards, String modeId) {
+    if (rawCards is! List) return const [];
+    final fallback = defaultCategoryForAiQueryMode(modeId);
+    final cards = <AiQueryCard>[];
+    for (final item in rawCards) {
+      if (cards.length >= 5) break;
+      if (item is! Map) continue;
+      final question = item['question']?.toString().trim() ?? '';
+      final answer = item['answer']?.toString().trim() ?? '';
+      if (question.isEmpty || answer.isEmpty) continue;
+      final rawCategory = item['category']?.toString().trim().toLowerCase();
+      final category = _kKnownCategoryNames.contains(rawCategory)
+          ? WritingIssueCategory.fromString(rawCategory)
+          : fallback;
+      final typing = item['typingAnswer']?.toString().trim();
+      cards.add(
+        AiQueryCard(
+          question: question,
+          answer: answer,
+          typingAnswer: (typing == null || typing.isEmpty) ? null : typing,
+          category: category,
+        ),
+      );
+    }
+    return cards;
   }
 }

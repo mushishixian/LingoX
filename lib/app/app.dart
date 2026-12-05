@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/responsive_shell.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/font_options.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _cjkFallback = [
@@ -38,13 +40,43 @@ FTypography _withCjkFallback(FTypography t) {
   );
 }
 
+/// The user's UI font family (installed system font name), or null for the
+/// default (forui Inter). Shared by the theme and the root DefaultTextStyle.
+String? lingoFontFamily(AppSettings s) {
+  if (!lxFontPickerSupported(defaultTargetPlatform)) return null;
+  final f = s.fontFamily.trim();
+  return f.isEmpty ? null : f;
+}
+
+final Map<(String, String, Brightness, bool, String), FThemeData> _lingoThemeCache = {};
+
 /// Builds the forui theme for [settings].
 ///
 /// [touch] selects forui's touch sizing (phone layout) or desktop sizing.
 /// The typography is built with [FTypography.inherit] and then patched with
 /// the CJK fallback, and it is passed to [FThemeData] so that derived styles
 /// (form labels, buttons, ...) carry the fallback too.
+/// The result is cached per (themeMode, themeColor, brightness, touch,
+/// fontFamily) so the same inputs return the identical instance, which stops
+/// forui's implicitly animated FTheme from re-running its 200 ms lerp
+/// (rebuilding the whole app every frame) on every unrelated controller
+/// notification.
 FThemeData buildLingoTheme(
+  AppSettings settings,
+  Brightness platformBrightness, {
+  required bool touch,
+}) {
+  final key = (
+    settings.themeMode,
+    settings.themeColor,
+    platformBrightness,
+    touch,
+    settings.fontFamily,
+  );
+  return _lingoThemeCache[key] ??= _buildLingoThemeUncached(settings, platformBrightness, touch: touch);
+}
+
+FThemeData _buildLingoThemeUncached(
   AppSettings settings,
   Brightness platformBrightness, {
   required bool touch,
@@ -88,7 +120,11 @@ FThemeData buildLingoTheme(
       // Always the standard type scale: forui's touch scale adds +2px to every
       // step (body 16/18px), which is oversized on a 360dp-wide phone. Touch
       // mode still enlarges controls and hit targets.
-      FTypography.inherit(colors: colors, touch: false),
+      FTypography.inherit(
+        colors: colors,
+        touch: false,
+        fontFamily: lingoFontFamily(settings) ?? FTypography.defaultFontFamily,
+      ),
     ),
   );
 }
@@ -106,9 +142,13 @@ class LingoXApp extends StatelessWidget {
         return MaterialApp(
           title: 'LingoX',
           debugShowCheckedModeBanner: false,
-          theme: ThemeData(fontFamilyFallback: _cjkFallback),
+          theme: ThemeData(
+            fontFamily: lingoFontFamily(controller.settings),
+            fontFamilyFallback: _cjkFallback,
+          ),
           darkTheme: ThemeData(
             brightness: Brightness.dark,
+            fontFamily: lingoFontFamily(controller.settings),
             fontFamilyFallback: _cjkFallback,
           ),
           localizationsDelegates: const [
@@ -133,7 +173,10 @@ class LingoXApp extends StatelessWidget {
               child: FTheme(
                 data: theme,
                 child: DefaultTextStyle.merge(
-                  style: const TextStyle(fontFamilyFallback: _cjkFallback),
+                  style: TextStyle(
+                    fontFamily: lingoFontFamily(controller.settings),
+                    fontFamilyFallback: _cjkFallback,
+                  ),
                   child: FToaster(child: child!),
                 ),
               ),

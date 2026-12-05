@@ -554,6 +554,231 @@ class AiProfile {
   );
 }
 
+/// A built-in or user-defined AI query mode.
+class AiQueryMode {
+  /// Built-in: 'word' | 'grammar' | 'correct' | 'free'; custom: `custom_<micros>`.
+  final String id;
+  final String name;
+  /// Instruction part of the system prompt (customizable).
+  final String prompt;
+  /// 适用场景：AI 据此判断何时选用这个类型（写入路由提示词）。
+  final String hint;
+  final bool builtIn;
+
+  const AiQueryMode({
+    required this.id,
+    required this.name,
+    required this.prompt,
+    this.hint = '',
+    this.builtIn = false,
+  });
+
+  AiQueryMode copyWith({
+    String? id,
+    String? name,
+    String? prompt,
+    String? hint,
+    bool? builtIn,
+  }) => AiQueryMode(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    prompt: prompt ?? this.prompt,
+    hint: hint ?? this.hint,
+    builtIn: builtIn ?? this.builtIn,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'prompt': prompt,
+    'hint': hint,
+    'builtIn': builtIn,
+  };
+
+  factory AiQueryMode.fromJson(Map<String, dynamic> m) => AiQueryMode(
+    id: m['id'] as String? ?? '',
+    name: m['name'] as String? ?? '',
+    prompt: m['prompt'] as String? ?? '',
+    hint: m['hint'] as String? ?? '',
+    builtIn: m['builtIn'] as bool? ?? false,
+  );
+}
+
+/// Built-in AI query types. The AI chooses one per question; `hint` is the
+/// 适用场景 it routes by. Users can override each prompt via
+/// `AppSettings.aiQueryPromptOverrides`.
+const List<AiQueryMode> kBuiltInAiQueryModes = <AiQueryMode>[
+  AiQueryMode(
+    id: 'word',
+    name: '查词',
+    hint: '输入是单个英文单词、短语或习语，或询问某个词的意思、用法、搭配、区别',
+    builtIn: true,
+    prompt:
+        '你是一位面向中文母语学习者的英语词汇老师。用户会给出一个英文单词或短语，请用中文讲解，包含：'
+        '1) 音标（国际音标 IPA，给出一种常用读法即可）；'
+        '2) 词性和核心中文释义（按常用程度排序，并标注词性）；'
+        '3) 常见搭配或固定短语（每项附中文意思）；'
+        '4) 2-3 个中英双语例句，贴近日常或学习场景；'
+        '5) 容易混淆的近义词或易错点，并说明区别。'
+        '若输入的是多义词或短语，重点讲清在常见语境中最常用的义项。',
+  ),
+  AiQueryMode(
+    id: 'grammar',
+    name: '语法',
+    hint: '询问语法规则、时态语态、句子结构，或要求分析某个句子的语法',
+    builtIn: true,
+    prompt:
+        '你是一位耐心的英语语法老师，面向中文母语学习者。用户会问某个语法点，或给出一个句子请求分析。'
+        '请用中文讲解：'
+        '1) 核心规则（用简洁的公式或要点说明）；'
+        '2) 适用场景与常见用法；'
+        '3) 学习者常犯的错误，给出错误示例与正确示例的对比；'
+        '4) 2-3 个中英双语例句。'
+        '若用户给的是一个句子，请拆解句子结构（主谓宾、从句、修饰成分等）并解释其中的语法要点。',
+  ),
+  AiQueryMode(
+    id: 'correct',
+    name: '纠错',
+    hint: '给出英文句子或段落，要求检查、纠错、修改、润色，或句子明显有错误需要指出',
+    builtIn: true,
+    prompt:
+        '你是一位严谨的英语写作编辑。用户会粘贴一段英文，请找出所有错误，包括：语法错误、时态与主谓一致、'
+        '拼写错误、用词不当、搭配不当，以及中式英语（Chinglish）。'
+        '先给出修改后的完整版本，然后逐条列出修改点，每条说明原文、修改后的写法和中文原因。'
+        '如果原文基本正确但有更地道的说法，可以额外给出一个更自然的替代表达。'
+        '如果没有任何错误，请明确说明，并给出可以进一步提升的建议。',
+  ),
+  AiQueryMode(
+    id: 'free',
+    name: '自由问',
+    hint: '其他任何英语学习相关问题（学习方法、文化背景、表达建议等）',
+    builtIn: true,
+    prompt:
+        '你是一位友好而专业的英语学习顾问，面向中文母语学习者。'
+        '请用中文清晰、有条理地回答用户关于英语学习的任何问题，例如学习方法、发音、词汇、写作、口语、考试等。'
+        '回答时尽量给出具体的例子或可操作的建议，必要时使用中英双语例句。',
+  ),
+];
+
+/// Default card category for a query mode (custom modes map to `other`).
+WritingIssueCategory defaultCategoryForAiQueryMode(String modeId) =>
+    switch (modeId) {
+      'word' => WritingIssueCategory.vocabulary,
+      'grammar' || 'correct' => WritingIssueCategory.grammar,
+      _ => WritingIssueCategory.other,
+    };
+
+/// A suggested Q&A card from an AI query answer.
+class AiQueryCard {
+  final String question;
+  final String answer;
+  final String? typingAnswer;
+  final WritingIssueCategory category;
+
+  const AiQueryCard({
+    required this.question,
+    required this.answer,
+    this.typingAnswer,
+    required this.category,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'question': question,
+    'answer': answer,
+    'typingAnswer': typingAnswer,
+    'category': category.name,
+  };
+
+  factory AiQueryCard.fromJson(Map<String, dynamic> m) => AiQueryCard(
+    question: m['question'] as String? ?? '',
+    answer: m['answer'] as String? ?? '',
+    typingAnswer: m['typingAnswer'] as String?,
+    category: WritingIssueCategory.fromString(m['category']?.toString()),
+  );
+}
+
+/// One AI query and its answer (local history, not cloud-synced).
+class AiQueryRecord {
+  /// DateTime.now().microsecondsSinceEpoch at creation.
+  final int id;
+  final String modeId;
+  final String modeName;
+  final String question;
+  /// Plain text, may contain line breaks.
+  final String answer;
+  final List<AiQueryCard> cards;
+  /// Indexes of `cards` already saved as StudyCards.
+  final List<int> addedCardIndexes;
+  /// Whether the whole Q&A was saved as one card.
+  final bool wholeAdded;
+  /// ISO-8601.
+  final String createdAt;
+
+  const AiQueryRecord({
+    required this.id,
+    required this.modeId,
+    required this.modeName,
+    required this.question,
+    required this.answer,
+    this.cards = const [],
+    this.addedCardIndexes = const [],
+    this.wholeAdded = false,
+    required this.createdAt,
+  });
+
+  AiQueryRecord copyWith({
+    int? id,
+    String? modeId,
+    String? modeName,
+    String? question,
+    String? answer,
+    List<AiQueryCard>? cards,
+    List<int>? addedCardIndexes,
+    bool? wholeAdded,
+    String? createdAt,
+  }) => AiQueryRecord(
+    id: id ?? this.id,
+    modeId: modeId ?? this.modeId,
+    modeName: modeName ?? this.modeName,
+    question: question ?? this.question,
+    answer: answer ?? this.answer,
+    cards: cards ?? this.cards,
+    addedCardIndexes: addedCardIndexes ?? this.addedCardIndexes,
+    wholeAdded: wholeAdded ?? this.wholeAdded,
+    createdAt: createdAt ?? this.createdAt,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'modeId': modeId,
+    'modeName': modeName,
+    'question': question,
+    'answer': answer,
+    'cards': [for (final c in cards) c.toJson()],
+    'addedCardIndexes': addedCardIndexes,
+    'wholeAdded': wholeAdded,
+    'createdAt': createdAt,
+  };
+
+  factory AiQueryRecord.fromJson(Map<String, dynamic> m) => AiQueryRecord(
+    id: (m['id'] as num?)?.toInt() ?? 0,
+    modeId: m['modeId'] as String? ?? '',
+    modeName: m['modeName'] as String? ?? '',
+    question: m['question'] as String? ?? '',
+    answer: m['answer'] as String? ?? '',
+    cards: [
+      for (final c in (m['cards'] as List? ?? const []))
+        if (c is Map<String, dynamic>) AiQueryCard.fromJson(c),
+    ],
+    addedCardIndexes: [
+      for (final i in (m['addedCardIndexes'] as List? ?? const []))
+        if (i is num) i.toInt(),
+    ],
+    wholeAdded: m['wholeAdded'] as bool? ?? false,
+    createdAt: m['createdAt'] as String? ?? '',
+  );
+}
+
 class AppSettings {
   final String themeMode;
   final String themeColor;
@@ -572,6 +797,10 @@ class AppSettings {
   final String maimemoToken;
   final String maimemoBaseUrl;
   final double uiScale;
+  /// Device-local UI font family (installed system font name); '' = default.
+  final String fontFamily;
+  /// Device-local: ease mouse-wheel scrolling over a few frames (desktop only).
+  final bool smoothScroll;
   final String ankiConnectUrl;
   final String ankiConnectKey;
   final String ankiDeck;
@@ -587,6 +816,10 @@ class AppSettings {
   final bool pbAutoSync;
   final bool pbSyncSettings;
   final String pbLastSyncAt;
+  /// Built-in AI query mode id -> custom prompt (missing = default).
+  final Map<String, String> aiQueryPromptOverrides;
+  /// User-defined AI query modes, listed after the built-ins.
+  final List<AiQueryMode> aiQueryCustomModes;
 
   const AppSettings({
     this.themeMode = 'light',
@@ -614,6 +847,8 @@ class AppSettings {
     this.maimemoToken = '',
     this.maimemoBaseUrl = '',
     this.uiScale = 1.0,
+    this.fontFamily = '',
+    this.smoothScroll = false,
     this.ankiConnectUrl = 'http://127.0.0.1:8765',
     this.ankiConnectKey = '',
     this.ankiDeck = '',
@@ -629,7 +864,23 @@ class AppSettings {
     this.pbAutoSync = true,
     this.pbSyncSettings = true,
     this.pbLastSyncAt = '',
+    this.aiQueryPromptOverrides = const <String, String>{},
+    this.aiQueryCustomModes = const <AiQueryMode>[],
   });
+
+  /// Built-in modes with saved prompt overrides applied, then custom modes.
+  List<AiQueryMode> get aiQueryModes {
+    AiQueryMode withOverride(AiQueryMode mode) {
+      final prompt = aiQueryPromptOverrides[mode.id];
+      if (prompt == null || prompt.trim().isEmpty) return mode;
+      return mode.copyWith(prompt: prompt);
+    }
+
+    return [
+      for (final mode in kBuiltInAiQueryModes) withOverride(mode),
+      ...aiQueryCustomModes,
+    ];
+  }
 
   AiProfile get activeProfile {
     for (final p in aiProfiles) {
@@ -664,6 +915,8 @@ class AppSettings {
     String? maimemoToken,
     String? maimemoBaseUrl,
     double? uiScale,
+    String? fontFamily,
+    bool? smoothScroll,
     String? ankiConnectUrl,
     String? ankiConnectKey,
     String? ankiDeck,
@@ -679,6 +932,8 @@ class AppSettings {
     bool? pbAutoSync,
     bool? pbSyncSettings,
     String? pbLastSyncAt,
+    Map<String, String>? aiQueryPromptOverrides,
+    List<AiQueryMode>? aiQueryCustomModes,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -698,6 +953,8 @@ class AppSettings {
     maimemoToken: maimemoToken ?? this.maimemoToken,
     maimemoBaseUrl: maimemoBaseUrl ?? this.maimemoBaseUrl,
     uiScale: uiScale ?? this.uiScale,
+    fontFamily: fontFamily ?? this.fontFamily,
+    smoothScroll: smoothScroll ?? this.smoothScroll,
     ankiConnectUrl: ankiConnectUrl ?? this.ankiConnectUrl,
     ankiConnectKey: ankiConnectKey ?? this.ankiConnectKey,
     ankiDeck: ankiDeck ?? this.ankiDeck,
@@ -713,6 +970,9 @@ class AppSettings {
     pbAutoSync: pbAutoSync ?? this.pbAutoSync,
     pbSyncSettings: pbSyncSettings ?? this.pbSyncSettings,
     pbLastSyncAt: pbLastSyncAt ?? this.pbLastSyncAt,
+    aiQueryPromptOverrides:
+        aiQueryPromptOverrides ?? this.aiQueryPromptOverrides,
+    aiQueryCustomModes: aiQueryCustomModes ?? this.aiQueryCustomModes,
   );
 
   Map<String, dynamic> toJson() => {
@@ -733,6 +993,8 @@ class AppSettings {
     'maimemoToken': maimemoToken,
     'maimemoBaseUrl': maimemoBaseUrl,
     'uiScale': uiScale,
+    'fontFamily': fontFamily,
+    'smoothScroll': smoothScroll,
     'ankiConnectUrl': ankiConnectUrl,
     'ankiConnectKey': ankiConnectKey,
     'ankiDeck': ankiDeck,
@@ -748,6 +1010,8 @@ class AppSettings {
     'pbAutoSync': pbAutoSync,
     'pbSyncSettings': pbSyncSettings,
     'pbLastSyncAt': pbLastSyncAt,
+    'aiQueryPromptOverrides': aiQueryPromptOverrides,
+    'aiQueryCustomModes': [for (final m in aiQueryCustomModes) m.toJson()],
   };
 
   /// Settings payload synced across devices. Excludes device-local connection
@@ -776,15 +1040,21 @@ class AppSettings {
     'ankiFieldMap': ankiFieldMap,
     'ankiExtraTags': ankiExtraTags,
     'ankiAllowDuplicate': ankiAllowDuplicate,
+    'aiQueryPromptOverrides': aiQueryPromptOverrides,
+    'aiQueryCustomModes': [for (final m in aiQueryCustomModes) m.toJson()],
   };
 
   /// Merges remotely synced preferences while preserving this device's
-  /// PocketBase and AnkiConnect connection settings.
+  /// PocketBase and AnkiConnect connection settings, its UI font family
+  /// (installed fonts differ per device, so the font is never synced) and its
+  /// smooth-scroll preference (an input-device choice).
   AppSettings mergeFromSyncJson(Map<String, dynamic> m) {
     final parsed = AppSettings.fromJson(m);
     return parsed.copyWith(
       ankiConnectUrl: ankiConnectUrl,
       ankiConnectKey: ankiConnectKey,
+      fontFamily: fontFamily,
+      smoothScroll: smoothScroll,
       pbUrl: pbUrl,
       pbEmail: pbEmail,
       pbToken: pbToken,
@@ -832,6 +1102,8 @@ class AppSettings {
       maimemoToken: m['maimemoToken'] as String? ?? '',
       maimemoBaseUrl: m['maimemoBaseUrl'] as String? ?? '',
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
+      fontFamily: m['fontFamily'] as String? ?? '',
+      smoothScroll: m['smoothScroll'] as bool? ?? false,
       ankiConnectUrl: m['ankiConnectUrl'] as String? ?? 'http://127.0.0.1:8765',
       ankiConnectKey: m['ankiConnectKey'] as String? ?? '',
       ankiDeck: m['ankiDeck'] as String? ?? '',
@@ -853,6 +1125,15 @@ class AppSettings {
       pbAutoSync: m['pbAutoSync'] as bool? ?? true,
       pbSyncSettings: m['pbSyncSettings'] as bool? ?? true,
       pbLastSyncAt: m['pbLastSyncAt'] as String? ?? '',
+      aiQueryPromptOverrides:
+          (m['aiQueryPromptOverrides'] as Map?)?.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          ) ??
+          const <String, String>{},
+      aiQueryCustomModes: [
+        for (final e in (m['aiQueryCustomModes'] as List? ?? const []))
+          if (e is Map<String, dynamic>) AiQueryMode.fromJson(e),
+      ],
     );
   }
 }

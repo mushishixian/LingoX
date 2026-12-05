@@ -27,7 +27,7 @@ import 'package:lingox/core/ui/tokens.dart';
 
 const _themes = ['light', 'dark', 'glass'];
 const _osFallbackFonts = ['Microsoft YaHei UI', 'Microsoft YaHei', 'sans-serif'];
-const _tabs = [0, 1, 2, 3, 4];
+const _tabs = [0, 1, 2, 3, 4, 5];
 
 final String? _outDir = Platform.environment['SCREENSHOT_DIR'];
 final String? _filter = () {

@@ -10,6 +10,12 @@ import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/services/pocketbase_sync_service.dart';
 
+/// Tab indexes of the shell (order of the nav items).
+abstract final class LxTabs {
+  static const chat = 0, translation = 1, query = 2, cards = 3, vocab = 4, settings = 5;
+  static const count = 6;
+}
+
 class AppController extends ChangeNotifier {
   final LingoRepository repository;
   final AiClient aiClient;
@@ -28,6 +34,7 @@ class AppController extends ChangeNotifier {
   String? _lastSyncError;
   PocketBaseSyncReport? _lastSyncReport;
   int _dataVersion = 0;
+  int _cardsVersion = 0;
   Timer? _autoSyncTimer;
   bool _syncQueuedWhileRunning = false;
   bool _disposed = false;
@@ -58,6 +65,11 @@ class AppController extends ChangeNotifier {
   String? get lastSyncError => _lastSyncError;
   PocketBaseSyncReport? get lastSyncReport => _lastSyncReport;
   int get dataVersion => _dataVersion;
+
+  /// Bumped when StudyCards are added outside a sync (chat, translation and AI
+  /// query pages). Lets the cards page reload without bumping [dataVersion],
+  /// which would reload every page.
+  int get cardsVersion => _cardsVersion;
   bool get isPbLoggedIn =>
       _settings.pbToken.trim().isNotEmpty &&
       _settings.pbUserId.trim().isNotEmpty;
@@ -82,6 +94,13 @@ class AppController extends ChangeNotifier {
         unawaited(syncNow(silent: true));
       }
     });
+  }
+
+  /// Notifies listeners that StudyCards changed locally, so the cards page
+  /// reloads. Call it after every `addStudyCard`.
+  void notifyCardsChanged() {
+    _cardsVersion++;
+    notifyListeners();
   }
 
   void setTab(int index) {
