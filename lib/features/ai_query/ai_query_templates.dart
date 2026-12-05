@@ -48,6 +48,17 @@ class _TemplateManagerState extends State<_TemplateManager> {
 
   @override
   Widget build(BuildContext context) {
+    // System back inside the editor returns to the template list, not out of the sheet.
+    return PopScope(
+      canPop: !_creating && _editingId == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeEditor();
+      },
+      child: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final settings = widget.controller.settings;
 
     if (_creating) {

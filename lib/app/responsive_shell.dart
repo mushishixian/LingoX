@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' show Colors;
+import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
@@ -206,12 +207,21 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       );
     }
 
-    return FScaffold(
-      childPad: false,
-      scaffoldStyle: FScaffoldStyleDelta.delta(backgroundColor: bgColor),
-      child: GlassBackdrop(
-        enabled: glass,
-        child: wrapTitleBar(content),
+    // Android back gesture/button: step back inside the page or to the last
+    // tab first; leave the app only when there is nowhere to go back to.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (!controller.handleBack()) SystemNavigator.pop();
+      },
+      child: FScaffold(
+        childPad: false,
+        scaffoldStyle: FScaffoldStyleDelta.delta(backgroundColor: bgColor),
+        child: GlassBackdrop(
+          enabled: glass,
+          child: wrapTitleBar(content),
+        ),
       ),
     );
   }

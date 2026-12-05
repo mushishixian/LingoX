@@ -1,9 +1,28 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
 Map<String, String>? _cache;
 
+/// App-private directory used on Android/iOS (set by [initKvStore]).
+Directory? _mobileDir;
+
+/// Resolves where the store lives; call once before the first read.
+/// Desktop keeps `~/.lingox/local_state.json`. Android and iOS apps have no
+/// usable home directory, so there the store goes in the app's private
+/// support directory instead.
+Future<void> initKvStore() async {
+  if (Platform.isAndroid || Platform.isIOS) {
+    _mobileDir = await getApplicationSupportDirectory();
+  }
+}
+
 File _storeFile() {
+  final mobile = _mobileDir;
+  if (mobile != null) {
+    return File('${mobile.path}${Platform.pathSeparator}local_state.json');
+  }
   final home =
       Platform.environment['USERPROFILE'] ??
       Platform.environment['HOME'] ??

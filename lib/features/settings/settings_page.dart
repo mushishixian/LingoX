@@ -112,10 +112,24 @@ class _SettingsPageState extends State<SettingsPage> {
       text: s.customCorrectionPrompt,
     );
     _qaPromptCtrl = TextEditingController(text: s.customQaPrompt);
+    widget.controller.addBackHandler(_handleBack);
+  }
+
+  /// System back on a phone while a settings section is open: return to the
+  /// settings menu instead of leaving the page (or the app).
+  bool _handleBack() {
+    if (!mounted ||
+        _mobileSection == null ||
+        widget.controller.currentTab != LxTabs.settings) {
+      return false;
+    }
+    setState(() => _mobileSection = null);
+    return true;
   }
 
   @override
   void dispose() {
+    widget.controller.removeBackHandler(_handleBack);
     _profileNameCtrl.dispose();
     _baseUrlCtrl.dispose();
     _apiKeyCtrl.dispose();

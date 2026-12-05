@@ -105,8 +105,38 @@ class AppController extends ChangeNotifier {
 
   void setTab(int index) {
     if (_currentTab == index) return;
+    _tabHistory
+      ..remove(index)
+      ..remove(_currentTab)
+      ..add(_currentTab);
+    if (_tabHistory.length > LxTabs.count) _tabHistory.removeAt(0);
     _currentTab = index;
     notifyListeners();
+  }
+
+  /// Tabs visited before the current one, most recent last (each tab once).
+  final List<int> _tabHistory = [];
+
+  /// In-page back steps (a settings section, a detail view). The newest
+  /// handler is asked first; it returns true when it consumed the back.
+  final List<bool Function()> _backHandlers = [];
+
+  void addBackHandler(bool Function() handler) => _backHandlers.add(handler);
+
+  void removeBackHandler(bool Function() handler) =>
+      _backHandlers.remove(handler);
+
+  /// System back (Android gesture/button) on the shell: first an in-page step,
+  /// then the previously visited tab. Returns false when there is nothing to
+  /// go back to, so the caller may leave the app.
+  bool handleBack() {
+    for (final handler in _backHandlers.reversed.toList()) {
+      if (handler()) return true;
+    }
+    if (_tabHistory.isEmpty) return false;
+    _currentTab = _tabHistory.removeLast();
+    notifyListeners();
+    return true;
   }
 
   void setPhonePreview(bool enabled) {
