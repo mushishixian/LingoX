@@ -96,7 +96,18 @@ class PocketBaseSyncService {
         if (cmp > 0) {
           toApplyLocally.add(r);
         } else if (cmp < 0) {
-          toPushRemotely.add((item: l, existingId: r.remoteId));
+          if (l.entityType == SyncEntityType.settings && !r.deleted) {
+            // Newer local settings must not erase keys this device never had:
+            // upload them with the cloud's keys filled in, and fill them
+            // locally too (the repository only fills, it won't overwrite).
+            toPushRemotely.add((
+              item: _withCloudSecrets(l, r),
+              existingId: r.remoteId,
+            ));
+            if (settings.pbSyncSettings) toApplyLocally.add(r);
+          } else {
+            toPushRemotely.add((item: l, existingId: r.remoteId));
+          }
         }
       }
 
@@ -188,6 +199,22 @@ class PocketBaseSyncService {
       return PocketBaseSyncReport(ok: false, message: '同步异常：$e');
     }
   }
+
+  static SyncItemRecord _withCloudSecrets(
+    SyncItemRecord local,
+    SyncItemRecord remote,
+  ) => SyncItemRecord(
+    entityType: local.entityType,
+    syncKey: local.syncKey,
+    clientUpdatedAt: local.clientUpdatedAt,
+    deleted: local.deleted,
+    payload: AppSettings.fromJson(
+      local.payload,
+    ).fillSecretsFrom(AppSettings.fromJson(remote.payload)).toSyncJson(),
+    deviceId: local.deviceId,
+    remoteId: local.remoteId,
+    remoteUpdated: local.remoteUpdated,
+  );
 
   static int _compareIso(String a, String b) {
     final dtA = DateTime.tryParse(a);

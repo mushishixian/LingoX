@@ -7,6 +7,11 @@ import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/markdown_view.dart';
+import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/review_queue.dart';
+import 'package:lingox/features/cards/card_editor_page.dart';
+import 'package:lingox/features/cards/card_review_view.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _sourceOptions = <(String, String)>[
@@ -41,6 +46,9 @@ class _CardsPageState extends State<CardsPage> {
       'all'; // 'all' | 'chat' | 'translation' | 'query' | 'manual'
   String _syncFilter = 'all'; // 'all' | 'pending' | 'synced' | 'dirty'
   bool _loading = true;
+
+  /// 整理 (browse and edit) or 复习 (FSRS review session).
+  _CardsMode _mode = _CardsMode.manage;
 
   // Anki sync state (desktop only).
   int _pendingDeletions = 0;
@@ -288,7 +296,8 @@ class _CardsPageState extends State<CardsPage> {
       showFToast(context: context, title: const Text('当前没有可导出的卡片'));
       return;
     }
-    String clean(String s) => s.replaceAll('\t', ' ').replaceAll('\n', '<br>');
+    String clean(String s) =>
+        markdownToAnkiHtml(s).replaceAll('\t', ' ').replaceAll('\n', '<br>');
     final tsv = rows
         .map((c) => '${clean(c.front)}\t${clean(c.back)}\t${c.tags.join(' ')}')
         .join('\n');
@@ -301,178 +310,14 @@ class _CardsPageState extends State<CardsPage> {
     );
   }
 
+  /// Opens the full-screen Markdown card editor; the list reloads through
+  /// `notifyCardsChanged`, which the editor calls after saving.
   Future<void> _showCardEditor({StudyCard? existing}) async {
-    final isNew = existing == null;
-    final frontCtrl = TextEditingController(text: existing?.front ?? '');
-    final backCtrl = TextEditingController(text: existing?.back ?? '');
-    final typingCtrl = TextEditingController(
-      text: existing?.typingAnswer ?? '',
+    await openCardEditor(
+      context,
+      controller: widget.controller,
+      existing: existing,
     );
-    final origCtrl = TextEditingController(text: existing?.originalText ?? '');
-    final sugCtrl = TextEditingController(text: existing?.suggestionText ?? '');
-    final tagsCtrl = TextEditingController(
-      text: existing?.tags.join(', ') ?? 'LingoX',
-    );
-    final ankiIdCtrl = TextEditingController(
-      text: existing?.ankiNoteId?.toString() ?? '',
-    );
-    var category = existing?.category ?? WritingIssueCategory.grammar;
-
-    await showFDialog<void>(
-      context: context,
-      builder: (context, style, animation) => StatefulBuilder(
-        builder: (context, setDialogState) => FDialog(
-          style: style,
-          animation: animation,
-          title: Text(isNew ? '新建问答卡片' : '编辑问答卡片'),
-          body: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('问题分类', style: context.theme.typography.xs),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final cat in WritingIssueCategory.values)
-                      FButton(
-                        size: FButtonSizeVariant.xs,
-                        mainAxisSize: MainAxisSize.min,
-                        variant: category == cat
-                            ? FButtonVariant.primary
-                            : FButtonVariant.outline,
-                        onPress: () => setDialogState(() => category = cat),
-                        child: Text(cat.labelZh),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                FTextField.multiline(
-                  control: FTextFieldControl.managed(controller: frontCtrl),
-                  label: const Text('正面（问题 Front）'),
-                  minLines: 2,
-                  maxLines: 3,
-                ),
-                const SizedBox(height: 8),
-                FTextField.multiline(
-                  control: FTextFieldControl.managed(controller: backCtrl),
-                  label: const Text('背面（答案与解析 Back）'),
-                  minLines: 2,
-                  maxLines: 4,
-                ),
-                const SizedBox(height: 8),
-                FTextField(
-                  control: FTextFieldControl.managed(controller: typingCtrl),
-                  label: const Text('拼写答案（可选 {{type:}}）'),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FTextField(
-                        control: FTextFieldControl.managed(
-                          controller: origCtrl,
-                        ),
-                        label: const Text('原表达'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: FTextField(
-                        control: FTextFieldControl.managed(controller: sugCtrl),
-                        label: const Text('建议表达'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                FTextField(
-                  control: FTextFieldControl.managed(controller: tagsCtrl),
-                  label: const Text('标签（逗号分隔）'),
-                ),
-                const SizedBox(height: 8),
-                FTextField(
-                  control: FTextFieldControl.managed(controller: ankiIdCtrl),
-                  label: const Text('预留 Anki Note ID（同步后回填）'),
-                  hint: '例如：1712345678901（未同步留空）',
-                  keyboardType: TextInputType.number,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            FButton(
-              variant: FButtonVariant.outline,
-              onPress: () => Navigator.of(context).pop(),
-              child: const Text('取消'),
-            ),
-            FButton(
-              onPress: () async {
-                final front = frontCtrl.text.trim();
-                final back = backCtrl.text.trim();
-                if (front.isEmpty || back.isEmpty) return;
-
-                final tags = tagsCtrl.text
-                    .split(RegExp(r'[,，\s]+'))
-                    .map((e) => e.trim())
-                    .where((e) => e.isNotEmpty)
-                    .toList();
-                final typing = typingCtrl.text.trim();
-                final parsedAnkiId = int.tryParse(ankiIdCtrl.text.trim());
-
-                if (isNew) {
-                  await widget.controller.repository.addStudyCard(
-                    source: 'manual',
-                    sourceLabel: '手动创建',
-                    category: category,
-                    front: front,
-                    back: back,
-                    typingAnswer: typing.isEmpty ? null : typing,
-                    originalText: origCtrl.text.trim(),
-                    suggestionText: sugCtrl.text.trim(),
-                    tags: tags,
-                    ankiNoteId: parsedAnkiId,
-                  );
-                } else {
-                  await widget.controller.repository.updateStudyCard(
-                    existing.copyWith(
-                      category: category,
-                      front: front,
-                      back: back,
-                      typingAnswer: typing.isEmpty ? null : typing,
-                      clearTypingAnswer: typing.isEmpty,
-                      originalText: origCtrl.text.trim(),
-                      suggestionText: sugCtrl.text.trim(),
-                      tags: tags,
-                      ankiNoteId: parsedAnkiId,
-                      clearAnkiNoteId: parsedAnkiId == null,
-                      ankiSyncStatus: parsedAnkiId == null
-                          ? 'pending'
-                          : (existing.ankiSyncStatus == 'synced'
-                                ? 'dirty'
-                                : existing.ankiSyncStatus),
-                    ),
-                  );
-                }
-                if (context.mounted) Navigator.of(context).pop();
-                await _loadCards();
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    frontCtrl.dispose();
-    backCtrl.dispose();
-    typingCtrl.dispose();
-    origCtrl.dispose();
-    sugCtrl.dispose();
-    tagsCtrl.dispose();
-    ankiIdCtrl.dispose();
   }
 
   String _sourceText(String source) => switch (source) {
@@ -667,12 +512,21 @@ class _CardsPageState extends State<CardsPage> {
             child: const Text('同步到 Anki'),
           );
 
+    final queue = ReviewQueue.build(
+      _cards,
+      widget.controller.settings,
+      DateTime.now(),
+    );
+    final reviewing = _mode == _CardsMode.review;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LxPageHeader(
           title: '卡片整理',
-          subtitle: subtitle,
+          subtitle: reviewing
+              ? '今日待学 ${queue.remaining} · 已答 ${queue.answersToday}'
+              : subtitle,
           actions: compact
               ? [
                   ?syncAction,
@@ -708,9 +562,42 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ],
         ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            compact ? 16 : 28,
+            0,
+            compact ? 16 : 28,
+            compact ? 8 : 12,
+          ),
+          child: Align(
+            alignment: compact ? Alignment.center : Alignment.centerLeft,
+            child: LxSegmented<_CardsMode>(
+              expand: compact,
+              value: _mode,
+              onChanged: (m) => setState(() => _mode = m),
+              segments: [
+                const LxSegment(
+                  _CardsMode.manage,
+                  '整理',
+                  icon: FIcons.layoutList,
+                ),
+                LxSegment(
+                  _CardsMode.review,
+                  queue.remaining > 0 ? '复习 · ${queue.remaining}' : '复习',
+                  icon: FIcons.calendarClock,
+                ),
+              ],
+            ),
+          ),
+        ),
         Expanded(
           child: _loading
               ? const Center(child: FCircularProgress())
+              : reviewing
+              ? CardReviewView(
+                  controller: widget.controller,
+                  onEdit: (card) => _showCardEditor(existing: card),
+                )
               : LayoutBuilder(
                   builder: (context, constraints) => _buildBody(
                     context,
@@ -943,7 +830,7 @@ class _CardsPageState extends State<CardsPage> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  card.front,
+                  markdownToPlainText(card.front),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: typography.sm.copyWith(
@@ -955,7 +842,7 @@ class _CardsPageState extends State<CardsPage> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  card.back,
+                  markdownToPlainText(card.back),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: typography.sm.copyWith(
@@ -993,6 +880,8 @@ class _CardsPageState extends State<CardsPage> {
                       bg: lx.surfaceMuted,
                     ),
                     const SizedBox(width: 6),
+                    _buildSrsTag(context, card),
+                    const SizedBox(width: 6),
                     Flexible(
                       child: _Tag(label: syncLabel, fg: syncFg, bg: syncBg),
                     ),
@@ -1014,6 +903,28 @@ class _CardsPageState extends State<CardsPage> {
         ],
       ),
     );
+  }
+
+  /// Review status pill: new / learning / due / next review date.
+  Widget _buildSrsTag(BuildContext context, StudyCard card) {
+    final lx = LxColors.of(context);
+    final s = card.srs;
+    final now = DateTime.now().toUtc();
+    final (String label, Color fg, Color bg) = switch (s) {
+      null => ('新卡片', lx.accent, lx.accentSoft),
+      _ when s.state != CardSrsState.review => (
+        CardSrsState.labelZh(s.state),
+        lx.warning,
+        lx.warningSoft,
+      ),
+      _ when !s.due.isAfter(now) => ('待复习', lx.success, lx.successSoft),
+      _ => (
+        '${formatSrsInterval(s.due.difference(now))}后复习',
+        lx.textMuted,
+        lx.surfaceMuted,
+      ),
+    };
+    return _Tag(label: label, fg: fg, bg: bg);
   }
 
   Widget _buildCorrection(BuildContext context, StudyCard card) {
@@ -1090,3 +1001,5 @@ class _Tag extends StatelessWidget {
     );
   }
 }
+
+enum _CardsMode { manage, review }

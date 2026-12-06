@@ -1,0 +1,788 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/review_queue.dart';
+import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/markdown_view.dart';
+import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/tokens.dart';
+
+/// In-app spaced-repetition review session for the 卡片整理 page. Embedded
+/// under the page header; it has no header of its own.
+class CardReviewView extends StatefulWidget {
+  final AppController controller;
+
+  /// Opens the card editor for [card]; the view reloads afterwards.
+  final Future<void> Function(StudyCard card)? onEdit;
+
+  const CardReviewView({super.key, required this.controller, this.onEdit});
+
+  @override
+  State<CardReviewView> createState() => _CardReviewViewState();
+}
+
+class _UndoStep {
+  final int cardId;
+  final CardSchedule? previous;
+  final String logId;
+
+  const _UndoStep(this.cardId, this.previous, this.logId);
+}
+
+class _CardReviewViewState extends State<CardReviewView> {
+  static const _maxUndo = 50;
+  static const _maxDurationMs = 60000;
+  static const _extraNewStep = 10;
+
+  final _random = math.Random();
+  final _typeCtrl = TextEditingController();
+  final _typeFocus = FocusNode(debugLabel: 'card-review-type');
+  final _keyFocus = FocusNode(debugLabel: 'card-review-keys');
+  final _undoStack = <_UndoStep>[];
+
+  List<StudyCard> _cards = const [];
+  bool _loaded = false;
+  bool _busy = false;
+  ReviewQueue? _queue;
+  StudyCard? _current;
+  bool _revealed = false;
+  DateTime _shownAt = DateTime.now();
+  String? _typedText;
+  int _extraNew = 0;
+  int? _pinnedId;
+  int? _lastId;
+  Timer? _dueTimer;
+
+  int _seenCardsVersion = -1;
+  int _seenDataVersion = -1;
+  String _seenSettings = '';
+
+  AppController get _controller => widget.controller;
+
+  /// Settings used for the queue: the stored ones plus this session's extra
+  /// new-card allowance.
+  AppSettings get _settings {
+    final s = _controller.settings;
+    return _extraNew == 0
+        ? s
+        : s.copyWith(srsNewPerDay: s.srsNewPerDay + _extraNew);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _seenCardsVersion = _controller.cardsVersion;
+    _seenDataVersion = _controller.dataVersion;
+    _seenSettings = _settingsKey(_controller.settings);
+    _controller.addListener(_onControllerChanged);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    _dueTimer?.cancel();
+    _typeCtrl.dispose();
+    _typeFocus.dispose();
+    _keyFocus.dispose();
+    super.dispose();
+  }
+
+  static String _settingsKey(AppSettings s) => jsonEncode(s.toJson());
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final c = _controller;
+    if (c.cardsVersion != _seenCardsVersion ||
+        c.dataVersion != _seenDataVersion) {
+      _seenCardsVersion = c.cardsVersion;
+      _seenDataVersion = c.dataVersion;
+      _seenSettings = _settingsKey(c.settings);
+      _reload();
+      return;
+    }
+    final key = _settingsKey(c.settings);
+    if (key != _seenSettings) {
+      _seenSettings = key;
+      if (_loaded) setState(_rebuild);
+    }
+  }
+
+  Future<void> _reload() async {
+    final cards = await _controller.repository.listStudyCards();
+    if (!mounted) return;
+    setState(() {
+      _cards = cards;
+      _loaded = true;
+      _rebuild();
+    });
+  }
+
+  /// Recomputes the queue and picks the current card. A passive rebuild
+  /// (reload, settings change) keeps the current card; [advance] picks the
+  /// next one after an answer or an undo.
+  void _rebuild({bool advance = false}) {
+    final now = DateTime.now();
+    final queue = ReviewQueue.build(_cards, _settings, now);
+    final list = [...queue.learning, ...queue.review, ...queue.fresh];
+
+    StudyCard? pick;
+    if (_pinnedId != null) pick = _byId(list, _pinnedId!);
+    if (pick == null && !advance && _current != null) {
+      pick = _byId(list, _current!.id);
+    }
+    if (pick == null) {
+      for (final c in list) {
+        if (c.id != _lastId) {
+          pick = c;
+          break;
+        }
+      }
+      pick ??= list.isEmpty ? null : list.first;
+    }
+    _pinnedId = null;
+    _queue = queue;
+    _setCurrent(pick, now);
+    _scheduleDueTimer(queue, now);
+  }
+
+  static StudyCard? _byId(List<StudyCard> list, int id) {
+    for (final c in list) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  void _setCurrent(StudyCard? card, DateTime now) {
+    if (card?.id != _current?.id) {
+      _revealed = false;
+      _typedText = null;
+      _typeCtrl.clear();
+      _shownAt = now;
+    }
+    _current = card;
+  }
+
+  void _scheduleDueTimer(ReviewQueue queue, DateTime now) {
+    _dueTimer?.cancel();
+    _dueTimer = null;
+    final due = queue.nextLearningDue;
+    if (!queue.isEmpty || due == null) return;
+    var wait = due.difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dueTimer = Timer(wait, () {
+      if (mounted) _reload();
+    });
+  }
+
+  void _replaceCard(int id, StudyCard? updated) {
+    if (updated == null) return;
+    _cards = [for (final c in _cards) c.id == id ? updated : c];
+  }
+
+  bool _typingEnabled(StudyCard card, AppSettings settings) =>
+      settings.srsTypeAnswer && (card.typingAnswer ?? '').trim().isNotEmpty;
+
+  static String _normalizeAnswer(String s) =>
+      s.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  void _reveal() {
+    final card = _current;
+    if (card == null || _revealed) return;
+    setState(() {
+      _typedText = _typingEnabled(card, _settings) &&
+              _typeCtrl.text.trim().isNotEmpty
+          ? _typeCtrl.text.trim()
+          : null;
+      _revealed = true;
+    });
+    _keyFocus.requestFocus();
+  }
+
+  String _newLogId(DateTime now) {
+    final hex = _random.nextInt(0x10000).toRadixString(16).padLeft(4, '0');
+    return 'rl_${now.microsecondsSinceEpoch}_$hex';
+  }
+
+  Future<void> _answer(CardRating rating) async {
+    final card = _current;
+    if (card == null || !_revealed || _busy) return;
+    _busy = true;
+    try {
+      final base = _controller.settings;
+      final repo = _controller.repository;
+      final now = DateTime.now();
+      final scheduler = FsrsScheduler(FsrsConfig.fromSettings(base));
+      final result = scheduler.review(card.srs, rating, now);
+      final logId = _newLogId(now);
+      final durationMs = now
+          .difference(_shownAt)
+          .inMilliseconds
+          .clamp(0, _maxDurationMs);
+      final saved = await repo.saveCardReview(
+        card.id,
+        schedule: result.schedule,
+        log: CardReviewLog(
+          id: logId,
+          rating: rating,
+          stateBefore: card.srs?.state ?? CardSrsState.newCard,
+          reviewedAt: now.toUtc(),
+          elapsedDays: result.elapsedDays,
+          scheduledSeconds: result.interval.inSeconds,
+          durationMs: durationMs,
+        ),
+      );
+      if (!mounted) return;
+      _undoStack.add(_UndoStep(card.id, card.srs, logId));
+      if (_undoStack.length > _maxUndo) _undoStack.removeAt(0);
+      _lastId = card.id;
+      _pinnedId = null;
+      _replaceCard(card.id, saved);
+      _controller.notifyCardsChanged();
+      setState(() => _rebuild(advance: true));
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty || _busy) return;
+    _busy = true;
+    try {
+      final step = _undoStack.removeLast();
+      final saved = await _controller.repository.undoCardReview(
+        step.cardId,
+        previous: step.previous,
+        logId: step.logId,
+      );
+      if (!mounted) return;
+      _replaceCard(step.cardId, saved);
+      _pinnedId = step.cardId;
+      _lastId = null;
+      _controller.notifyCardsChanged();
+      setState(() => _rebuild(advance: true));
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _editCurrent(StudyCard card) async {
+    final onEdit = widget.onEdit;
+    if (onEdit == null) return;
+    await onEdit(card);
+    if (mounted) await _reload();
+  }
+
+  void _addNewCards() {
+    setState(() {
+      _extraNew += _extraNewStep;
+      _rebuild();
+    });
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // Keys typed into the spelling field belong to the field.
+    if (_typeFocus.hasFocus) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      if ((keys.isControlPressed || keys.isMetaPressed) &&
+          !keys.isShiftPressed &&
+          key == LogicalKeyboardKey.keyZ) {
+        _undo();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (_current == null) return KeyEventResult.ignored;
+    if (!_revealed) {
+      if (key == LogicalKeyboardKey.space ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter) {
+        _reveal();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    final rating = switch (key) {
+      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 =>
+        CardRating.again,
+      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 =>
+        CardRating.hard,
+      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 =>
+        CardRating.good,
+      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 =>
+        CardRating.easy,
+      _ => null,
+    };
+    if (rating == null) return KeyEventResult.ignored;
+    _answer(rating);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final pad = compact ? 16.0 : 28.0;
+
+    final Widget content;
+    if (!_loaded) {
+      content = const SizedBox.shrink();
+    } else if (_cards.isEmpty) {
+      content = _buildNoCards(context);
+    } else if (_queue == null || _queue!.isEmpty) {
+      content = _buildDone(context, compact: compact);
+    } else {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildCounts(context, _queue!),
+          const SizedBox(height: LxSpace.lg),
+          _buildReview(context, _current!, compact: compact),
+        ],
+      );
+    }
+
+    return Focus(
+      focusNode: _keyFocus,
+      autofocus: !compact,
+      onKeyEvent: _onKey,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(pad, pad, pad, pad + LxSpace.lg),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: content,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCounts(BuildContext context, ReviewQueue queue) {
+    final lx = LxColors.of(context);
+    final style = context.theme.typography.sm.copyWith(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+    );
+    return Wrap(
+      spacing: 16,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('新卡 ${queue.fresh.length}',
+            style: style.copyWith(color: lx.accent)),
+        Text('学习中 ${queue.learning.length}',
+            style: style.copyWith(color: lx.warning)),
+        Text('待复习 ${queue.review.length}',
+            style: style.copyWith(color: lx.success)),
+        Text('今日已答 ${queue.answersToday}',
+            style: style.copyWith(fontWeight: FontWeight.w400, color: lx.textMuted)),
+      ],
+    );
+  }
+
+  Widget _buildNoCards(BuildContext context) {
+    return const LxEmptyState(
+      icon: FIcons.layers,
+      title: '还没有卡片',
+      message: '在 AI对话、翻译练习或 AI查询 里把内容加入卡片，'
+          '也可以点击上方「新建卡片」手动添加。',
+    );
+  }
+
+  Widget _buildDone(BuildContext context, {required bool compact}) {
+    final queue = _queue!;
+    final settings = _settings;
+    final due = queue.nextLearningDue;
+    final limitReached = queue.newTotal > 0 && queue.fresh.isEmpty;
+    final lines = <String>[
+      '今天已答 ${queue.answersToday} 张',
+      if (limitReached)
+        '今日新卡上限（${settings.srsNewPerDay} 张）已到，还有 ${queue.newTotal} 张新卡未学',
+      if (due != null) '下一张学习卡将于 ${_clock(due)} 到期',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LxEmptyState(
+          icon: FIcons.circleCheckBig,
+          title: '今日复习完成',
+          message: lines.join('\n'),
+        ),
+        if (limitReached) ...[
+          const SizedBox(height: LxSpace.sm),
+          Center(
+            child: SizedBox(
+              width: compact ? double.infinity : 240,
+              child: FButton(
+                variant: FButtonVariant.outline,
+                onPress: _addNewCards,
+                child: const Text('再学 $_extraNewStep 张新卡'),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  static String _clock(DateTime utc) {
+    final l = utc.toLocal();
+    return '${l.hour.toString().padLeft(2, '0')}:'
+        '${l.minute.toString().padLeft(2, '0')}';
+  }
+
+  Widget _buildReview(
+    BuildContext context,
+    StudyCard card, {
+    required bool compact,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final settings = _settings;
+    final typing = !_revealed && _typingEnabled(card, settings);
+    final bodyPad = compact ? 16.0 : 24.0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LxCard(
+          padding: EdgeInsets.fromLTRB(bodyPad, 12, bodyPad, bodyPad),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMetaRow(context, card),
+              const SizedBox(height: LxSpace.lg),
+              LxSelectable(
+                child: LxMarkdown(
+                  card.front,
+                  textAlign: TextAlign.center,
+                  style: typography.sm.copyWith(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w600,
+                    height: 1.5,
+                    color: lx.text,
+                  ),
+                ),
+              ),
+              if (_revealed && _typedText != null) ...[
+                const SizedBox(height: LxSpace.md),
+                _buildTypeResult(context, card, _typedText!),
+              ],
+              if (typing) ...[
+                const SizedBox(height: LxSpace.lg),
+                FTextField(
+                  key: ValueKey('type-${card.id}'),
+                  control: FTextFieldControl.managed(controller: _typeCtrl),
+                  focusNode: _typeFocus,
+                  autofocus: !compact,
+                  label: const Text('输入拼写答案（可选）'),
+                  onSubmit: (_) => _reveal(),
+                ),
+              ],
+              if (_revealed) ...[
+                const SizedBox(height: LxSpace.lg),
+                Container(height: 1, color: lx.border),
+                const SizedBox(height: LxSpace.lg),
+                LxSelectable(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LxMarkdown(
+                        card.back,
+                        style: typography.sm.copyWith(
+                          fontSize: 16,
+                          height: 1.6,
+                          color: lx.text,
+                        ),
+                      ),
+                      if (card.originalText.isNotEmpty ||
+                          card.suggestionText.isNotEmpty) ...[
+                        const SizedBox(height: LxSpace.md),
+                        _buildCorrection(context, card),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: LxSpace.lg),
+        if (!_revealed)
+          _buildRevealButton(compact: compact)
+        else
+          _buildRatingRow(context, card, settings, compact: compact),
+      ],
+    );
+  }
+
+  Widget _buildMetaRow(BuildContext context, StudyCard card) {
+    final lx = LxColors.of(context);
+    final state = card.srs?.state ?? CardSrsState.newCard;
+    final (stateFg, stateBg) = switch (state) {
+      CardSrsState.learning || CardSrsState.relearning => (
+        lx.warning,
+        lx.warningSoft,
+      ),
+      CardSrsState.review => (lx.success, lx.successSoft),
+      _ => (lx.accent, lx.accentSoft),
+    };
+    final canUndo = _undoStack.isNotEmpty && !_busy;
+    final onEdit = widget.onEdit;
+    return Row(
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _Pill(
+                label: card.category.labelZh,
+                fg: lx.textMuted,
+                bg: lx.surfaceMuted,
+              ),
+              _Pill(
+                label: CardSrsState.labelZh(state),
+                fg: stateFg,
+                bg: stateBg,
+              ),
+            ],
+          ),
+        ),
+        LxIconAction(
+          icon: FIcons.undo2,
+          tooltip: '撤销',
+          onPress: canUndo ? _undo : null,
+        ),
+        LxIconAction(
+          icon: FIcons.pencil,
+          tooltip: '编辑',
+          onPress: onEdit == null ? null : () => _editCurrent(card),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTypeResult(
+    BuildContext context,
+    StudyCard card,
+    String typed,
+  ) {
+    final lx = LxColors.of(context);
+    final expected = card.typingAnswer!.trim();
+    final ok = _normalizeAnswer(typed) == _normalizeAnswer(expected);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          ok ? '✓' : '✗',
+          style: context.theme.typography.sm.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: ok ? lx.success : lx.danger,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            ok ? '拼写正确：$expected' : '拼写有误，正确答案：$expected',
+            style: context.theme.typography.sm.copyWith(
+              fontSize: 14,
+              color: ok ? lx.success : lx.danger,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCorrection(BuildContext context, StudyCard card) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final hasBoth =
+        card.originalText.isNotEmpty && card.suggestionText.isNotEmpty;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (card.originalText.isNotEmpty)
+          Text(
+            card.originalText,
+            style: typography.sm.copyWith(
+              fontSize: 13,
+              decoration: TextDecoration.lineThrough,
+              color: lx.textMuted,
+            ),
+          ),
+        if (hasBoth) Text('→', style: typography.sm.copyWith(color: lx.textMuted)),
+        if (card.suggestionText.isNotEmpty)
+          Text(
+            card.suggestionText,
+            style: typography.sm.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: lx.success,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRevealButton({required bool compact}) {
+    final button = FButton(
+      onPress: _reveal,
+      child: Text(compact ? '显示答案' : '显示答案（空格）'),
+    );
+    if (compact) {
+      return SizedBox(height: 48, child: button);
+    }
+    return Center(child: SizedBox(width: 240, height: 44, child: button));
+  }
+
+  Widget _buildRatingRow(
+    BuildContext context,
+    StudyCard card,
+    AppSettings settings, {
+    required bool compact,
+  }) {
+    final lx = LxColors.of(context);
+    final intervals = settings.srsShowIntervals
+        ? FsrsScheduler(
+            FsrsConfig.fromSettings(_controller.settings),
+          ).previewIntervals(card.srs, DateTime.now())
+        : null;
+    final tones = <CardRating, (Color, Color)>{
+      CardRating.again: (lx.danger, lx.dangerSoft),
+      CardRating.hard: (lx.warning, lx.warningSoft),
+      CardRating.good: (lx.success, lx.successSoft),
+      CardRating.easy: (lx.accent, lx.accentSoft),
+    };
+    return Row(
+      children: [
+        for (final rating in CardRating.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: rating == CardRating.again ? 0 : 8,
+              ),
+              child: _RatingButton(
+                label: rating.labelZh,
+                interval: intervals == null
+                    ? null
+                    : formatSrsInterval(intervals[rating]!),
+                fg: tones[rating]!.$1,
+                bg: tones[rating]!.$2,
+                muted: lx.textMuted,
+                onPress: () => _answer(rating),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Small pill label for category and state.
+class _Pill extends StatelessWidget {
+  final String label;
+  final Color fg;
+  final Color bg;
+
+  const _Pill({required this.label, required this.fg, required this.bg});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 24,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(LxRadius.pill),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.theme.typography.xs.copyWith(
+            fontWeight: FontWeight.w600,
+            color: fg,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One of the four answer buttons: tinted background, colored label and the
+/// next interval underneath.
+class _RatingButton extends StatelessWidget {
+  final String label;
+  final String? interval;
+  final Color fg;
+  final Color bg;
+  final Color muted;
+  final VoidCallback onPress;
+
+  const _RatingButton({
+    required this.label,
+    required this.interval,
+    required this.fg,
+    required this.bg,
+    required this.muted,
+    required this.onPress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final typography = context.theme.typography;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onPress,
+        child: Container(
+          height: 56,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(LxRadius.md),
+          ),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                label,
+                style: typography.sm.copyWith(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+              if (interval != null)
+                Text(
+                  interval!,
+                  style: typography.xs.copyWith(fontSize: 12, color: muted),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

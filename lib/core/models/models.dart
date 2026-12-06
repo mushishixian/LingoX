@@ -1,3 +1,7 @@
+import 'package:lingox/core/models/card_srs.dart';
+
+export 'package:lingox/core/models/card_srs.dart';
+
 enum ReviewRating { known, fuzzy, forgot }
 
 enum WritingIssueCategory {
@@ -237,6 +241,11 @@ class StudyCard {
   final String ankiSyncStatus; // 'pending' | 'synced' | 'dirty'
   final String createdAt;
   final String updatedAt;
+  /// FSRS review state; null = new card (never reviewed in LingoX).
+  /// Independent from Anki's own scheduling.
+  final CardSchedule? srs;
+  /// Most recent answers (oldest first, capped by the repository).
+  final List<CardReviewLog> reviewLogs;
 
   const StudyCard({
     required this.id,
@@ -253,6 +262,8 @@ class StudyCard {
     this.ankiSyncStatus = 'pending',
     required this.createdAt,
     required this.updatedAt,
+    this.srs,
+    this.reviewLogs = const [],
   });
 
   StudyCard copyWith({
@@ -270,6 +281,9 @@ class StudyCard {
     bool clearAnkiNoteId = false,
     String? ankiSyncStatus,
     String? updatedAt,
+    CardSchedule? srs,
+    bool clearSrs = false,
+    List<CardReviewLog>? reviewLogs,
   }) => StudyCard(
     id: id,
     source: source ?? this.source,
@@ -287,6 +301,8 @@ class StudyCard {
     ankiSyncStatus: ankiSyncStatus ?? this.ankiSyncStatus,
     createdAt: createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
+    srs: clearSrs ? null : (srs ?? this.srs),
+    reviewLogs: reviewLogs ?? this.reviewLogs,
   );
 
   Map<String, dynamic> toJson() => {
@@ -304,6 +320,8 @@ class StudyCard {
     'ankiSyncStatus': ankiSyncStatus,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    'srs': srs?.toJson(),
+    'reviewLogs': [for (final l in reviewLogs) l.toJson()],
   };
 
   factory StudyCard.fromJson(Map<String, dynamic> m) => StudyCard(
@@ -321,6 +339,13 @@ class StudyCard {
     ankiSyncStatus: m['ankiSyncStatus'] as String? ?? 'pending',
     createdAt: m['createdAt'] as String? ?? '',
     updatedAt: m['updatedAt'] as String? ?? '',
+    srs: m['srs'] is Map
+        ? CardSchedule.fromJson(Map<String, dynamic>.from(m['srs'] as Map))
+        : null,
+    reviewLogs: [
+      for (final l in (m['reviewLogs'] as List?) ?? const [])
+        if (l is Map) CardReviewLog.fromJson(Map<String, dynamic>.from(l)),
+    ],
   );
 }
 
@@ -801,6 +826,21 @@ class AppSettings {
   final String fontFamily;
   /// Device-local: ease mouse-wheel scrolling over a few frames (desktop only).
   final bool smoothScroll;
+  /// Card review (FSRS) settings, synced. See lib/core/srs/fsrs.dart.
+  /// srsParams: '' = FSRS-6 defaults; srsNewOrder: 'oldest' | 'newest' | 'random';
+  /// srsDayStartHour: local hour when a new review day starts (like Anki).
+  final double srsDesiredRetention;
+  final int srsMaxIntervalDays;
+  final int srsNewPerDay;
+  final int srsReviewsPerDay;
+  final String srsLearningSteps;
+  final String srsRelearningSteps;
+  final bool srsFuzz;
+  final String srsParams;
+  final int srsDayStartHour;
+  final String srsNewOrder;
+  final bool srsShowIntervals;
+  final bool srsTypeAnswer;
   final String ankiConnectUrl;
   final String ankiConnectKey;
   final String ankiDeck;
@@ -849,6 +889,18 @@ class AppSettings {
     this.uiScale = 1.0,
     this.fontFamily = '',
     this.smoothScroll = false,
+    this.srsDesiredRetention = 0.9,
+    this.srsMaxIntervalDays = 36500,
+    this.srsNewPerDay = 20,
+    this.srsReviewsPerDay = 200,
+    this.srsLearningSteps = '1m 10m',
+    this.srsRelearningSteps = '10m',
+    this.srsFuzz = true,
+    this.srsParams = '',
+    this.srsDayStartHour = 4,
+    this.srsNewOrder = 'oldest',
+    this.srsShowIntervals = true,
+    this.srsTypeAnswer = true,
     this.ankiConnectUrl = 'http://127.0.0.1:8765',
     this.ankiConnectKey = '',
     this.ankiDeck = '',
@@ -917,6 +969,18 @@ class AppSettings {
     double? uiScale,
     String? fontFamily,
     bool? smoothScroll,
+    double? srsDesiredRetention,
+    int? srsMaxIntervalDays,
+    int? srsNewPerDay,
+    int? srsReviewsPerDay,
+    String? srsLearningSteps,
+    String? srsRelearningSteps,
+    bool? srsFuzz,
+    String? srsParams,
+    int? srsDayStartHour,
+    String? srsNewOrder,
+    bool? srsShowIntervals,
+    bool? srsTypeAnswer,
     String? ankiConnectUrl,
     String? ankiConnectKey,
     String? ankiDeck,
@@ -955,6 +1019,18 @@ class AppSettings {
     uiScale: uiScale ?? this.uiScale,
     fontFamily: fontFamily ?? this.fontFamily,
     smoothScroll: smoothScroll ?? this.smoothScroll,
+    srsDesiredRetention: srsDesiredRetention ?? this.srsDesiredRetention,
+    srsMaxIntervalDays: srsMaxIntervalDays ?? this.srsMaxIntervalDays,
+    srsNewPerDay: srsNewPerDay ?? this.srsNewPerDay,
+    srsReviewsPerDay: srsReviewsPerDay ?? this.srsReviewsPerDay,
+    srsLearningSteps: srsLearningSteps ?? this.srsLearningSteps,
+    srsRelearningSteps: srsRelearningSteps ?? this.srsRelearningSteps,
+    srsFuzz: srsFuzz ?? this.srsFuzz,
+    srsParams: srsParams ?? this.srsParams,
+    srsDayStartHour: srsDayStartHour ?? this.srsDayStartHour,
+    srsNewOrder: srsNewOrder ?? this.srsNewOrder,
+    srsShowIntervals: srsShowIntervals ?? this.srsShowIntervals,
+    srsTypeAnswer: srsTypeAnswer ?? this.srsTypeAnswer,
     ankiConnectUrl: ankiConnectUrl ?? this.ankiConnectUrl,
     ankiConnectKey: ankiConnectKey ?? this.ankiConnectKey,
     ankiDeck: ankiDeck ?? this.ankiDeck,
@@ -995,6 +1071,18 @@ class AppSettings {
     'uiScale': uiScale,
     'fontFamily': fontFamily,
     'smoothScroll': smoothScroll,
+    'srsDesiredRetention': srsDesiredRetention,
+    'srsMaxIntervalDays': srsMaxIntervalDays,
+    'srsNewPerDay': srsNewPerDay,
+    'srsReviewsPerDay': srsReviewsPerDay,
+    'srsLearningSteps': srsLearningSteps,
+    'srsRelearningSteps': srsRelearningSteps,
+    'srsFuzz': srsFuzz,
+    'srsParams': srsParams,
+    'srsDayStartHour': srsDayStartHour,
+    'srsNewOrder': srsNewOrder,
+    'srsShowIntervals': srsShowIntervals,
+    'srsTypeAnswer': srsTypeAnswer,
     'ankiConnectUrl': ankiConnectUrl,
     'ankiConnectKey': ankiConnectKey,
     'ankiDeck': ankiDeck,
@@ -1042,14 +1130,59 @@ class AppSettings {
     'ankiAllowDuplicate': ankiAllowDuplicate,
     'aiQueryPromptOverrides': aiQueryPromptOverrides,
     'aiQueryCustomModes': [for (final m in aiQueryCustomModes) m.toJson()],
+    'srsDesiredRetention': srsDesiredRetention,
+    'srsMaxIntervalDays': srsMaxIntervalDays,
+    'srsNewPerDay': srsNewPerDay,
+    'srsReviewsPerDay': srsReviewsPerDay,
+    'srsLearningSteps': srsLearningSteps,
+    'srsRelearningSteps': srsRelearningSteps,
+    'srsFuzz': srsFuzz,
+    'srsParams': srsParams,
+    'srsDayStartHour': srsDayStartHour,
+    'srsNewOrder': srsNewOrder,
+    'srsShowIntervals': srsShowIntervals,
+    'srsTypeAnswer': srsTypeAnswer,
   };
+
+  /// Fills this device's empty secrets (AI API keys, MaiMemo token) from
+  /// [other]. A device that never had a key syncs an empty one; treating
+  /// empty as "not set here" keeps it from wiping the key everywhere else.
+  /// Profiles are matched by id.
+  AppSettings fillSecretsFrom(AppSettings other) {
+    final otherKeys = {
+      for (final p in other.aiProfiles)
+        if (p.apiKey.trim().isNotEmpty) p.id: p.apiKey,
+    };
+    final profiles = [
+      for (final p in aiProfiles)
+        p.apiKey.trim().isEmpty && otherKeys.containsKey(p.id)
+            ? p.copyWith(apiKey: otherKeys[p.id])
+            : p,
+    ];
+    var apiKey = aiApiKey;
+    if (apiKey.trim().isEmpty) {
+      final active = profiles.where((p) => p.id == activeProfileId);
+      if (active.isNotEmpty && active.first.apiKey.trim().isNotEmpty) {
+        apiKey = active.first.apiKey;
+      } else if (activeProfileId == other.activeProfileId) {
+        apiKey = other.aiApiKey;
+      }
+    }
+    return copyWith(
+      aiProfiles: profiles,
+      aiApiKey: apiKey,
+      maimemoToken: maimemoToken.trim().isEmpty
+          ? other.maimemoToken
+          : maimemoToken,
+    );
+  }
 
   /// Merges remotely synced preferences while preserving this device's
   /// PocketBase and AnkiConnect connection settings, its UI font family
   /// (installed fonts differ per device, so the font is never synced) and its
   /// smooth-scroll preference (an input-device choice).
   AppSettings mergeFromSyncJson(Map<String, dynamic> m) {
-    final parsed = AppSettings.fromJson(m);
+    final parsed = AppSettings.fromJson(m).fillSecretsFrom(this);
     return parsed.copyWith(
       ankiConnectUrl: ankiConnectUrl,
       ankiConnectKey: ankiConnectKey,
@@ -1104,6 +1237,18 @@ class AppSettings {
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
       fontFamily: m['fontFamily'] as String? ?? '',
       smoothScroll: m['smoothScroll'] as bool? ?? false,
+      srsDesiredRetention: (m['srsDesiredRetention'] as num?)?.toDouble() ?? 0.9,
+      srsMaxIntervalDays: (m['srsMaxIntervalDays'] as num?)?.toInt() ?? 36500,
+      srsNewPerDay: (m['srsNewPerDay'] as num?)?.toInt() ?? 20,
+      srsReviewsPerDay: (m['srsReviewsPerDay'] as num?)?.toInt() ?? 200,
+      srsLearningSteps: m['srsLearningSteps'] as String? ?? '1m 10m',
+      srsRelearningSteps: m['srsRelearningSteps'] as String? ?? '10m',
+      srsFuzz: m['srsFuzz'] as bool? ?? true,
+      srsParams: m['srsParams'] as String? ?? '',
+      srsDayStartHour: (m['srsDayStartHour'] as num?)?.toInt() ?? 4,
+      srsNewOrder: m['srsNewOrder'] as String? ?? 'oldest',
+      srsShowIntervals: m['srsShowIntervals'] as bool? ?? true,
+      srsTypeAnswer: m['srsTypeAnswer'] as bool? ?? true,
       ankiConnectUrl: m['ankiConnectUrl'] as String? ?? 'http://127.0.0.1:8765',
       ankiConnectKey: m['ankiConnectKey'] as String? ?? '',
       ankiDeck: m['ankiDeck'] as String? ?? '',

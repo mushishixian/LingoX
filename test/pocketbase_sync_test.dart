@@ -302,4 +302,103 @@ void main() {
     final cardsA = await repoA.listStudyCards();
     expect(cardsA.where((c) => c.id == cardA.id), isEmpty);
   });
+
+  test('a new device with no keys cannot wipe the AI key and MaiMemo token', () async {
+    final server = _FakePocketBaseServer();
+    final client = PocketBaseClient(httpClient: server.buildClient());
+    const baseUrl = 'https://pb.mushishixian.space';
+    final auth = await client.registerAndAuth(
+      baseUrl,
+      email: 'keys@lingox.local',
+      password: 'password123',
+    );
+    Future<(LocalFallbackRepository, PocketBaseSyncService, AppSettings)>
+    device(AppSettings Function(AppSettings s) setup) async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      final base = (await repo.getSettings()).copyWith(
+        pbUrl: baseUrl,
+        pbEmail: auth.email,
+        pbToken: auth.token,
+        pbUserId: auth.userId,
+        pbSyncSettings: true,
+      );
+      final s = await repo.updateSettings(setup(base));
+      return (repo, PocketBaseSyncService(repository: repo, client: client), s);
+    }
+
+    // Desktop: has the keys, syncs first.
+    final (repoA, syncA, settingsA) = await device((s) {
+      final profile = s.activeProfile.copyWith(apiKey: 'sk-desktop');
+      return s.copyWith(
+        aiProfiles: [profile],
+        activeProfileId: profile.id,
+        aiApiKey: 'sk-desktop',
+        maimemoToken: 'momo-token',
+      );
+    });
+    expect((await syncA.sync(settingsA)).ok, isTrue);
+
+    // Phone: fresh install, changes the theme before its first sync, so its
+    // (key-less) settings are newer than the cloud copy.
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    final (repoB, syncB, settingsB) = await device(
+      (s) => s.copyWith(themeMode: 'dark'),
+    );
+    expect((await syncB.sync(settingsB)).ok, isTrue);
+
+    final phone = await repoB.getSettings();
+    expect(phone.themeMode, 'dark', reason: 'newer phone setting wins');
+    expect(phone.aiApiKey, 'sk-desktop', reason: 'phone receives the key');
+    expect(phone.activeProfile.apiKey, 'sk-desktop');
+    expect(phone.maimemoToken, 'momo-token');
+
+    final cloud = server.syncItems.values
+        .map((r) => r['payload'])
+        .whereType<Map>()
+        .firstWhere((p) => p.containsKey('themeMode'));
+    expect(cloud['aiApiKey'], 'sk-desktop', reason: 'cloud keeps the key');
+    expect(cloud['maimemoToken'], 'momo-token');
+
+    // Desktop pulls the phone's newer settings and keeps its keys.
+    expect((await syncA.sync(await repoA.getSettings())).ok, isTrue);
+    final desktop = await repoA.getSettings();
+    expect(desktop.themeMode, 'dark');
+    expect(desktop.aiApiKey, 'sk-desktop');
+    expect(desktop.maimemoToken, 'momo-token');
+  });
+
+  test('settings merge treats an empty remote key as not set', () {
+    const profile = AiProfile(
+      id: 'p1',
+      name: 'n',
+      baseUrl: 'u',
+      apiKey: 'sk-local',
+      model: 'm',
+    );
+    const local = AppSettings(
+      aiProfiles: [profile],
+      activeProfileId: 'p1',
+      aiApiKey: 'sk-local',
+      maimemoToken: 'tok',
+    );
+    final remote = local.copyWith(
+      aiProfiles: [profile.copyWith(apiKey: '')],
+      aiApiKey: '',
+      maimemoToken: '',
+      themeMode: 'dark',
+    );
+    final merged = local.mergeFromSyncJson(remote.toSyncJson());
+    expect(merged.themeMode, 'dark');
+    expect(merged.aiApiKey, 'sk-local');
+    expect(merged.activeProfile.apiKey, 'sk-local');
+    expect(merged.maimemoToken, 'tok');
+
+    // A real new key from another device still replaces the old one.
+    final rotated = local.mergeFromSyncJson(
+      local.copyWith(aiApiKey: 'sk-new', maimemoToken: 'tok2').toSyncJson(),
+    );
+    expect(rotated.aiApiKey, 'sk-new');
+    expect(rotated.maimemoToken, 'tok2');
+  });
 }

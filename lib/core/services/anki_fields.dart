@@ -1,4 +1,5 @@
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/ui/markdown_view.dart';
 
 /// A LingoX study-card column that can be mapped onto an Anki note field.
 class AnkiColumn {
@@ -60,6 +61,10 @@ String ankiFieldValue(StudyCard c, String columnKey) {
   if (columnKey.isEmpty) return '';
   for (final column in kAnkiColumns) {
     if (column.key != columnKey) continue;
+    // Card text is Markdown; Anki gets its HTML rendering.
+    if (columnKey == 'front' || columnKey == 'back') {
+      return markdownToAnkiHtml(column.read(c));
+    }
     return column
         .read(c)
         .replaceAll('&', '&amp;')

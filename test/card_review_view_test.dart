@@ -1,0 +1,262 @@
+// The localization delegates are deprecated in the material package but are
+// what lingox/app/app.dart uses too.
+// ignore_for_file: deprecated_member_use
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/app/app.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/features/cards/card_review_view.dart';
+
+const _phone = Size(390, 844);
+const _desktop = Size(1280, 800);
+
+Future<AppController> _controllerWith(
+  List<Map<String, String?>> cards, {
+  AppSettings? settings,
+}) async {
+  final repo = LocalFallbackRepository.inMemory();
+  for (final c in cards) {
+    await repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: 'test',
+      category: WritingIssueCategory.vocabulary,
+      front: c['front']!,
+      back: c['back']!,
+      typingAnswer: c['typing'],
+    );
+  }
+  final controller = AppController(repository: repo);
+  await controller.initialize();
+  if (settings != null) await controller.updateSettings(settings);
+  return controller;
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  AppController controller, {
+  Size size = _desktop,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final compact = size.width < 600;
+  final view = SizedBox(
+    width: size.width,
+    height: size.height,
+    child: CardReviewView(controller: controller),
+  );
+  await tester.pumpWidget(
+    Localizations(
+      locale: const Locale('zh'),
+      delegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => MediaQuery(
+                data: MediaQueryData(size: size),
+                child: FTheme(
+                  data: buildLingoTheme(
+                    controller.settings,
+                    Brightness.light,
+                    touch: compact,
+                  ),
+                  child: LxScope(
+                    glass: false,
+                    compact: compact,
+                    accent: controller.settings.themeColor,
+                    child: view,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder _revealButton() => find.textContaining('显示答案');
+
+Future<void> _reveal(WidgetTester tester) async {
+  await tester.tap(_revealButton());
+  await tester.pumpAndSettle();
+}
+
+Future<void> _rate(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('answering a new card saves the review and moves on', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'first front', 'back': 'first back'},
+      {'front': 'second front', 'back': 'second back'},
+    ]);
+    await _pump(tester, controller);
+    expect(find.text('first front'), findsOneWidget);
+    expect(find.text('first back'), findsNothing);
+
+    await _reveal(tester);
+    expect(find.text('first back'), findsOneWidget);
+    await _rate(tester, '良好');
+
+    expect(find.text('second front'), findsOneWidget);
+    final cards = await controller.repository.listStudyCards();
+    final first = cards.firstWhere((c) => c.front == 'first front');
+    expect(first.srs, isNotNull);
+    expect(first.srs!.state, CardSrsState.learning);
+    expect(first.reviewLogs, hasLength(1));
+    expect(first.reviewLogs.single.stateBefore, CardSrsState.newCard);
+    expect(first.reviewLogs.single.rating, CardRating.good);
+  });
+
+  testWidgets('undo restores the previous state and removes the log', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'first front', 'back': 'first back'},
+      {'front': 'second front', 'back': 'second back'},
+    ]);
+    await _pump(tester, controller);
+    await _reveal(tester);
+    await _rate(tester, '良好');
+    expect(find.text('second front'), findsOneWidget);
+
+    await tester.tap(find.byIcon(FIcons.undo2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('first front'), findsOneWidget);
+    expect(_revealButton(), findsOneWidget);
+    final cards = await controller.repository.listStudyCards();
+    final first = cards.firstWhere((c) => c.front == 'first front');
+    expect(first.srs, isNull);
+    expect(first.reviewLogs, isEmpty);
+  });
+
+  testWidgets('no cards shows the empty state', (tester) async {
+    final controller = await _controllerWith([]);
+    await _pump(tester, controller);
+    expect(find.text('还没有卡片'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('nothing left to review shows the done state', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'only front', 'back': 'only back'},
+    ]);
+    final repo = controller.repository;
+    final card = (await repo.listStudyCards()).single;
+    final now = DateTime.now().toUtc();
+    await repo.saveCardReview(
+      card.id,
+      schedule: CardSchedule(
+        state: CardSrsState.review,
+        step: null,
+        stability: 10,
+        difficulty: 5,
+        due: now.add(const Duration(days: 10)),
+        lastReview: now,
+        reps: 1,
+      ),
+      log: CardReviewLog(
+        id: 'rl_seed',
+        rating: CardRating.good,
+        stateBefore: CardSrsState.newCard,
+        reviewedAt: now,
+      ),
+    );
+    await _pump(tester, controller);
+    expect(find.text('今日复习完成'), findsOneWidget);
+    expect(find.textContaining('今天已答 1 张'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('typed spelling matching ignores case and extra spaces', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+    ]);
+    await _pump(tester, controller);
+    expect(find.text('输入拼写答案（可选）'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText), '  hello   world ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('拼写正确'), findsOneWidget);
+    expect(find.textContaining('拼写有误'), findsNothing);
+  });
+
+  testWidgets('wrong typed spelling shows the expected answer', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+    ]);
+    await _pump(tester, controller);
+
+    await tester.enterText(find.byType(EditableText), 'helo');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('拼写有误'), findsOneWidget);
+    expect(find.textContaining('Hello World'), findsOneWidget);
+  });
+
+  for (final size in [_phone, _desktop]) {
+    testWidgets('renders without overflow at ${size.width}x${size.height}', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {
+          'front': '一段很长的问题 ' * 12,
+          'back': '这是答案的说明，' * 30,
+        },
+      ]);
+      await _pump(tester, controller, size: size);
+      expect(tester.takeException(), isNull);
+      await _reveal(tester);
+      expect(tester.takeException(), isNull);
+      for (final label in ['重来', '困难', '良好', '简单']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('interval labels follow srsShowIntervals', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'interval front', 'back': 'interval back'},
+    ]);
+    final expected = formatSrsInterval(
+      FsrsScheduler(FsrsConfig.fromSettings(controller.settings))
+          .previewIntervals(null, DateTime.now())[CardRating.good]!,
+    );
+
+    await _pump(tester, controller);
+    await _reveal(tester);
+    expect(find.text(expected), findsOneWidget);
+
+    await controller.updateSettings(
+      controller.settings.copyWith(srsShowIntervals: false),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(expected), findsNothing);
+    expect(find.text('良好'), findsOneWidget);
+  });
+}

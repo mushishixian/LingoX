@@ -7,6 +7,7 @@ import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
+import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/font_options.dart';
@@ -76,6 +77,18 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _maimemoBaseUrlCtrl;
   late final TextEditingController _correctionPromptCtrl;
   late final TextEditingController _qaPromptCtrl;
+  late final TextEditingController _srsNewPerDayCtrl;
+  late final TextEditingController _srsReviewsPerDayCtrl;
+  late final TextEditingController _srsDayStartCtrl;
+  late final TextEditingController _srsRetentionCtrl;
+  late final TextEditingController _srsMaxIntervalCtrl;
+  late final TextEditingController _srsStepsCtrl;
+  late final TextEditingController _srsRelearnStepsCtrl;
+  late final TextEditingController _srsParamsCtrl;
+  /// Last stored review values pushed into the controllers above, per key.
+  /// Only fields whose stored value changed are refreshed, so unsaved typing
+  /// in other fields survives a save or an external (cloud sync) update.
+  final Map<String, String> _srsSynced = {};
 
   bool _obscureKey = true;
   bool _obscureMaiMemoToken = true;
@@ -112,7 +125,75 @@ class _SettingsPageState extends State<SettingsPage> {
       text: s.customCorrectionPrompt,
     );
     _qaPromptCtrl = TextEditingController(text: s.customQaPrompt);
+    _srsNewPerDayCtrl = TextEditingController();
+    _srsReviewsPerDayCtrl = TextEditingController();
+    _srsDayStartCtrl = TextEditingController();
+    _srsRetentionCtrl = TextEditingController();
+    _srsMaxIntervalCtrl = TextEditingController();
+    _srsStepsCtrl = TextEditingController();
+    _srsRelearnStepsCtrl = TextEditingController();
+    _srsParamsCtrl = TextEditingController();
+    _refreshSrsFields(s);
     widget.controller.addBackHandler(_handleBack);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    _refreshSrsFields(widget.controller.settings);
+  }
+
+  /// Display text of every settings text field, keyed by the field it fills.
+  /// Used to refresh fields when settings change outside the page (cloud
+  /// sync): a field is only overwritten when its stored value changed, so
+  /// unsaved typing in other fields survives.
+  Map<String, String> _srsValuesOf(AppSettings s) => {
+    'profileName': s.activeProfile.name,
+    'baseUrl': s.aiBaseUrl,
+    'apiKey': s.aiApiKey,
+    'model': s.aiModel,
+    'newWords': '${s.dailyNewWords}',
+    'reviewLimit': '${s.dailyReviewLimit}',
+    'maimemoToken': s.maimemoToken,
+    'maimemoBaseUrl': s.maimemoBaseUrl,
+    'correctionPrompt': s.customCorrectionPrompt,
+    'qaPrompt': s.customQaPrompt,
+    'newPerDay': '${s.srsNewPerDay}',
+    'reviewsPerDay': '${s.srsReviewsPerDay}',
+    'dayStart': '${s.srsDayStartHour}',
+    'retention': s.srsDesiredRetention.toStringAsFixed(2),
+    'maxInterval': '${s.srsMaxIntervalDays}',
+    'steps': s.srsLearningSteps,
+    'relearn': s.srsRelearningSteps,
+    'params': s.srsParams,
+  };
+
+  void _refreshSrsFields(AppSettings s) {
+    final controllers = {
+      'profileName': _profileNameCtrl,
+      'baseUrl': _baseUrlCtrl,
+      'apiKey': _apiKeyCtrl,
+      'model': _modelCtrl,
+      'newWords': _newWordsCtrl,
+      'reviewLimit': _reviewLimitCtrl,
+      'maimemoToken': _maimemoTokenCtrl,
+      'maimemoBaseUrl': _maimemoBaseUrlCtrl,
+      'correctionPrompt': _correctionPromptCtrl,
+      'qaPrompt': _qaPromptCtrl,
+      'newPerDay': _srsNewPerDayCtrl,
+      'reviewsPerDay': _srsReviewsPerDayCtrl,
+      'dayStart': _srsDayStartCtrl,
+      'retention': _srsRetentionCtrl,
+      'maxInterval': _srsMaxIntervalCtrl,
+      'steps': _srsStepsCtrl,
+      'relearn': _srsRelearnStepsCtrl,
+      'params': _srsParamsCtrl,
+    };
+    _srsValuesOf(s).forEach((key, text) {
+      if (_srsSynced[key] == text) return;
+      _srsSynced[key] = text;
+      controllers[key]!.text = text;
+    });
   }
 
   /// System back on a phone while a settings section is open: return to the
@@ -130,6 +211,15 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void dispose() {
     widget.controller.removeBackHandler(_handleBack);
+    widget.controller.removeListener(_onControllerChanged);
+    _srsNewPerDayCtrl.dispose();
+    _srsReviewsPerDayCtrl.dispose();
+    _srsDayStartCtrl.dispose();
+    _srsRetentionCtrl.dispose();
+    _srsMaxIntervalCtrl.dispose();
+    _srsStepsCtrl.dispose();
+    _srsRelearnStepsCtrl.dispose();
+    _srsParamsCtrl.dispose();
     _profileNameCtrl.dispose();
     _baseUrlCtrl.dispose();
     _apiKeyCtrl.dispose();
@@ -314,6 +404,92 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  void _reviewError(String message) {
+    showFToast(
+      context: context,
+      title: const Text('设置未保存'),
+      description: Text(message),
+    );
+  }
+
+  Future<void> _saveReviewLimits() async {
+    final s = widget.controller.settings;
+    final newPerDay = int.tryParse(_srsNewPerDayCtrl.text.trim());
+    final reviewsPerDay = int.tryParse(_srsReviewsPerDayCtrl.text.trim());
+    final dayStart = int.tryParse(_srsDayStartCtrl.text.trim());
+    if (newPerDay == null || newPerDay < 0 || newPerDay > 9999) {
+      _reviewError('每日新卡需在 0–9999 之间');
+      return;
+    }
+    if (reviewsPerDay == null || reviewsPerDay < 0 || reviewsPerDay > 9999) {
+      _reviewError('每日复习上限需在 0–9999 之间');
+      return;
+    }
+    if (dayStart == null || dayStart < 0 || dayStart > 23) {
+      _reviewError('新一天开始时间需在 0–23 点之间');
+      return;
+    }
+    await _saveSettings(
+      s.copyWith(
+        srsNewPerDay: newPerDay,
+        srsReviewsPerDay: reviewsPerDay,
+        srsDayStartHour: dayStart,
+      ),
+    );
+  }
+
+  Future<void> _saveFsrsSettings() async {
+    final s = widget.controller.settings;
+    final retentionText = _srsRetentionCtrl.text.trim();
+    var retention = s.srsDesiredRetention;
+    if (retentionText.isNotEmpty) {
+      final v = double.tryParse(retentionText);
+      if (v == null || v < 0.70 || v > 0.99) {
+        _reviewError('目标记忆保留率需在 0.70–0.99 之间');
+        return;
+      }
+      retention = v;
+    }
+    final maxInterval = int.tryParse(_srsMaxIntervalCtrl.text.trim());
+    if (maxInterval == null || maxInterval < 1 || maxInterval > 36500) {
+      _reviewError('最大间隔需在 1–36500 天之间');
+      return;
+    }
+    final steps = _srsStepsCtrl.text.trim();
+    final relearnSteps = _srsRelearnStepsCtrl.text.trim();
+    try {
+      parseLearningSteps(steps);
+      parseLearningSteps(relearnSteps);
+    } on FormatException catch (e) {
+      _reviewError(e.message);
+      return;
+    }
+    var params = '';
+    try {
+      final parsed = parseFsrsParams(_srsParamsCtrl.text);
+      if (parsed != null) params = parsed.map((v) => '$v').join(', ');
+    } on FormatException catch (e) {
+      _reviewError(e.message);
+      return;
+    }
+    await _saveSettings(
+      s.copyWith(
+        srsDesiredRetention: retention,
+        srsMaxIntervalDays: maxInterval,
+        srsLearningSteps: steps,
+        srsRelearningSteps: relearnSteps,
+        srsParams: params,
+      ),
+    );
+  }
+
+  Future<void> _resetFsrsParams() async {
+    _srsParamsCtrl.clear();
+    await _saveSettings(
+      widget.controller.settings.copyWith(srsParams: ''),
+    );
+  }
+
   AppSettings _buildMaiMemoSettings() => widget.controller.settings.copyWith(
     maimemoToken: _maimemoTokenCtrl.text.trim(),
     maimemoBaseUrl: _maimemoBaseUrlCtrl.text.trim(),
@@ -370,15 +546,17 @@ class _SettingsPageState extends State<SettingsPage> {
     ('本地数据', FIcons.database),
     ('Anki 同步', FIcons.layers),
     ('云同步', FIcons.cloud),
+    ('卡片复习', FIcons.calendarClock),
   ];
 
   /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
   static const _ankiTab = 5;
   static const _syncTab = 6;
+  static const _reviewTab = 7;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
-    ('学习', [0, 3]),
+    ('学习', [0, 3, _reviewTab]),
     ('连接', [1, _ankiTab, _syncTab]),
     ('通用', [2, 4]),
   ];
@@ -399,6 +577,12 @@ class _SettingsPageState extends State<SettingsPage> {
       return _StatusPill(
         label: loggedIn ? '已连接' : '未登录',
         tone: loggedIn ? _Tone.success : _Tone.warning,
+      );
+    }
+    if (index == _reviewTab) {
+      return _StatusPill(
+        label: '保留率 ${(s.srsDesiredRetention * 100).round()}%',
+        tone: _Tone.success,
       );
     }
     if (index == _ankiTab) {
@@ -639,6 +823,7 @@ class _SettingsPageState extends State<SettingsPage> {
       3 => _goalCards(context),
       4 => _storageCards(context),
       _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
+      _reviewTab => _reviewCards(context),
       _ => [_AnkiSettingsSection(controller: widget.controller)],
     };
     final gap = LxScope.of(context).compact ? 12.0 : 16.0;
@@ -1269,6 +1454,216 @@ class _SettingsPageState extends State<SettingsPage> {
               onPress: _saveLearningGoals,
               child: const Text('保存学习目标'),
             ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _reviewCards(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    final settings = widget.controller.settings;
+
+    Widget pair(Widget a, Widget b) => compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [a, const SizedBox(height: 16), b],
+          )
+        : Row(
+            children: [
+              Expanded(child: a),
+              const SizedBox(width: 12),
+              Expanded(child: b),
+            ],
+          );
+
+    const retentionOptions = [0.80, 0.85, 0.90, 0.95];
+
+    return [
+      _FormCard(
+        title: '每日复习量',
+        description: '每天最多学多少新卡、复习多少旧卡',
+        children: [
+          pair(
+            FTextField(
+              control: FTextFieldControl.managed(controller: _srsNewPerDayCtrl),
+              label: _fieldLabel(context, '每日新卡'),
+              hint: '0–9999',
+              keyboardType: TextInputType.number,
+            ),
+            FTextField(
+              control: FTextFieldControl.managed(
+                controller: _srsReviewsPerDayCtrl,
+              ),
+              label: _fieldLabel(context, '每日复习上限'),
+              hint: '0–9999',
+              keyboardType: TextInputType.number,
+            ),
+          ),
+          _Labeled(
+            label: '新卡顺序',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('oldest', '最早创建'),
+                LxSegment('newest', '最新创建'),
+                LxSegment('random', '随机'),
+              ],
+              value: settings.srsNewOrder,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(srsNewOrder: v),
+                showToast: false,
+              ),
+              expand: compact,
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _srsDayStartCtrl),
+            label: _fieldLabel(context, '新一天开始于'),
+            hint: '0–23 点',
+            keyboardType: TextInputType.number,
+          ),
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveReviewLimits,
+              child: const Text('保存复习量'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: 'FSRS 算法',
+        description: '使用 FSRS-6 算法安排复习间隔',
+        children: [
+          _Labeled(
+            label: '目标记忆保留率',
+            child: LxChipBar(
+              children: [
+                for (final v in retentionOptions)
+                  LxChip(
+                    label: v.toStringAsFixed(2),
+                    selected: (settings.srsDesiredRetention - v).abs() < 0.001,
+                    onTap: () => _saveSettings(
+                      settings.copyWith(srsDesiredRetention: v),
+                      showToast: false,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          _help(context, '越高复习越频繁；推荐 0.90'),
+          pair(
+            FTextField(
+              control: FTextFieldControl.managed(controller: _srsRetentionCtrl),
+              label: _fieldLabel(context, '自定义保留率'),
+              hint: '0.70–0.99',
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+            ),
+            FTextField(
+              control: FTextFieldControl.managed(
+                controller: _srsMaxIntervalCtrl,
+              ),
+              label: _fieldLabel(context, '最大间隔（天）'),
+              hint: '1–36500',
+              keyboardType: TextInputType.number,
+            ),
+          ),
+          pair(
+            FTextField(
+              control: FTextFieldControl.managed(controller: _srsStepsCtrl),
+              label: _fieldLabel(context, '学习步长'),
+              hint: '1m 10m',
+            ),
+            FTextField(
+              control: FTextFieldControl.managed(
+                controller: _srsRelearnStepsCtrl,
+              ),
+              label: _fieldLabel(context, '重新学习步长'),
+              hint: '10m',
+            ),
+          ),
+          FSwitch(
+            label: const Text('间隔随机化'),
+            description: _help(context, '避免同一天到期的卡片扎堆'),
+            value: settings.srsFuzz,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(srsFuzz: v),
+              showToast: false,
+            ),
+          ),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(controller: _srsParamsCtrl),
+            label: _fieldLabel(context, 'FSRS 参数'),
+            description: _help(
+              context,
+              '可粘贴 Anki「FSRS 优化」得到的参数（21 个 FSRS-6 参数，或 19 个 FSRS-5 参数）',
+            ),
+            minLines: 3,
+            maxLines: 4,
+            hint: '留空使用默认参数',
+          ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.ghost,
+                onPress: _resetFsrsParams,
+                child: const Text('恢复默认'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveFsrsSettings,
+              child: const Text('保存 FSRS 设置'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '复习界面',
+        description: '控制复习时卡片背面与答题方式的显示',
+        children: [
+          FSwitch(
+            label: const Text('显示各按钮的下次间隔'),
+            value: settings.srsShowIntervals,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(srsShowIntervals: v),
+              showToast: false,
+            ),
+          ),
+          FSwitch(
+            label: const Text('有拼写答案时显示输入框'),
+            value: settings.srsTypeAnswer,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(srsTypeAnswer: v),
+              showToast: false,
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '与 Anki 的关系',
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(FIcons.info, size: 18, color: lx.textMuted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'LingoX 的复习进度单独保存在本机，并会随云同步在设备间同步。'
+                  'Anki 同步只把卡片内容上传到 Anki，不会改动任何一方的复习进度，两边可以同时使用。',
+                  style: _ts(context, size: 13, color: lx.textMuted),
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -85,6 +85,26 @@ abstract class LingoRepository {
   Future<StudyCard> updateStudyCard(StudyCard card);
   Future<void> deleteStudyCard(int id, {bool deleteInAnki = true});
 
+  // Card review (FSRS). These only touch the review state: the card's content
+  // timestamp and its Anki sync status stay as they are, so reviewing never
+  // re-uploads a note to Anki.
+  /// Stores the card's new FSRS state and appends [log] to its review logs.
+  Future<StudyCard?> saveCardReview(
+    int cardId, {
+    required CardSchedule schedule,
+    required CardReviewLog log,
+  });
+
+  /// Undoes an answer: restores [previous] (null = new card) and drops [logId].
+  Future<StudyCard?> undoCardReview(
+    int cardId, {
+    required CardSchedule? previous,
+    required String logId,
+  });
+
+  /// Forgets the FSRS state so the card is new again (its logs are kept).
+  Future<StudyCard?> resetCardSchedule(int cardId);
+
   // Anki sync bookkeeping
   /// Anki note ids of deleted cards that still have to be removed from Anki.
   Future<List<int>> listPendingAnkiDeletions();
@@ -944,6 +964,63 @@ class LocalFallbackRepository implements LingoRepository {
     _notifyMutation();
   }
 
+  /// Max review logs kept per card (oldest dropped first).
+  static const _kReviewLogsPerCard = 100;
+
+  /// Replaces a card's review state, marks it for cloud sync and saves.
+  StudyCard? _setCardReview(
+    int cardId,
+    StudyCard Function(StudyCard card) change,
+  ) {
+    final idx = _cards.indexWhere((c) => c.id == cardId);
+    if (idx == -1) return null;
+    final updated = change(_cards[idx]);
+    _cards[idx] = updated;
+    final key = _ensureEntityKey(
+      SyncEntityType.studyCard,
+      cardId,
+      fallback: _newSyncKey('sc'),
+    );
+    _entityUpdatedAt[_composite(SyncEntityType.studyCard, key)] = _nowIso();
+    _saveAll();
+    _notifyMutation();
+    return updated;
+  }
+
+  @override
+  Future<StudyCard?> saveCardReview(
+    int cardId, {
+    required CardSchedule schedule,
+    required CardReviewLog log,
+  }) async => _setCardReview(cardId, (card) {
+    final logs = [...card.reviewLogs, log];
+    final start = logs.length > _kReviewLogsPerCard
+        ? logs.length - _kReviewLogsPerCard
+        : 0;
+    return card.copyWith(srs: schedule, reviewLogs: logs.sublist(start));
+  });
+
+  @override
+  Future<StudyCard?> undoCardReview(
+    int cardId, {
+    required CardSchedule? previous,
+    required String logId,
+  }) async => _setCardReview(
+    cardId,
+    (card) => card.copyWith(
+      srs: previous,
+      clearSrs: previous == null,
+      reviewLogs: [
+        for (final l in card.reviewLogs)
+          if (l.id != logId) l,
+      ],
+    ),
+  );
+
+  @override
+  Future<StudyCard?> resetCardSchedule(int cardId) async =>
+      _setCardReview(cardId, (card) => card.copyWith(clearSrs: true));
+
   @override
   Future<List<int>> listPendingAnkiDeletions() async =>
       List.unmodifiable(_ankiDeletions);
@@ -1156,6 +1233,17 @@ class LocalFallbackRepository implements LingoRepository {
         }
 
         if (!_isRemoteNewer(item.clientUpdatedAt, localTs)) {
+          // Local settings won, but keys this device lacks still come from
+          // the cloud copy (see AppSettings.fillSecretsFrom).
+          if (type == SyncEntityType.settings && syncSettings && !item.deleted) {
+            final filled = _settings.fillSecretsFrom(
+              AppSettings.fromJson(item.payload),
+            );
+            if (jsonEncode(filled.toJson()) != jsonEncode(_settings.toJson())) {
+              _settings = filled;
+              settingsUpdated = true;
+            }
+          }
           _syncedVersions[comp] = item.clientUpdatedAt;
           continue;
         }
@@ -1304,6 +1392,10 @@ class LocalFallbackRepository implements LingoRepository {
               localId = _nextId++;
               _entityKeys['$type:$localId'] = item.syncKey;
             }
+            // A review on another device only changes the FSRS state, so the
+            // Anki note is re-uploaded only when the content itself changed.
+            final contentChanged =
+                existing == null || !_sameCardContent(existing, remote);
             final merged = StudyCard(
               id: localId,
               source: remote.source,
@@ -1318,9 +1410,13 @@ class LocalFallbackRepository implements LingoRepository {
               ankiNoteId: existing?.ankiNoteId,
               ankiSyncStatus: existing == null
                   ? 'pending'
-                  : (existing.ankiNoteId != null ? 'dirty' : existing.ankiSyncStatus),
+                  : (existing.ankiNoteId != null && contentChanged
+                        ? 'dirty'
+                        : existing.ankiSyncStatus),
               createdAt: remote.createdAt,
               updatedAt: remote.updatedAt,
+              srs: remote.srs,
+              reviewLogs: _mergeReviewLogs(existing?.reviewLogs, remote.reviewLogs),
             );
             if (existingIdx != -1) {
               _cards[existingIdx] = merged;
@@ -1344,6 +1440,34 @@ class LocalFallbackRepository implements LingoRepository {
       deleted: deleted,
       settingsUpdated: settingsUpdated,
     );
+  }
+
+  static bool _sameCardContent(StudyCard a, StudyCard b) =>
+      a.source == b.source &&
+      a.sourceLabel == b.sourceLabel &&
+      a.category == b.category &&
+      a.front == b.front &&
+      a.back == b.back &&
+      a.typingAnswer == b.typingAnswer &&
+      a.originalText == b.originalText &&
+      a.suggestionText == b.suggestionText &&
+      a.tags.join('\u0001') == b.tags.join('\u0001');
+
+  /// Union of both devices' review logs (by id), oldest first, capped.
+  static List<CardReviewLog> _mergeReviewLogs(
+    List<CardReviewLog>? local,
+    List<CardReviewLog> remote,
+  ) {
+    if (local == null || local.isEmpty) return remote;
+    final byId = <String, CardReviewLog>{
+      for (final l in local) l.id: l,
+      for (final l in remote) l.id: l,
+    };
+    final merged = byId.values.toList()
+      ..sort((a, b) => a.reviewedAt.compareTo(b.reviewedAt));
+    return merged.length > _kReviewLogsPerCard
+        ? merged.sublist(merged.length - _kReviewLogsPerCard)
+        : merged;
   }
 
   bool _applyRemoteDelete(String type, String syncKey, String deletedAt) {

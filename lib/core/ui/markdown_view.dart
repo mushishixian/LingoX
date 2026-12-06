@@ -1,0 +1,677 @@
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:markdown/markdown.dart' as md;
+
+import 'tokens.dart';
+
+/// Renders card Markdown (front/back of a StudyCard) with the design system.
+///
+/// Single newlines render as line breaks (GitHub-comment style). Text is a
+/// `Text.rich`, so it stays selectable inside `LxSelectable`.
+class LxMarkdown extends StatelessWidget {
+  /// Markdown source.
+  final String data;
+
+  /// Base text style for paragraphs (size, color, height). Headings, code
+  /// and quotes derive from it.
+  final TextStyle? style;
+
+  /// Centers paragraphs (used on the review card front).
+  final TextAlign textAlign;
+
+  const LxMarkdown(
+    this.data, {
+    super.key,
+    this.style,
+    this.textAlign = TextAlign.start,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final body = FTheme.of(context).typography.md.copyWith(color: lx.text);
+    final base = DefaultTextStyle.of(context).style.merge(body.merge(style));
+    try {
+      final nodes = _prepare(data, encodeHtml: false, keepCheckboxes: true);
+      if (nodes.isEmpty) return const SizedBox.shrink();
+      final renderer = _Renderer(lx: lx);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _interleave(
+          renderer.blocks(nodes, base: base, depth: 0, align: textAlign),
+          _kBlockGap,
+        ),
+      );
+    } catch (_) {
+      // The renderer should not throw; if it ever does, show the source.
+      return Text(data, style: base, textAlign: textAlign);
+    }
+  }
+}
+
+/// Markdown converted to plain text for one-line previews (list rows,
+/// search): markup removed, block breaks collapsed to spaces.
+String markdownToPlainText(String data) {
+  try {
+    final buffer = StringBuffer();
+    for (final node in _prepare(
+      data,
+      encodeHtml: false,
+      keepCheckboxes: false,
+    )) {
+      _plainInto(buffer, node);
+    }
+    return buffer.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  } catch (_) {
+    return data.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+}
+
+/// Markdown converted to HTML for Anki note fields.
+///
+/// Text is HTML-escaped, single newlines become `<br>`, and a lone paragraph
+/// is emitted without its `<p>` wrapper.
+String markdownToAnkiHtml(String data) {
+  try {
+    final nodes = _prepare(data, encodeHtml: true, keepCheckboxes: false);
+    if (nodes.isEmpty) return '';
+    final single = nodes.length == 1 ? nodes.first : null;
+    final toRender = single is md.Element && single.tag == 'p'
+        ? (single.children ?? const <md.Node>[])
+        : nodes;
+    return md
+        .renderToHtml(toRender)
+        .replaceAll('<br />\n', '<br>')
+        .replaceAll('<br />', '<br>')
+        .trim();
+  } catch (_) {
+    return data
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .trim();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Parsing and normalization
+// ---------------------------------------------------------------------------
+
+const double _kBlockGap = 8;
+const double _kItemGap = 4;
+
+const _inlineTags = {
+  'a',
+  'br',
+  'code',
+  'del',
+  'em',
+  'input',
+  'img',
+  'kbd',
+  'span',
+  'strong',
+  'sub',
+  'sup',
+  'u',
+  's',
+};
+
+const _monoFallback = ['Consolas', 'Menlo', 'Courier New'];
+
+/// A line starting with `<` is parsed as an ordinary paragraph, so its text
+/// is inline-parsed and escaped like everything else. Without this, the HTML
+/// block syntax emits the raw line, which Anki HTML would then carry unescaped.
+class _HtmlLineAsParagraph extends md.BlockSyntax {
+  const _HtmlLineAsParagraph();
+
+  @override
+  RegExp get pattern => RegExp(r'^ {0,3}<');
+
+  @override
+  bool canParse(md.BlockParser parser) =>
+      pattern.hasMatch(parser.current.content);
+
+  @override
+  md.Node? parse(md.BlockParser parser) =>
+      const md.ParagraphSyntax().parse(parser);
+}
+
+/// GitHub-flavored syntax without raw inline HTML either.
+final md.ExtensionSet _gfmNoHtml = md.ExtensionSet(
+  [
+    const _HtmlLineAsParagraph(),
+    ...md.ExtensionSet.gitHubFlavored.blockSyntaxes,
+  ],
+  md.ExtensionSet.gitHubFlavored.inlineSyntaxes
+      .where((s) => s is! md.InlineHtmlSyntax)
+      .toList(),
+);
+
+/// Parses [data] and normalizes the tree for rendering:
+/// - raw HTML / unparsed blocks become literal text;
+/// - newlines inside text (outside code) become `br` elements;
+/// - images become their alt text in brackets;
+/// - task checkboxes become ☐/☑ text unless [keepCheckboxes] is set.
+List<md.Node> _prepare(
+  String data, {
+  required bool encodeHtml,
+  required bool keepCheckboxes,
+}) {
+  final source = data.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  if (source.trim().isEmpty) return const [];
+  final document = md.Document(
+    extensionSet: _gfmNoHtml,
+    encodeHtml: encodeHtml,
+  );
+  final out = <md.Node>[];
+  for (final node in document.parse(source)) {
+    _normalizeInto(out, node, keepCheckboxes: keepCheckboxes);
+  }
+  return out;
+}
+
+void _normalizeInto(
+  List<md.Node> out,
+  md.Node node, {
+  required bool keepCheckboxes,
+}) {
+  if (node is md.Text) {
+    if (!node.text.contains('\n')) {
+      out.add(node);
+      return;
+    }
+    final lines = node.text.split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      if (i > 0) out.add(md.Element.empty('br'));
+      if (lines[i].isNotEmpty) out.add(md.Text(lines[i]));
+    }
+    return;
+  }
+  if (node is! md.Element) {
+    out.add(md.Text(node.textContent));
+    return;
+  }
+  switch (node.tag) {
+    case 'img':
+      final alt = (node.attributes['alt'] ?? '').trim();
+      out.add(md.Text(alt.isEmpty ? '[image]' : '[$alt]'));
+      return;
+    case 'input':
+      if (keepCheckboxes) {
+        out.add(node);
+      } else {
+        final checked = node.attributes.containsKey('checked');
+        out.add(md.Text(checked ? '☑ ' : '☐ '));
+      }
+      return;
+    case 'pre':
+    case 'code':
+      // Code keeps its newlines and text verbatim.
+      out.add(node);
+      return;
+  }
+  final children = node.children;
+  if (children == null) {
+    out.add(node);
+    return;
+  }
+  final normalized = <md.Node>[];
+  for (final child in children) {
+    _normalizeInto(normalized, child, keepCheckboxes: keepCheckboxes);
+  }
+  out.add(md.Element(node.tag, normalized)..attributes.addAll(node.attributes));
+}
+
+// ---------------------------------------------------------------------------
+// Plain text
+// ---------------------------------------------------------------------------
+
+void _plainInto(StringBuffer buffer, md.Node node) {
+  if (node is md.Text) {
+    buffer.write(node.text.replaceAll('\n', ' '));
+    return;
+  }
+  if (node is! md.Element) {
+    buffer.write(node.textContent);
+    return;
+  }
+  if (node.tag == 'br') {
+    buffer.write(' ');
+    return;
+  }
+  final children = node.children;
+  if (children == null) return;
+  // Inline markup concatenates; every block boundary becomes a space.
+  final inline = _inlineTags.contains(node.tag);
+  if (!inline) buffer.write(' ');
+  for (final child in children) {
+    _plainInto(buffer, child);
+  }
+  if (!inline) buffer.write(' ');
+}
+
+// ---------------------------------------------------------------------------
+// Widget rendering
+// ---------------------------------------------------------------------------
+
+List<Widget> _interleave(List<Widget> items, double gap) {
+  final out = <Widget>[];
+  for (var i = 0; i < items.length; i++) {
+    if (i > 0) out.add(SizedBox(height: gap));
+    out.add(items[i]);
+  }
+  return out;
+}
+
+bool _isInline(md.Node node) {
+  if (node is md.Text) return true;
+  if (node is md.Element) return _inlineTags.contains(node.tag);
+  return true;
+}
+
+bool _isBlankRun(List<md.Node> run) =>
+    run.every((n) => n is md.Text && n.text.trim().isEmpty);
+
+class _Renderer {
+  final LxColors lx;
+
+  const _Renderer({required this.lx});
+
+  /// Block widgets for [nodes]. Runs of inline nodes become paragraphs.
+  List<Widget> blocks(
+    List<md.Node> nodes, {
+    required TextStyle base,
+    required int depth,
+    required TextAlign align,
+  }) {
+    final out = <Widget>[];
+    final run = <md.Node>[];
+
+    void flushRun() {
+      if (run.isEmpty) return;
+      if (!_isBlankRun(run)) {
+        out.add(_paragraph(List.of(run), base, align));
+      }
+      run.clear();
+    }
+
+    for (final node in nodes) {
+      if (_isInline(node)) {
+        run.add(node);
+        continue;
+      }
+      flushRun();
+      out.add(
+        _block(node as md.Element, base: base, depth: depth, align: align),
+      );
+    }
+    flushRun();
+    return out;
+  }
+
+  Widget _block(
+    md.Element el, {
+    required TextStyle base,
+    required int depth,
+    required TextAlign align,
+  }) {
+    final tag = el.tag;
+    final children = el.children ?? const <md.Node>[];
+    switch (tag) {
+      case 'p':
+        return _paragraph(children, base, align);
+      case 'h1':
+      case 'h2':
+      case 'h3':
+      case 'h4':
+      case 'h5':
+      case 'h6':
+        return _heading(tag, children, base, align);
+      case 'ul':
+      case 'ol':
+        return _list(el, base: base, depth: depth);
+      case 'blockquote':
+        return Container(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: lx.accent, width: 3)),
+          ),
+          padding: const EdgeInsets.only(left: 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: _interleave(
+              blocks(
+                children,
+                base: base.copyWith(color: lx.textMuted),
+                depth: depth,
+                align: TextAlign.start,
+              ),
+              _kBlockGap,
+            ),
+          ),
+        );
+      case 'pre':
+        return _codeBlock(el, base);
+      case 'hr':
+        return Container(height: 1, color: lx.border);
+      case 'table':
+        return _table(el, base);
+      default:
+        // Unknown block containers: render their content in place.
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: _interleave(
+            blocks(children, base: base, depth: depth, align: align),
+            _kBlockGap,
+          ),
+        );
+    }
+  }
+
+  Widget _paragraph(List<md.Node> nodes, TextStyle base, TextAlign align) =>
+      Text.rich(
+        TextSpan(children: _spans(nodes, base)),
+        style: base,
+        textAlign: align,
+      );
+
+  Widget _heading(
+    String tag,
+    List<md.Node> nodes,
+    TextStyle base,
+    TextAlign align,
+  ) {
+    final size = base.fontSize ?? 15;
+    final factor = switch (tag) {
+      'h1' => 1.35,
+      'h2' => 1.2,
+      'h3' => 1.1,
+      'h5' => 0.95,
+      _ => 1.0,
+    };
+    return Text.rich(
+      TextSpan(children: _spans(nodes, base)),
+      style: base.copyWith(
+        fontSize: size * factor,
+        fontWeight: FontWeight.w700,
+        height: 1.3,
+      ),
+      textAlign: align,
+    );
+  }
+
+  Widget _list(md.Element el, {required TextStyle base, required int depth}) {
+    final ordered = el.tag == 'ol';
+    final start = int.tryParse(el.attributes['start'] ?? '') ?? 1;
+    final items = (el.children ?? const <md.Node>[])
+        .whereType<md.Element>()
+        .where((n) => n.tag == 'li')
+        .toList();
+    if (items.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _interleave(
+          blocks(
+            el.children ?? const [],
+            base: base,
+            depth: depth,
+            align: TextAlign.start,
+          ),
+          _kBlockGap,
+        ),
+      );
+    }
+
+    final size = base.fontSize ?? 15;
+    final bullets = const ['•', '◦', '▪'];
+    final bullet = bullets[depth % bullets.length];
+    final labels = [
+      for (var i = 0; i < items.length; i++) ordered ? '${start + i}.' : bullet,
+    ];
+    final markerWidth = ordered
+        ? size *
+                  0.62 *
+                  labels.map((l) => l.length).reduce((a, b) => a > b ? a : b) +
+              size * 0.5
+        : size * 1.4;
+
+    final rows = <Widget>[];
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final checked = _taskState(item);
+      final marker = checked == null ? labels[i] : (checked ? '☑' : '☐');
+      final content = checked == null
+          ? (item.children ?? const <md.Node>[])
+          : _stripCheckbox(item);
+      rows.add(
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: markerWidth,
+              child: Text(
+                marker,
+                style: base,
+                textAlign: ordered && checked == null
+                    ? TextAlign.end
+                    : TextAlign.start,
+              ),
+            ),
+            SizedBox(width: size * 0.4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: _interleave(
+                  blocks(
+                    content,
+                    base: base,
+                    depth: depth + 1,
+                    align: TextAlign.start,
+                  ),
+                  _kItemGap,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.only(left: depth == 0 ? 0 : size * 0.5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _interleave(rows, _kItemGap),
+      ),
+    );
+  }
+
+  /// Checkbox state of a task list item, or null for a plain item.
+  bool? _taskState(md.Element item) {
+    final children = item.children ?? const <md.Node>[];
+    if (children.isEmpty) return null;
+    final first = children.first;
+    if (first is md.Element && first.tag == 'input') {
+      return first.attributes.containsKey('checked');
+    }
+    if (first is md.Element &&
+        first.tag == 'p' &&
+        (first.children?.isNotEmpty ?? false)) {
+      final inner = first.children!.first;
+      if (inner is md.Element && inner.tag == 'input') {
+        return inner.attributes.containsKey('checked');
+      }
+    }
+    return null;
+  }
+
+  /// Item content with the leading checkbox removed.
+  List<md.Node> _stripCheckbox(md.Element item) {
+    final children = List<md.Node>.of(item.children ?? const <md.Node>[]);
+    final first = children.first;
+    if (first is md.Element && first.tag == 'input') {
+      children.removeAt(0);
+    } else if (first is md.Element && first.tag == 'p') {
+      final kids = List<md.Node>.of(first.children ?? const <md.Node>[]);
+      kids.removeAt(0);
+      children[0] = md.Element('p', kids);
+    }
+    return children;
+  }
+
+  Widget _codeBlock(md.Element pre, TextStyle base) {
+    var code = pre.textContent;
+    if (code.endsWith('\n')) code = code.substring(0, code.length - 1);
+    return Container(
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      padding: const EdgeInsets.all(LxSpace.md),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Text(code, style: _mono(base).copyWith(color: lx.text)),
+      ),
+    );
+  }
+
+  Widget _table(md.Element table, TextStyle base) {
+    final rows = <md.Element>[];
+    var headerCount = 0;
+    for (final section in (table.children ?? const <md.Node>[])) {
+      if (section is! md.Element) continue;
+      if (section.tag == 'tr') {
+        rows.add(section);
+      } else if (section.tag == 'thead' || section.tag == 'tbody') {
+        if (section.tag == 'thead') headerCount = rows.length + 1;
+        rows.addAll(
+          (section.children ?? const <md.Node>[]).whereType<md.Element>().where(
+            (n) => n.tag == 'tr',
+          ),
+        );
+      }
+    }
+    if (rows.isEmpty) return const SizedBox.shrink();
+
+    final columns = rows
+        .map((r) => (r.children ?? const <md.Node>[]).length)
+        .reduce((a, b) => a > b ? a : b);
+    final size = base.fontSize ?? 15;
+    final cellPadding = EdgeInsets.symmetric(
+      horizontal: size * 0.7,
+      vertical: size * 0.45,
+    );
+
+    final tableRows = <TableRow>[];
+    for (var r = 0; r < rows.length; r++) {
+      final isHeader = r < headerCount;
+      final cells = (rows[r].children ?? const <md.Node>[])
+          .whereType<md.Element>()
+          .toList();
+      tableRows.add(
+        TableRow(
+          decoration: isHeader ? BoxDecoration(color: lx.surfaceMuted) : null,
+          children: [
+            for (var c = 0; c < columns; c++)
+              Padding(
+                padding: cellPadding,
+                child: Text.rich(
+                  TextSpan(
+                    children: c < cells.length
+                        ? _spans(cells[c].children ?? const [], base)
+                        : const [],
+                  ),
+                  style: isHeader
+                      ? base.copyWith(fontWeight: FontWeight.w700)
+                      : base,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+          border: TableBorder.all(color: lx.border),
+          defaultVerticalAlignment: TableCellVerticalAlignment.top,
+          children: tableRows,
+        ),
+      ),
+    );
+  }
+
+  List<InlineSpan> _spans(List<md.Node> nodes, TextStyle base) {
+    final out = <InlineSpan>[];
+    for (final node in nodes) {
+      if (node is md.Text) {
+        out.add(TextSpan(text: node.text));
+        continue;
+      }
+      if (node is! md.Element) {
+        out.add(TextSpan(text: node.textContent));
+        continue;
+      }
+      final children = node.children ?? const <md.Node>[];
+      switch (node.tag) {
+        case 'br':
+          out.add(const TextSpan(text: '\n'));
+        case 'input':
+        case 'img':
+          // Checkboxes are drawn by the list; images are normalized to text.
+          break;
+        case 'strong':
+          out.add(
+            TextSpan(
+              style: const TextStyle(fontWeight: FontWeight.w700),
+              children: _spans(children, base),
+            ),
+          );
+        case 'em':
+          out.add(
+            TextSpan(
+              style: const TextStyle(fontStyle: FontStyle.italic),
+              children: _spans(children, base),
+            ),
+          );
+        case 'del':
+          out.add(
+            TextSpan(
+              style: const TextStyle(decoration: TextDecoration.lineThrough),
+              children: _spans(children, base),
+            ),
+          );
+        case 'a':
+          out.add(
+            TextSpan(
+              style: TextStyle(
+                color: lx.accent,
+                decoration: TextDecoration.underline,
+                decorationColor: lx.accent,
+              ),
+              children: _spans(children, base),
+            ),
+          );
+        case 'code':
+          out.add(
+            TextSpan(
+              text: node.textContent,
+              style: _mono(base).copyWith(backgroundColor: lx.surfaceMuted),
+            ),
+          );
+        default:
+          out.add(TextSpan(children: _spans(children, base)));
+      }
+    }
+    return out;
+  }
+
+  TextStyle _mono(TextStyle base) => base.copyWith(
+    fontFamily: 'monospace',
+    fontFamilyFallback: [..._monoFallback, ...?base.fontFamilyFallback],
+    fontSize: (base.fontSize ?? 15) * 0.92,
+  );
+}
