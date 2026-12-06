@@ -28,6 +28,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 划词翻译: opened from the system text selection menu. Its own Flutter
+             engine runs captureMain (lib/main.dart). -->
+        <activity android:name=".CaptureActivity" android:label="LingoX 翻译" android:exported="true"
+          android:theme="@style/CaptureTheme" android:taskAffinity="" android:excludeFromRecents="true"
+          android:launchMode="standard" android:windowSoftInputMode="adjustResize"
+          android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+          android:hardwareAccelerated="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

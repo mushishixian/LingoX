@@ -163,7 +163,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
                 if (nextPhone) {
                   await WindowControls.setSize(400, 860);
                 } else {
-                  await WindowControls.setSize(1200, 800);
+                  await WindowControls.setSize(1280, 800);
                 }
                 await _refreshMaximized();
               },

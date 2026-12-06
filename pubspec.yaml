@@ -26,3 +26,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/lingox_logo.png
+    - assets/dict/ecdict_lite.tsv
+    - assets/dict/ecdict_forms.tsv
+    - assets/dict/LICENSE_ECDICT.txt

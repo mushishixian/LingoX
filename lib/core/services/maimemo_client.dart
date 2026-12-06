@@ -22,6 +22,11 @@ class MaiMemoTestResult {
 class MaiMemoClient {
   final Queue<DateTime> _recentRequests = Queue<DateTime>();
 
+  /// Injectable clock for the local rate limiter (tests pass a fake).
+  final DateTime Function() _clock;
+
+  MaiMemoClient({DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+
   String resolveBaseUrl(AppSettings settings) {
     final custom = settings.maimemoBaseUrl.trim().replaceAll(
       RegExp(r'/+$'),
@@ -31,14 +36,22 @@ class MaiMemoClient {
     return kIsWeb ? 'http://localhost:18081' : 'https://open.maimemo.com';
   }
 
+  /// Local guard against the official limits (20/10 s, 40/60 s, 2000/5 h):
+  /// at most 15 requests per 10 s and 35 per 60 s.
   void _enforceRateLimit() {
-    final now = DateTime.now();
+    final now = _clock();
     while (_recentRequests.isNotEmpty &&
-        now.difference(_recentRequests.first) > const Duration(seconds: 10)) {
+        now.difference(_recentRequests.first) > const Duration(seconds: 60)) {
       _recentRequests.removeFirst();
     }
-    if (_recentRequests.length >= 15) {
+    final inLast10s = _recentRequests
+        .where((t) => now.difference(t) <= const Duration(seconds: 10))
+        .length;
+    if (inLast10s >= 15) {
       throw StateError('触发本地频控保护（10秒内最多15次），请稍后再试');
+    }
+    if (_recentRequests.length >= 35) {
+      throw StateError('触发本地频控保护（60秒内最多35次），请稍后再试');
     }
     _recentRequests.addLast(now);
   }
@@ -48,6 +61,19 @@ class MaiMemoClient {
     'Content-Type': 'application/json',
     'Authorization': 'Bearer ${token.trim()}',
   };
+
+  /// Formats one entry of the API `errors` array: prefers `info`, then `msg`,
+  /// then `code`. Plain strings are used as-is.
+  static String _formatError(Object? error) {
+    if (error is Map) {
+      for (final key in const ['info', 'msg', 'code']) {
+        final value = error[key]?.toString().trim() ?? '';
+        if (value.isNotEmpty) return value;
+      }
+      return '';
+    }
+    return error?.toString().trim() ?? '';
+  }
 
   Future<Map<String, dynamic>> _request(
     AppSettings settings,
@@ -74,13 +100,21 @@ class MaiMemoClient {
           .timeout(const Duration(seconds: 15));
     }
 
-    final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    final Map<String, dynamic> decoded;
+    try {
+      decoded = jsonDecode(res.body) as Map<String, dynamic>;
+    } on FormatException {
+      throw StateError('请求失败 (HTTP ${res.statusCode})');
+    }
     if (res.statusCode < 200 ||
         res.statusCode >= 300 ||
         decoded['success'] == false) {
-      final errs =
-          (decoded['errors'] as List?)?.join('; ') ?? 'HTTP ${res.statusCode}';
-      throw StateError(errs.isEmpty ? '请求失败 (${res.statusCode})' : errs);
+      final errs = (decoded['errors'] as List?)
+              ?.map(_formatError)
+              .where((e) => e.isNotEmpty)
+              .join('; ') ??
+          '';
+      throw StateError(errs.isEmpty ? '请求失败 (HTTP ${res.statusCode})' : errs);
     }
     return (decoded['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
   }
@@ -158,18 +192,132 @@ class MaiMemoClient {
   ) async {
     final clean = spelling.trim();
     if (clean.isEmpty) return null;
-    final encoded = Uri.encodeQueryComponent(clean);
+    final found = await _lookupVocabs(settings, [clean]);
+    return found[clean.toLowerCase()];
+  }
+
+  /// Trims, drops empties and de-duplicates case-insensitively, keeping the
+  /// first spelling seen.
+  static List<String> _uniqueSpellings(List<String> spellings) {
+    final seen = <String>{};
+    final unique = <String>[];
+    for (final raw in spellings) {
+      final clean = raw.trim();
+      if (clean.isEmpty) continue;
+      if (seen.add(clean.toLowerCase())) unique.add(clean);
+    }
+    return unique;
+  }
+
+  /// Batch lookup via `memo/vocabulary/query` (chunks of 1000). Unknown
+  /// spellings are absent from the result. Keys are lower-cased spellings.
+  Future<Map<String, MaiMemoVocab>> _lookupVocabs(
+    AppSettings settings,
+    List<String> spellings,
+  ) async {
+    final unique = _uniqueSpellings(spellings);
+    final found = <String, MaiMemoVocab>{};
+    for (var start = 0; start < unique.length; start += 1000) {
+      final chunk = unique.skip(start).take(1000).toList();
+      final data = await _request(
+        settings,
+        'POST',
+        '/open/api/v1/memo/vocabulary/query',
+        body: {'spellings': chunk},
+      );
+      final list = data['voc'] as List? ?? const [];
+      for (final raw in list) {
+        final m = raw as Map<String, dynamic>;
+        final id = m['id']?.toString() ?? '';
+        final spelling = m['spelling']?.toString().trim() ?? '';
+        if (id.isEmpty || spelling.isEmpty) continue;
+        found[spelling.toLowerCase()] = MaiMemoVocab(
+          id: id,
+          spelling: spelling,
+        );
+      }
+    }
+    return found;
+  }
+
+  /// Batch lookup of vocabulary ids. Returns lower-cased spelling -> id;
+  /// spellings unknown to 墨墨 are absent.
+  Future<Map<String, String>> lookupVocabularyIds(
+    AppSettings settings,
+    List<String> spellings,
+  ) async {
+    final vocs = await _lookupVocabs(settings, spellings);
+    return {for (final e in vocs.entries) e.key: e.value.id};
+  }
+
+  /// Looks up [spellings] (one query request), then adds the found words to
+  /// the study plan (one add_words request per 1000 ids).
+  Future<AddWordsReport> addWordsBySpelling(
+    AppSettings settings,
+    List<String> spellings, {
+    bool advance = false,
+  }) async {
+    final unique = _uniqueSpellings(spellings);
+    if (unique.isEmpty) {
+      return const AddWordsReport(
+        requested: 0,
+        found: 0,
+        added: 0,
+        notFound: <String>[],
+      );
+    }
+    final vocs = await _lookupVocabs(settings, unique);
+    final ids = <String>{};
+    final notFound = <String>[];
+    for (final s in unique) {
+      final voc = vocs[s.toLowerCase()];
+      if (voc == null) {
+        notFound.add(s);
+      } else {
+        ids.add(voc.id);
+      }
+    }
+    final idList = ids.toList();
+    var added = 0;
+    for (var start = 0; start < idList.length; start += 1000) {
+      added += await addWordsToStudy(
+        settings,
+        idList.skip(start).take(1000).toList(),
+        advance: advance,
+      );
+    }
+    return AddWordsReport(
+      requested: unique.length,
+      found: ids.length,
+      added: added,
+      notFound: notFound,
+    );
+  }
+
+  /// Returns up to [limit] non-empty note texts the user wrote for [spelling].
+  /// Returns [] (after one lookup request) when the word is unknown.
+  Future<List<String>> getMyNotes(
+    AppSettings settings,
+    String spelling, {
+    int limit = 10,
+  }) async {
+    final clean = spelling.trim();
+    if (clean.isEmpty || limit <= 0) return const [];
+    final voc = (await _lookupVocabs(settings, [clean]))[clean.toLowerCase()];
+    if (voc == null) return const [];
     final data = await _request(
       settings,
       'GET',
-      '/open/api/v1/memo/vocabulary?spelling=$encoded',
+      '/open/api/v1/memo/notes?voc_id=${Uri.encodeQueryComponent(voc.id)}',
     );
-    final voc = data['voc'] as Map<String, dynamic>?;
-    if (voc == null) return null;
-    return MaiMemoVocab(
-      id: voc['id']?.toString() ?? '',
-      spelling: voc['spelling']?.toString() ?? clean,
-    );
+    final list = data['notes'] as List? ?? const [];
+    final notes = <String>[];
+    for (final raw in list) {
+      if (notes.length >= limit) break;
+      final text = (raw as Map<String, dynamic>)['note']?.toString().trim() ?? '';
+      if (text.isNotEmpty) notes.add(text);
+    }
+    return notes;
   }
 
   Future<int> addWordsToStudy(
@@ -192,27 +340,42 @@ class MaiMemoClient {
     return (data['added_count'] as num?)?.toInt() ?? 0;
   }
 
+  /// Lists notepads. The API caps `limit` at 10 per request, so this pages
+  /// through with `limit=10&offset=N`, stopping at a short or empty page.
+  /// [limit] is the total maximum (default 100, at most 10 pages).
   Future<List<MaiMemoNotepad>> listNotepads(
     AppSettings settings, {
-    int limit = 20,
+    int limit = 100,
   }) async {
-    final data = await _request(
-      settings,
-      'GET',
-      '/open/api/v1/memo/notepads?limit=$limit',
-    );
-    final list = data['notepads'] as List? ?? [];
-    return list.map((raw) {
-      final m = raw as Map<String, dynamic>;
-      return MaiMemoNotepad(
-        id: m['id']?.toString() ?? '',
-        title: m['title']?.toString() ?? '',
-        brief: m['brief']?.toString() ?? '',
-        status: m['status']?.toString() ?? '',
-        tags:
-            (m['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+    const pageSize = 10;
+    const maxPages = 10;
+    final maxTotal = limit.clamp(1, pageSize * maxPages).toInt();
+    final notepads = <MaiMemoNotepad>[];
+    for (var page = 0; page < maxPages && notepads.length < maxTotal; page++) {
+      final data = await _request(
+        settings,
+        'GET',
+        '/open/api/v1/memo/notepads?limit=$pageSize&offset=${page * pageSize}',
       );
-    }).toList();
+      final list = data['notepads'] as List? ?? [];
+      for (final raw in list) {
+        if (notepads.length >= maxTotal) break;
+        final m = raw as Map<String, dynamic>;
+        notepads.add(
+          MaiMemoNotepad(
+            id: m['id']?.toString() ?? '',
+            title: m['title']?.toString() ?? '',
+            brief: m['brief']?.toString() ?? '',
+            status: m['status']?.toString() ?? '',
+            tags:
+                (m['tags'] as List?)?.map((e) => e.toString()).toList() ??
+                const [],
+          ),
+        );
+      }
+      if (list.length < pageSize) break;
+    }
+    return notepads;
   }
 
   Future<void> createPhrase(
@@ -366,17 +529,106 @@ class MaiMemoClient {
     );
   }
 
-  Future<List<MaiMemoStudyRecord>> queryStudyRecords(
-    AppSettings settings, {
-    String? tag,
-    int limit = 20,
-  }) async {
+  static const _beijingOffset = Duration(hours: 8);
+
+  /// The Beijing (UTC+8) calendar day containing [instant], as a UTC-midnight
+  /// DateTime so that day arithmetic is exact.
+  static DateTime _beijingDay(DateTime instant) {
+    final shifted = instant.toUtc().add(_beijingOffset);
+    return DateTime.utc(shifted.year, shifted.month, shifted.day);
+  }
+
+  /// Formats [day] as `yyyy-MM-ddTHH:mm:ss+08:00` at 00:00:00 (start of day)
+  /// or 23:59:59 (end of day) Beijing time.
+  static String _beijingStamp(DateTime day, {required bool endOfDay}) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    final date =
+        '${day.year.toString().padLeft(4, '0')}-${two(day.month)}-${two(day.day)}';
+    final time = endOfDay ? '23:59:59' : '00:00:00';
+    return '${date}T$time+08:00';
+  }
+
+  Future<int> _countStudyRecords(
+    AppSettings settings,
+    Map<String, dynamic> filter,
+  ) async {
     final data = await _request(
       settings,
       'POST',
       '/open/api/v1/memo/study/query_study_records',
-      body: {if (tag != null && tag.isNotEmpty) 'tags': tag, 'limit': limit},
+      body: {...filter, 'as_count': true},
     );
+    return (data['count'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Today's progress plus plan-wide and upcoming due counts. Due windows are
+  /// Beijing calendar days: tomorrow, and tomorrow through the next 7 days.
+  Future<MaiMemoPlanSummary> getPlanSummary(
+    AppSettings settings, {
+    DateTime? now,
+  }) async {
+    final progressData = await _request(
+      settings,
+      'POST',
+      '/open/api/v1/memo/study/get_study_progress',
+      body: {},
+    );
+    final p = progressData['progress'] as Map<String, dynamic>? ?? {};
+
+    final today = _beijingDay(now ?? DateTime.now());
+    final tomorrow = today.add(const Duration(days: 1));
+    final weekEnd = tomorrow.add(const Duration(days: 6));
+
+    final planTotal = await _countStudyRecords(settings, const {});
+    final dueTomorrow = await _countStudyRecords(settings, {
+      'next_study_date': {
+        'start': _beijingStamp(tomorrow, endOfDay: false),
+        'end': _beijingStamp(tomorrow, endOfDay: true),
+      },
+    });
+    final dueNext7Days = await _countStudyRecords(settings, {
+      'next_study_date': {
+        'start': _beijingStamp(tomorrow, endOfDay: false),
+        'end': _beijingStamp(weekEnd, endOfDay: true),
+      },
+    });
+
+    return MaiMemoPlanSummary(
+      todayFinished: (p['finished'] as num?)?.toInt() ?? 0,
+      todayTotal: (p['total'] as num?)?.toInt() ?? 0,
+      dueTomorrow: dueTomorrow,
+      dueNext7Days: dueNext7Days,
+      planTotal: planTotal,
+    );
+  }
+
+  /// Study records due between today and today + [days] (Beijing time).
+  Future<List<MaiMemoStudyRecord>> getUpcomingWords(
+    AppSettings settings, {
+    int days = 3,
+    int limit = 20,
+    DateTime? now,
+  }) async {
+    final today = _beijingDay(now ?? DateTime.now());
+    final end = today.add(Duration(days: days));
+    final data = await _request(
+      settings,
+      'POST',
+      '/open/api/v1/memo/study/query_study_records',
+      body: {
+        'next_study_date': {
+          'start': _beijingStamp(today, endOfDay: false),
+          'end': _beijingStamp(end, endOfDay: true),
+        },
+        'limit': limit,
+      },
+    );
+    return _parseStudyRecords(data);
+  }
+
+  static List<MaiMemoStudyRecord> _parseStudyRecords(
+    Map<String, dynamic> data,
+  ) {
     final rawList =
         (data['study_records'] as List?) ??
         (data['records'] as List?) ??
@@ -395,5 +647,19 @@ class MaiMemoClient {
         })
         .where((e) => e.spelling.isNotEmpty)
         .toList();
+  }
+
+  Future<List<MaiMemoStudyRecord>> queryStudyRecords(
+    AppSettings settings, {
+    String? tag,
+    int limit = 20,
+  }) async {
+    final data = await _request(
+      settings,
+      'POST',
+      '/open/api/v1/memo/study/query_study_records',
+      body: {if (tag != null && tag.isNotEmpty) 'tags': tag, 'limit': limit},
+    );
+    return _parseStudyRecords(data);
   }
 }

@@ -1,0 +1,278 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:lingox/core/platform/capture_channel.dart';
+import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/features/capture/capture_card.dart';
+
+/// Popup size in logical pixels; the native side sizes and places the window
+/// (see windows/runner) from the monitor's DPI.
+const int capturePopupWidth = 420;
+const int capturePopupHeight = 460;
+
+/// 划词翻译 state on the main engine: global hotkeys, whether the popup
+/// window is open, and the actions it triggers. The popup itself is a
+/// separate native window with its own engine (capture_window_app.dart);
+/// native owns its focus, pin and click-away behaviour. Off Windows the
+/// native calls are no-ops, so [open] and [close] still work as plain state
+/// (used by tests).
+class CaptureService extends ChangeNotifier {
+  CaptureService(this.controller);
+
+  final AppController controller;
+
+  bool _started = false;
+  bool _disposed = false;
+  bool _suspended = false;
+  bool _isOpen = false;
+  bool _capturing = false;
+  Map<String, bool> _hotkeyStatus = const {};
+
+  /// Settings key the hotkeys were last registered for; null means never.
+  String? _appliedKey;
+
+  /// Same for the double-click hook.
+  String? _appliedDoubleClickKey;
+
+  StreamSubscription<String>? _hotkeySub;
+  StreamSubscription<({int x, int y})>? _doubleClickSub;
+  StreamSubscription<void>? _popupClosedSub;
+  StreamSubscription<String>? _popupOpenInQuerySub;
+
+  bool get isSupported => CaptureChannel.isSupported;
+
+  /// Hotkey id ('selection' | 'clipboard' | 'input') -> registered OK. Only
+  /// ids with a non-empty accelerator appear.
+  Map<String, bool> get hotkeyStatus => Map.unmodifiable(_hotkeyStatus);
+
+  /// True from [open] until the popup reports it was hidden.
+  bool get isOpen => _isOpen;
+
+
+  /// Registers the hotkeys and starts listening to the native events and to
+  /// settings changes. Does nothing on non-Windows platforms.
+  Future<void> start() async {
+    if (_started || _disposed) return;
+    _started = true;
+    controller.addListener(_onControllerChanged);
+    CaptureChannel.onPopupSaveCard = _saveCardFromPopup;
+    _hotkeySub = CaptureChannel.hotkeys.listen(_onHotkey);
+    _doubleClickSub = CaptureChannel.doubleClicks.listen(
+      (_) => unawaited(_translateDoubleClick()),
+    );
+    _popupClosedSub = CaptureChannel.popupClosed.listen(
+      (_) => _setOpen(false),
+    );
+    _popupOpenInQuerySub = CaptureChannel.popupOpenInQuery.listen(
+      _onPopupOpenInQuery,
+    );
+    await applyHotkeys();
+    await applyDoubleClick();
+  }
+
+  /// Settings key the double-click hook was last applied for.
+  String _doubleClickKey() {
+    final s = controller.settings;
+    return [
+      s.captureEnabled,
+      s.captureDoubleClick,
+      s.captureDoubleClickModifier,
+    ].join('|');
+  }
+
+  /// (Re)installs the double-click hook from the current settings. Off while
+  /// the hotkey recorder is open, like the hotkeys.
+  Future<void> applyDoubleClick() async {
+    _appliedDoubleClickKey = _doubleClickKey();
+    final s = controller.settings;
+    await CaptureChannel.setDoubleClick(
+      enabled: s.captureEnabled && s.captureDoubleClick && !_suspended,
+      modifier: s.captureDoubleClickModifier,
+    );
+  }
+
+  /// Hotkeys that should be registered for the current settings.
+  String _settingsKey() {
+    final s = controller.settings;
+    return [
+      s.captureEnabled,
+      s.captureHotkey,
+      s.captureClipboardHotkey,
+      s.captureInputHotkey,
+    ].join('|');
+  }
+
+  /// (Re)registers the hotkeys from the current settings. With capture
+  /// disabled, or while suspended, none are registered.
+  Future<void> applyHotkeys() async {
+    _appliedKey = _settingsKey();
+    final s = controller.settings;
+    final hotkeys = <CaptureHotkey>[];
+    if (s.captureEnabled && !_suspended) {
+      if (s.captureHotkey.trim().isNotEmpty) {
+        hotkeys.add(CaptureHotkey('selection', s.captureHotkey));
+      }
+      if (s.captureClipboardHotkey.trim().isNotEmpty) {
+        hotkeys.add(CaptureHotkey('clipboard', s.captureClipboardHotkey));
+      }
+      if (s.captureInputHotkey.trim().isNotEmpty) {
+        hotkeys.add(CaptureHotkey('input', s.captureInputHotkey));
+      }
+    }
+    final status = await CaptureChannel.registerHotkeys(hotkeys);
+    if (_disposed) return;
+    _hotkeyStatus = status;
+    notifyListeners();
+  }
+
+  /// Unregisters all hotkeys, e.g. while the settings page records a new
+  /// shortcut.
+  Future<void> suspendHotkeys() async {
+    _suspended = true;
+    // Both native calls go out together so the recorder opens without waiting
+    // for the second one.
+    final registering = CaptureChannel.registerHotkeys(const []);
+    final doubleClick = applyDoubleClick();
+    final status = await registering;
+    await doubleClick;
+    if (_disposed) return;
+    _hotkeyStatus = status;
+    notifyListeners();
+  }
+
+  Future<void> resumeHotkeys() async {
+    _suspended = false;
+    await Future.wait([applyHotkeys(), applyDoubleClick()]);
+  }
+
+  /// Shows the popup with [text] ('' = input mode).
+  Future<void> open({String text = ''}) async {
+    _setOpen(true);
+    await CaptureChannel.showPopup(
+      text: text,
+      settingsJson: jsonEncode(controller.settings.toJson()),
+      position: controller.settings.capturePosition,
+      closeOnBlur: controller.settings.captureCloseOnBlur,
+    );
+  }
+
+  /// Hides the popup and gives focus back to the previous app.
+  Future<void> close() async {
+    _setOpen(false);
+    await CaptureChannel.hidePopup(restoreFocus: true);
+  }
+
+  void _setOpen(bool value) {
+    if (_isOpen == value) return;
+    _isOpen = value;
+    notifyListeners();
+  }
+
+  Future<void> saveCard(CaptureCardDraft d) async {
+    await controller.repository.addStudyCard(
+      source: 'capture',
+      sourceLabel: '划词翻译',
+      category: d.category,
+      front: d.front,
+      back: d.back,
+      typingAnswer: d.typingAnswer,
+    );
+    controller.notifyCardsChanged();
+  }
+
+  Future<void> _saveCardFromPopup(String draftJson) {
+    final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
+    return saveCard(CaptureCardDraft.fromJson(decoded));
+  }
+
+  /// Native has already hidden the popup and shown the main window; this
+  /// opens the AI查询 tab with [text] in its input, not sent.
+  void _onPopupOpenInQuery(String text) {
+    _setOpen(false);
+    controller.setTab(LxTabs.query);
+    controller.setQueryDraft(text);
+  }
+
+  void _onControllerChanged() {
+    if (_settingsKey() != _appliedKey) {
+      unawaited(applyHotkeys());
+    }
+    if (_doubleClickKey() != _appliedDoubleClickKey) {
+      unawaited(applyDoubleClick());
+    }
+  }
+
+  void _onHotkey(String id) {
+    switch (id) {
+      case 'selection':
+        unawaited(_translateSelection());
+      case 'clipboard':
+        unawaited(_translateClipboard());
+      case 'input':
+        unawaited(_isOpen ? close() : open());
+    }
+  }
+
+  Future<void> _translateSelection() async {
+    // Native hides a visible popup itself, so the copy reaches the user's app.
+    final sel = await CaptureChannel.captureSelection(
+      restoreClipboard: controller.settings.captureRestoreClipboard,
+    );
+    debugPrint(
+      '[capture] hotkey=selection method=${sel.method} chars=${sel.text.length}',
+    );
+    await open(text: sel.text.trim());
+  }
+
+  /// A double-click in another app: capture the word it selected and open
+  /// the popup with it (replacing an open popup's text). Ignored while a
+  /// previous double-click capture is still running.
+  Future<void> _translateDoubleClick() async {
+    if (_capturing) return;
+    _capturing = true;
+    try {
+      final sel = await CaptureChannel.captureSelection(
+        restoreClipboard: controller.settings.captureRestoreClipboard,
+        source: 'doubleClick',
+      );
+      final text = sel.text.trim();
+      debugPrint(
+        '[capture] doubleClick method=${sel.method} chars=${text.length}',
+      );
+      // Not a word (or a whole paragraph): no popup, and never input mode.
+      if (text.isEmpty || text.runes.length > 60) return;
+      await open(text: text);
+    } finally {
+      _capturing = false;
+    }
+  }
+
+  Future<void> _translateClipboard() async {
+    String text = '';
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      text = data?.text?.trim() ?? '';
+    } catch (_) {}
+    debugPrint(
+      '[capture] hotkey=clipboard method=clipboard chars=${text.length}',
+    );
+    await open(text: text);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    if (_started) controller.removeListener(_onControllerChanged);
+    if (CaptureChannel.onPopupSaveCard == _saveCardFromPopup) {
+      CaptureChannel.onPopupSaveCard = null;
+    }
+    _hotkeySub?.cancel();
+    _doubleClickSub?.cancel();
+    _popupClosedSub?.cancel();
+    _popupOpenInQuerySub?.cancel();
+    super.dispose();
+  }
+}

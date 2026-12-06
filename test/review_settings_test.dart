@@ -29,6 +29,9 @@ Future<AppController> _pump(
 
   final controller = AppController(repository: LocalFallbackRepository.inMemory());
   await controller.initialize();
+  await controller.updateSettings(
+    controller.settings.copyWith(ankiEnabled: true),
+  );
   controller.setTab(LxTabs.settings);
 
   await tester.pumpWidget(LingoXApp(controller: controller));
@@ -41,7 +44,11 @@ void main() {
     WidgetTester tester,
   ) async {
     final controller = await _pump(tester, size: const Size(1280, 800));
-    await _tapText(tester, '卡片复习');
+    // The sidebar now also has a 卡片复习 item; the settings row is the last one.
+    await tester.ensureVisible(find.text('卡片复习').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('卡片复习').last);
+    await tester.pumpAndSettle();
 
     // Retention chip saves immediately and refreshes the custom field.
     await _tapText(tester, '0.85');

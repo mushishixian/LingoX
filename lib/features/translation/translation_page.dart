@@ -8,57 +8,49 @@ import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
-class _TranslationPrompt {
-  final String level;
-  final String direction;
-  final String source;
-  final String reference;
-
-  const _TranslationPrompt({
-    required this.level,
-    required this.direction,
-    required this.source,
-    required this.reference,
-  });
-}
-
 const _builtInPrompts = [
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-0',
     level: 'B1',
     direction: 'zh2en',
     source: '每天坚持十五分钟的沉浸式练习，比周末突击三小时更有效。',
     reference:
         'Committing to fifteen minutes of immersive practice every day is more effective than cramming for three hours on the weekend.',
   ),
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-1',
     level: 'B2',
     direction: 'zh2en',
     source: '请详细说明一下你们是如何精简这个工作流程的。',
     reference:
         'Could you elaborate on how your team streamlined this workflow?',
   ),
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-2',
     level: 'B2',
     direction: 'en2zh',
     source:
         'Understanding cultural nuances helps you sound much more natural in daily conversations.',
     reference: '理解文化上的细微差别，能让你在日常对话中听起来更地道自然。',
   ),
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-3',
     level: 'B1',
     direction: 'en2zh',
     source:
         'Making mistakes is an inevitable part of building fluency, so keep your momentum alive.',
     reference: '犯错是提升流利度过程中不可避免的一部分，因此要保持学习势头。',
   ),
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-4',
     level: 'C1',
     direction: 'zh2en',
     source: '把数据保存在本地数据库里，可以明显降低网络延迟并保护用户隐私。',
     reference:
         'Storing data in a local database noticeably reduces network latency and protects user privacy.',
   ),
-  _TranslationPrompt(
+  TranslationPrompt(
+    id: 'builtin-5',
     level: 'A2',
     direction: 'zh2en',
     source: '我每天早上喝完咖啡后都会复习二十个英文单词。',
@@ -66,6 +58,145 @@ const _builtInPrompts = [
         'I review twenty English words every morning after drinking coffee.',
   ),
 ];
+
+const _genLevels = ['A2', 'B1', 'B2', 'C1'];
+const _genCounts = [1, 3, 5, 10];
+
+/// Options chosen in the "AI 出题" sheet.
+class _GenOptions {
+  final String direction;
+  final String level;
+  final int count;
+  final String topic;
+
+  const _GenOptions({
+    required this.direction,
+    required this.level,
+    required this.count,
+    required this.topic,
+  });
+}
+
+/// One question inside a 题组 (multi-question set), with its own answer box
+/// and grading state.
+class _SetItem {
+  final TranslationPrompt prompt;
+  final TextEditingController ctrl = TextEditingController();
+  WritingCorrectionResult? result;
+  String? gradedText; // raw text that produced [result]
+  bool grading = false;
+  bool failed = false;
+
+  _SetItem(this.prompt);
+}
+
+/// Form shown in the "AI 出题" sheet. Pops with the chosen [_GenOptions].
+class _GenerateSheet extends StatefulWidget {
+  final _GenOptions initial;
+
+  const _GenerateSheet({required this.initial});
+
+  @override
+  State<_GenerateSheet> createState() => _GenerateSheetState();
+}
+
+class _GenerateSheetState extends State<_GenerateSheet> {
+  late String _direction = widget.initial.direction;
+  late String _level = widget.initial.level;
+  late int _count = widget.initial.count;
+  late final TextEditingController _topicCtrl = TextEditingController(
+    text: widget.initial.topic,
+  );
+
+  @override
+  void dispose() {
+    _topicCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const LxSectionTitle('方向'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            LxChip(
+              label: '中译英',
+              selected: _direction == 'zh2en',
+              onTap: () => setState(() => _direction = 'zh2en'),
+            ),
+            LxChip(
+              label: '英译中',
+              selected: _direction == 'en2zh',
+              onTap: () => setState(() => _direction = 'en2zh'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const LxSectionTitle('难度'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final level in _genLevels)
+              LxChip(
+                label: level,
+                selected: _level == level,
+                onTap: () => setState(() => _level = level),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const LxSectionTitle('题数'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final count in _genCounts)
+              LxChip(
+                label: '$count',
+                selected: _count == count,
+                onTap: () => setState(() => _count = count),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const LxSectionTitle('主题（可选）'),
+        FTextField(
+          control: FTextFieldControl.managed(controller: _topicCtrl),
+          hint: '留空则每题随机主题，如：职场、旅行、科技',
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '每次会参考你练过和生成过的题目，避免重复',
+          style: _ts(context, size: 12, color: lx.textSubtle),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 48,
+          width: double.infinity,
+          child: FButton(
+            onPress: () => Navigator.of(context).pop(
+              _GenOptions(
+                direction: _direction,
+                level: _level,
+                count: _count,
+                topic: _topicCtrl.text.trim(),
+              ),
+            ),
+            child: const Text('生成题目'),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 /// Text style helper: the forui body style with explicit size and color.
 TextStyle _ts(
@@ -102,6 +233,7 @@ class _TranslationPageState extends State<TranslationPage> {
   String _selectedLevel = '全部';
   String _direction = 'zh2en';
   int _promptIndex = 0;
+  String _currentTopic = '';
 
   bool _referenceRevealed = false;
   bool _correcting = false;
@@ -114,6 +246,18 @@ class _TranslationPageState extends State<TranslationPage> {
   List<TranslationRecord> _history = [];
   final Set<String> _addedIssueKeys = {};
   int _lastDataVersion = 0;
+
+  /// AI-generated question bank, newest first.
+  List<TranslationPrompt> _generated = [];
+  bool _generating = false;
+  _GenOptions? _lastGenOptions;
+
+  /// Open 题组 (multi-question set), or null in single-question mode.
+  List<_SetItem>? _set;
+  bool _setRevealAll = false;
+  bool _setGrading = false;
+  int _setGradeDone = 0;
+  int _setGradeTotal = 0;
 
   @override
   void initState() {
@@ -165,20 +309,62 @@ class _TranslationPageState extends State<TranslationPage> {
     _sourceController.dispose();
     _userController.dispose();
     _historySearchCtrl.dispose();
+    if (_set != null) _retireItems(_set!);
     super.dispose();
   }
 
-  List<_TranslationPrompt> get _filteredPrompts {
-    final byDirection = _builtInPrompts
-        .where((p) => p.direction == _direction)
-        .toList();
-    final pool = byDirection.isNotEmpty ? byDirection : _builtInPrompts;
+  /// Disposes the controllers of a closed set after the current frame, so the
+  /// text fields that still reference them are unmounted first.
+  void _retireItems(List<_SetItem> items) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final item in items) {
+        item.ctrl.dispose();
+      }
+    });
+  }
+
+  /// Question pool for 换一题: AI-generated bank first (newest first), then
+  /// built-ins, filtered by direction and level.
+  List<TranslationPrompt> get _filteredPrompts {
+    final all = [..._generated, ..._builtInPrompts];
+    final byDirection = all.where((p) => p.direction == _direction).toList();
+    final pool = byDirection.isNotEmpty ? byDirection : all;
     if (_selectedLevel == '全部' || _selectedLevel == '自定义') {
       return pool;
     }
     final byLevel = pool.where((p) => p.level == _selectedLevel).toList();
     return byLevel.isNotEmpty ? byLevel : pool;
   }
+
+  /// Sources the AI must not repeat for [direction]: generated bank, then
+  /// practice history (newest first), then built-ins. Deduplicated.
+  List<String> _avoidSources(String direction) {
+    final seen = <String>{};
+    final out = <String>[];
+    void add(String source) {
+      final key = TranslationPrompt.normalizeSource(source);
+      if (key.isEmpty || !seen.add(key)) return;
+      out.add(source);
+    }
+
+    for (final p in _generated) {
+      if (p.direction == direction) add(p.source);
+    }
+    for (final r in _history) {
+      if (r.direction == direction) add(r.sourceText);
+    }
+    for (final p in _builtInPrompts) {
+      if (p.direction == direction) add(p.source);
+    }
+    return out;
+  }
+
+  bool _needsGrading(_SetItem item) =>
+      item.ctrl.text.trim().isNotEmpty &&
+      (item.result == null || item.ctrl.text != item.gradedText);
+
+  /// True when leaving the set would drop typed text that was never graded.
+  bool _setHasUngraded() => _set != null && _set!.any(_needsGrading);
 
   List<TranslationRecord> get _filteredHistory {
     final query = _historySearchCtrl.text.trim().toLowerCase();
@@ -190,9 +376,10 @@ class _TranslationPageState extends State<TranslationPage> {
     }).toList();
   }
 
-  void _applyPrompt(_TranslationPrompt prompt) {
+  void _applyPrompt(TranslationPrompt prompt) {
     _sourceController.text = prompt.source;
     _currentReference = prompt.reference;
+    _currentTopic = prompt.topic;
     _userController.clear();
     _referenceRevealed = false;
     _correction = null;
@@ -202,8 +389,12 @@ class _TranslationPageState extends State<TranslationPage> {
   Future<void> _loadHistory() async {
     await _syncAddedCards();
     final records = await widget.controller.repository.listTranslationRecords();
+    final bank = await widget.controller.repository.listGeneratedPrompts();
     if (!mounted) return;
-    setState(() => _history = records);
+    setState(() {
+      _history = records;
+      _generated = bank;
+    });
   }
 
   void _selectLevel(String level) {
@@ -213,6 +404,7 @@ class _TranslationPageState extends State<TranslationPage> {
       if (level == '自定义') {
         _sourceController.clear();
         _currentReference = null;
+        _currentTopic = '';
         _userController.clear();
         _referenceRevealed = false;
         _correction = null;
@@ -243,7 +435,13 @@ class _TranslationPageState extends State<TranslationPage> {
     final pool = _filteredPrompts;
     if (pool.isEmpty) return;
     setState(() {
-      _promptIndex = (_promptIndex + 1) % pool.length;
+      // Continue from the question on screen, so the pool can change under us
+      // (bank reloads, direction switches) without skipping or repeating.
+      final current = pool.indexWhere(
+        (p) => p.source == _sourceController.text,
+      );
+      final from = current >= 0 ? current : _promptIndex;
+      _promptIndex = (from + 1) % pool.length;
       _applyPrompt(pool[_promptIndex]);
     });
   }
@@ -264,6 +462,7 @@ class _TranslationPageState extends State<TranslationPage> {
       _direction = record.direction;
       _sourceController.text = record.sourceText;
       _currentReference = record.referenceTranslation;
+      _currentTopic = '';
       _userController.text = retryMode ? '' : record.userTranslation;
       if (!retryMode &&
           (record.correctedText.isNotEmpty ||
@@ -317,6 +516,305 @@ class _TranslationPageState extends State<TranslationPage> {
       _correctedBodySnapshot = _userController.text;
     });
     await _loadHistory();
+  }
+
+  // ---------------------------------------------------------------------------
+  // AI question generation
+  // ---------------------------------------------------------------------------
+
+  _GenOptions _defaultGenOptions() {
+    final settingsLevel = widget.controller.settings.englishLevel;
+    final level = _genLevels.contains(_selectedLevel)
+        ? _selectedLevel
+        : _genLevels.contains(settingsLevel)
+        ? settingsLevel
+        : 'B1';
+    return _GenOptions(
+      direction: _direction,
+      level: level,
+      count: _lastGenOptions?.count ?? 5,
+      topic: _lastGenOptions?.topic ?? '',
+    );
+  }
+
+  Future<_GenOptions?> _pickGenOptions(_GenOptions initial) {
+    return showLxSheet<_GenOptions>(
+      context,
+      title: 'AI 出题',
+      builder: (_) => _GenerateSheet(initial: initial),
+    );
+  }
+
+  Future<void> _openGenerateSheet() async {
+    if (_generating) return;
+    final options = await _pickGenOptions(_defaultGenOptions());
+    if (options != null) await _generate(options);
+  }
+
+  /// "再来一组": same options as last time, after confirming any ungraded text.
+  Future<void> _startAnotherSet() async {
+    if (_generating) return;
+    if (!await _confirmDiscardSet()) return;
+    final options = await _pickGenOptions(
+      _lastGenOptions ?? _defaultGenOptions(),
+    );
+    if (options != null) await _generate(options);
+  }
+
+  Future<void> _generate(_GenOptions o) async {
+    if (_generating) return;
+    setState(() {
+      _generating = true;
+      _lastGenOptions = o;
+    });
+    final result = await widget.controller.aiClient.generateTranslationPrompts(
+      settings: widget.controller.settings,
+      direction: o.direction,
+      level: o.level,
+      count: o.count,
+      topic: o.topic,
+      avoid: _avoidSources(o.direction),
+    );
+    if (!mounted) return;
+    if (result.error != null || result.prompts.isEmpty) {
+      setState(() => _generating = false);
+      showFToast(context: context, title: Text(result.error ?? '生成失败，请重试'));
+      return;
+    }
+
+    final prompts = result.prompts;
+    await widget.controller.repository.addGeneratedPrompts(prompts);
+    await _loadHistory();
+    if (!mounted) return;
+    setState(() => _generating = false);
+
+    if (prompts.length < o.count) {
+      showFToast(context: context, title: Text('已生成 ${prompts.length} 题'));
+    }
+    if (prompts.length == 1) {
+      _showSingleGenerated(prompts.first);
+    } else {
+      _openSet(prompts);
+    }
+  }
+
+  /// Loads one generated question into the normal single-question view.
+  void _showSingleGenerated(TranslationPrompt prompt) {
+    final old = _set;
+    setState(() {
+      _set = null;
+      _setGrading = false;
+      _setRevealAll = false;
+      _direction = prompt.direction;
+      _selectedLevel = prompt.level;
+      final index = _filteredPrompts.indexWhere((p) => p.id == prompt.id);
+      _promptIndex = index < 0 ? 0 : index;
+      _selectedRecordId = null;
+      _applyPrompt(prompt);
+    });
+    if (old != null) _retireItems(old);
+  }
+
+  void _openSet(List<TranslationPrompt> prompts) {
+    final old = _set;
+    setState(() {
+      _set = [for (final p in prompts) _SetItem(p)];
+      _setRevealAll = false;
+      _setGrading = false;
+      _setGradeDone = 0;
+      _setGradeTotal = 0;
+    });
+    if (old != null) _retireItems(old);
+  }
+
+  void _exitSet() {
+    final old = _set;
+    if (old == null) return;
+    setState(() {
+      _set = null;
+      _setRevealAll = false;
+      _setGrading = false;
+    });
+    _retireItems(old);
+  }
+
+  /// Asks before dropping ungraded text. Resolves true when nothing would be
+  /// lost or the user confirmed.
+  Future<bool> _confirmDiscardSet() async {
+    if (!_setHasUngraded()) return true;
+    final leave = await showLxSheet<bool>(
+      context,
+      title: '退出题组？',
+      builder: (sheetContext) {
+        final lx = LxColors.of(sheetContext);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '还有未批改的译文，退出后不会保存。',
+              style: _ts(
+                sheetContext,
+                size: 14,
+                color: lx.textMuted,
+                height: 1.6,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: () => Navigator.of(sheetContext).pop(false),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FButton(
+                    variant: FButtonVariant.destructive,
+                    onPress: () => Navigator.of(sheetContext).pop(true),
+                    child: const Text('退出'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+    return leave == true;
+  }
+
+  /// Confirms, then leaves the set. Resolves false if the user cancelled.
+  Future<bool> _prepareToLeaveSet() async {
+    if (_set == null) return true;
+    if (!await _confirmDiscardSet()) return false;
+    _exitSet();
+    return true;
+  }
+
+  /// Grades every answered item that is new or edited since its last grading.
+  /// Up to three requests run at once; each result is saved as a record.
+  Future<void> _gradeAll() async {
+    final set = _set;
+    if (set == null || _setGrading) return;
+    final todo = set.where(_needsGrading).toList();
+    if (todo.isEmpty) {
+      showFToast(context: context, title: const Text('先写下至少一题的译文'));
+      return;
+    }
+
+    setState(() {
+      _setGrading = true;
+      _setGradeDone = 0;
+      _setGradeTotal = todo.length;
+      for (final item in todo) {
+        item.grading = true;
+        item.failed = false;
+      }
+    });
+
+    final queue = List<_SetItem>.of(todo);
+    Future<void> worker() async {
+      while (queue.isNotEmpty) {
+        await _gradeItem(set, queue.removeAt(0));
+      }
+    }
+
+    final workers = todo.length < 3 ? todo.length : 3;
+    await Future.wait([for (var n = 0; n < workers; n++) worker()]);
+
+    if (!mounted) return;
+    if (identical(_set, set)) {
+      setState(() => _setGrading = false);
+      if (todo.every((item) => item.failed)) {
+        showFToast(context: context, title: const Text('批改失败，请检查 AI 配置后重试'));
+      }
+    }
+    await _loadHistory();
+  }
+
+  Future<void> _gradeItem(List<_SetItem> set, _SetItem item) async {
+    final raw = item.ctrl.text;
+    final body = raw.trim();
+    final prompt = item.prompt;
+    WritingCorrectionResult? result;
+    try {
+      result = await widget.controller.aiClient.correctTranslation(
+        settings: widget.controller.settings,
+        direction: prompt.direction,
+        sourceText: prompt.source,
+        userTranslation: body,
+        referenceTranslation: prompt.reference,
+      );
+      await widget.controller.repository.saveTranslationRecord(
+        direction: prompt.direction,
+        sourceText: prompt.source,
+        userTranslation: body,
+        referenceTranslation: prompt.reference.isNotEmpty
+            ? prompt.reference
+            : result.corrected,
+        correctedText: result.corrected,
+        feedback: result.comment,
+        issues: result.issues,
+      );
+    } catch (_) {
+      result = null;
+    }
+
+    if (!mounted || !identical(_set, set)) return;
+    setState(() {
+      item.grading = false;
+      _setGradeDone++;
+      if (result != null) {
+        item.result = result;
+        item.gradedText = raw;
+        item.failed = false;
+      } else {
+        item.failed = true;
+      }
+    });
+  }
+
+  int _pendingSetIssueCount(List<_SetItem> set) {
+    var count = 0;
+    for (final item in set) {
+      final r = item.result;
+      if (r == null) continue;
+      count += r.issues.where((i) => !_isIssueAdded(i)).length;
+    }
+    return count;
+  }
+
+  Future<void> _saveAllSetIssues(List<_SetItem> set) async {
+    var total = 0;
+    for (final item in set) {
+      final r = item.result;
+      if (r == null) continue;
+      for (final issue in r.issues) {
+        if (_isIssueAdded(issue)) continue;
+        await _addCardFor(
+          issue,
+          sourceText: item.prompt.source,
+          direction: item.prompt.direction,
+        );
+        total++;
+      }
+    }
+    widget.controller.notifyCardsChanged();
+    if (!mounted) return;
+    if (total == 0) {
+      showFToast(context: context, title: const Text('这些问答均已加入卡片'));
+      return;
+    }
+    setState(() {});
+    showFToast(
+      context: context,
+      title: Text('已将 $total 条问答收入卡片'),
+      description: const Text('可在「卡片整理」中统一管理'),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -388,74 +886,109 @@ class _TranslationPageState extends State<TranslationPage> {
     required bool compact,
     required bool wide,
   }) {
-    final directionLabel = _direction == 'zh2en' ? '中译英' : '英译中';
-    final levelLabel = _selectedLevel == '全部' ? '全部级别' : _selectedLevel;
+    final set = _set;
+    final inSet = set != null;
+    final shownDirection = set != null
+        ? set.first.prompt.direction
+        : _direction;
+    final directionLabel = shownDirection == 'zh2en' ? '中译英' : '英译中';
+    final levelLabel = set != null
+        ? set.first.prompt.level
+        : _selectedLevel == '全部'
+        ? '全部级别'
+        : _selectedLevel;
     final canShuffle = _selectedLevel != '自定义';
+    final history = LxIconAction(
+      icon: FIcons.history,
+      tooltip: '练习历史',
+      badge: _history.isEmpty ? null : '${_history.length}',
+      onPress: _openHistorySheet,
+    );
 
     final List<Widget> actions;
     if (compact) {
       actions = [
-        LxIconAction(
-          icon: FIcons.arrowLeftRight,
-          tooltip: '切换方向',
-          onPress: _toggleDirection,
-        ),
-        if (canShuffle)
+        if (!inSet) ...[
+          _generateAction(compact: true),
           LxIconAction(
-            icon: FIcons.shuffle,
-            tooltip: '换一题',
-            onPress: _newPrompt,
+            icon: FIcons.arrowLeftRight,
+            tooltip: '切换方向',
+            onPress: _toggleDirection,
           ),
-        LxIconAction(
-          icon: FIcons.history,
-          tooltip: '练习历史',
-          badge: _history.isEmpty ? null : '${_history.length}',
-          onPress: _openHistorySheet,
-        ),
+          if (canShuffle)
+            LxIconAction(
+              icon: FIcons.shuffle,
+              tooltip: '换一题',
+              onPress: _newPrompt,
+            ),
+        ],
+        history,
       ];
     } else {
       actions = [
-        FButton(
-          size: FButtonSizeVariant.sm,
-          mainAxisSize: MainAxisSize.min,
-          variant: FButtonVariant.outline,
-          prefix: const Icon(FIcons.arrowLeftRight, size: 15),
-          onPress: _toggleDirection,
-          child: const Text('切换方向'),
-        ),
-        if (canShuffle)
+        if (!inSet) ...[
+          _generateAction(compact: false),
           FButton(
             size: FButtonSizeVariant.sm,
             mainAxisSize: MainAxisSize.min,
             variant: FButtonVariant.outline,
-            prefix: const Icon(FIcons.shuffle, size: 15),
-            onPress: _newPrompt,
-            child: const Text('换一题'),
+            prefix: const Icon(FIcons.arrowLeftRight, size: 15),
+            onPress: _toggleDirection,
+            child: const Text('切换方向'),
           ),
-        if (!wide)
-          LxIconAction(
-            icon: FIcons.history,
-            tooltip: '练习历史',
-            badge: _history.isEmpty ? null : '${_history.length}',
-            onPress: _openHistorySheet,
-          ),
+          if (canShuffle)
+            FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.outline,
+              prefix: const Icon(FIcons.shuffle, size: 15),
+              onPress: _newPrompt,
+              child: const Text('换一题'),
+            ),
+        ],
+        if (!wide) history,
       ];
     }
 
     return LxPageHeader(
       title: '翻译练习',
-      subtitle: '$directionLabel · $levelLabel',
+      subtitle: set != null
+          ? '题组 · $directionLabel · $levelLabel · ${set.length} 题'
+          : '$directionLabel · $levelLabel',
       actions: actions,
-      bottom: LxChipBar(
-        children: [
-          for (final level in _levels)
-            LxChip(
-              label: level,
-              selected: _selectedLevel == level,
-              onTap: () => _selectLevel(level),
+      bottom: inSet
+          ? null
+          : LxChipBar(
+              children: [
+                for (final level in _levels)
+                  LxChip(
+                    label: level,
+                    selected: _selectedLevel == level,
+                    onTap: () => _selectLevel(level),
+                  ),
+              ],
             ),
-        ],
-      ),
+    );
+  }
+
+  /// "AI 出题" header action: icon on phone, labelled button on desktop.
+  Widget _generateAction({required bool compact}) {
+    if (compact) {
+      return LxIconAction(
+        icon: FIcons.sparkles,
+        tooltip: _generating ? '出题中...' : 'AI 出题',
+        onPress: _generating ? null : _openGenerateSheet,
+      );
+    }
+    return FButton(
+      size: FButtonSizeVariant.sm,
+      mainAxisSize: MainAxisSize.min,
+      variant: FButtonVariant.outline,
+      prefix: _generating
+          ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+          : const Icon(FIcons.sparkles, size: 15),
+      onPress: _generating ? null : _openGenerateSheet,
+      child: Text(_generating ? '出题中...' : 'AI 出题'),
     );
   }
 
@@ -468,23 +1001,61 @@ class _TranslationPageState extends State<TranslationPage> {
   }) {
     return SingleChildScrollView(
       padding: padding,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildTaskCard(context),
-              const SizedBox(height: 12),
-              _buildEditorCard(context, compact: compact),
-              if (_correction != null) ...[
-                const SizedBox(height: 12),
-                _buildCorrectionPanel(context),
+      child: RepaintBoundary(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_generating) ...[
+                  _buildGeneratingCard(context),
+                  const SizedBox(height: 12),
+                ],
+                if (_set != null)
+                  _buildSetWorkspace(context, _set!)
+                else ...[
+                  _buildTaskCard(context),
+                  const SizedBox(height: 12),
+                  _buildEditorCard(context, compact: compact),
+                  if (_correction != null) ...[
+                    const SizedBox(height: 12),
+                    _buildCorrectionPanel(context),
+                  ],
+                ],
               ],
-            ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildGeneratingCard(BuildContext context) {
+    final lx = LxColors.of(context);
+    return LxCard(
+      muted: true,
+      child: Row(
+        children: [
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'AI 正在出题…',
+              style: _ts(
+                context,
+                size: 14,
+                color: lx.textMuted,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -499,6 +1070,17 @@ class _TranslationPageState extends State<TranslationPage> {
     final hasReference =
         _currentReference != null && _currentReference!.isNotEmpty;
     final showReference = (_referenceRevealed || hasCorrection) && hasReference;
+    final topicPill = _currentTopic.isEmpty || _selectedLevel == '自定义'
+        ? null
+        : _Pill(label: _currentTopic, fg: lx.textMuted, bg: lx.surfaceMuted);
+    final refToggle = hasReference && !hasCorrection
+        ? _ReferenceToggle(
+            label: showReference ? '隐藏参考' : '显示参考',
+            icon: showReference ? FIcons.eyeOff : FIcons.eye,
+            onTap: () =>
+                setState(() => _referenceRevealed = !_referenceRevealed),
+          )
+        : null;
 
     return LxCard(
       child: Column(
@@ -506,15 +1088,17 @@ class _TranslationPageState extends State<TranslationPage> {
         children: [
           LxSectionTitle(
             '题目',
-            trailing: hasReference && !hasCorrection
-                ? _ReferenceToggle(
-                    label: showReference ? '隐藏参考' : '显示参考',
-                    icon: showReference ? FIcons.eyeOff : FIcons.eye,
-                    onTap: () => setState(
-                      () => _referenceRevealed = !_referenceRevealed,
-                    ),
-                  )
-                : null,
+            trailing: topicPill == null && refToggle == null
+                ? null
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (topicPill != null) topicPill,
+                      if (topicPill != null && refToggle != null)
+                        const SizedBox(width: 6),
+                      if (refToggle != null) refToggle,
+                    ],
+                  ),
           ),
           if (_selectedLevel == '自定义')
             FTextField.multiline(
@@ -538,18 +1122,22 @@ class _TranslationPageState extends State<TranslationPage> {
                   child: child,
                 ),
               ),
-              child: LxSelectable(child: _buildPromptBlock(context, lx)),
+              child: LxSelectable(
+                child: _buildPromptBlock(context, lx, _sourceController.text),
+              ),
             ),
           if (showReference) ...[
             const SizedBox(height: 12),
-            LxSelectable(child: _buildReferenceBox(context, lx)),
+            LxSelectable(
+              child: _buildReferenceBox(context, lx, _currentReference!),
+            ),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildPromptBlock(BuildContext context, LxColors lx) {
+  Widget _buildPromptBlock(BuildContext context, LxColors lx, String text) {
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -564,7 +1152,7 @@ class _TranslationPageState extends State<TranslationPage> {
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              _sourceController.text,
+              text,
               style: _ts(context, size: 15, color: lx.text, height: 1.6),
             ),
           ),
@@ -573,7 +1161,12 @@ class _TranslationPageState extends State<TranslationPage> {
     );
   }
 
-  Widget _buildReferenceBox(BuildContext context, LxColors lx) {
+  Widget _buildReferenceBox(
+    BuildContext context,
+    LxColors lx,
+    String text, {
+    String label = '参考译文',
+  }) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -584,10 +1177,10 @@ class _TranslationPageState extends State<TranslationPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('参考译文', style: _ts(context, size: 12, color: lx.textSubtle)),
+          Text(label, style: _ts(context, size: 12, color: lx.textSubtle)),
           const SizedBox(height: 4),
           Text(
-            _currentReference!,
+            text,
             style: _ts(
               context,
               size: 14,
@@ -680,40 +1273,61 @@ class _TranslationPageState extends State<TranslationPage> {
   // Save-as-card actions (unchanged behaviour)
   // ---------------------------------------------------------------------------
 
-  Future<void> _saveIssueAsCard(WritingIssue issue) async {
-    if (_isIssueAdded(issue)) return;
+  /// Stores one issue as a study card. [sourceText] and [direction] default to
+  /// the single-question view; 题组 items pass their own.
+  Future<void> _addCardFor(
+    WritingIssue issue, {
+    required String sourceText,
+    required String direction,
+  }) async {
     final qa = ensureIssueQa(issue);
     await widget.controller.repository.addStudyCard(
       source: 'translation',
-      sourceLabel: _sourceController.text.trim(),
+      sourceLabel: sourceText,
       category: issue.category,
       front: qa.question,
       back: qa.answer,
       typingAnswer: qa.typingAnswer,
       originalText: issue.original,
       suggestionText: issue.suggestion,
-      tags: [
-        '翻译练习',
-        _direction == 'zh2en' ? '中译英' : '英译中',
-        issue.category.name,
-      ],
+      tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+    );
+    _addedIssueKeys.add(_issueKey(issue));
+    if (qa.question.trim().isNotEmpty) {
+      _addedIssueKeys.add(qa.question.trim());
+    }
+  }
+
+  Future<void> _saveIssueAsCard(
+    WritingIssue issue, {
+    String? sourceText,
+    String? direction,
+  }) async {
+    if (_isIssueAdded(issue)) return;
+    await _addCardFor(
+      issue,
+      sourceText: sourceText ?? _sourceController.text.trim(),
+      direction: direction ?? _direction,
     );
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
-    setState(() {
-      _addedIssueKeys.add(_issueKey(issue));
-      if (qa.question.trim().isNotEmpty) {
-        _addedIssueKeys.add(qa.question.trim());
-      }
-    });
+    setState(() {});
     showFToast(
       context: context,
       title: const Text('已收入卡片整理'),
-      description: const Text('可在「卡片整理」中编辑并预留同步 Anki'),
+      description: Text(
+        widget.controller.settings.ankiEnabled
+            ? '可在「卡片整理」中编辑并预留同步 Anki'
+            : '可在「卡片整理」中编辑',
+      ),
     );
   }
 
-  Future<void> _saveAllIssuesAsCards(List<WritingIssue> issues) async {
+  Future<void> _saveAllIssuesAsCards(
+    List<WritingIssue> issues, {
+    String? sourceText,
+    String? direction,
+  }) async {
     final pending = issues.where((i) => !_isIssueAdded(i)).toList();
     if (pending.isEmpty) {
       if (!mounted) return;
@@ -721,26 +1335,11 @@ class _TranslationPageState extends State<TranslationPage> {
       return;
     }
     for (final issue in pending) {
-      final qa = ensureIssueQa(issue);
-      await widget.controller.repository.addStudyCard(
-        source: 'translation',
-        sourceLabel: _sourceController.text.trim(),
-        category: issue.category,
-        front: qa.question,
-        back: qa.answer,
-        typingAnswer: qa.typingAnswer,
-        originalText: issue.original,
-        suggestionText: issue.suggestion,
-        tags: [
-          '翻译练习',
-          _direction == 'zh2en' ? '中译英' : '英译中',
-          issue.category.name,
-        ],
+      await _addCardFor(
+        issue,
+        sourceText: sourceText ?? _sourceController.text.trim(),
+        direction: direction ?? _direction,
       );
-      _addedIssueKeys.add(_issueKey(issue));
-      if (qa.question.trim().isNotEmpty) {
-        _addedIssueKeys.add(qa.question.trim());
-      }
     }
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
@@ -755,6 +1354,288 @@ class _TranslationPageState extends State<TranslationPage> {
   // ---------------------------------------------------------------------------
   // Correction results
   // ---------------------------------------------------------------------------
+
+  // ---------------------------------------------------------------------------
+  // 题组 (multi-question set): set card plus one card per question
+  // ---------------------------------------------------------------------------
+
+  Widget _buildSetWorkspace(BuildContext context, List<_SetItem> set) {
+    final setGraded = set.any((i) => i.result != null);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildSetCard(context, set),
+        for (var i = 0; i < set.length; i++) ...[
+          const SizedBox(height: 12),
+          _buildSetItemCard(context, i, set[i], setGraded),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSetCard(BuildContext context, List<_SetItem> set) {
+    final lx = LxColors.of(context);
+    final answered = set.where((i) => i.ctrl.text.trim().isNotEmpty).length;
+    final graded = set.where((i) => i.result != null).toList();
+    final totalIssues = graded.fold<int>(
+      0,
+      (n, i) => n + i.result!.issues.length,
+    );
+    final pending = _pendingSetIssueCount(set);
+    final canGrade = !_setGrading && set.any(_needsGrading);
+
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LxSectionTitle(
+            '题组练习',
+            trailing: _CountPill(label: '已作答 $answered/${set.length}'),
+          ),
+          LxNoSelect(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  onPress: canGrade ? _gradeAll : null,
+                  prefix: _setGrading
+                      ? const FCircularProgress(
+                          size: FCircularProgressSizeVariant.sm,
+                        )
+                      : const Icon(FIcons.sparkles, size: 15),
+                  child: Text(
+                    _setGrading
+                        ? '批改中 $_setGradeDone/$_setGradeTotal...'
+                        : '全部批改',
+                  ),
+                ),
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  prefix: Icon(
+                    _setRevealAll ? FIcons.eyeOff : FIcons.eye,
+                    size: 14,
+                  ),
+                  onPress: () => setState(() => _setRevealAll = !_setRevealAll),
+                  child: Text(_setRevealAll ? '隐藏答案' : '显示全部答案'),
+                ),
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  prefix: const Icon(FIcons.rotateCw, size: 13),
+                  onPress: _generating || _setGrading ? null : _startAnotherSet,
+                  child: const Text('再来一组'),
+                ),
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  onPress: _prepareToLeaveSet,
+                  child: const Text('退出题组'),
+                ),
+              ],
+            ),
+          ),
+          if (graded.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '已批改 ${graded.length} 题 · 共 $totalIssues 个问题',
+                    style: _ts(context, size: 13, color: lx.textMuted),
+                  ),
+                ),
+                if (totalIssues > 0)
+                  LxNoSelect(
+                    child: FButton(
+                      size: FButtonSizeVariant.sm,
+                      mainAxisSize: MainAxisSize.min,
+                      variant: pending == 0
+                          ? FButtonVariant.secondary
+                          : FButtonVariant.outline,
+                      prefix: Icon(
+                        pending == 0 ? FIcons.check : FIcons.plus,
+                        size: 13,
+                      ),
+                      onPress: pending == 0
+                          ? null
+                          : () => _saveAllSetIssues(set),
+                      child: Text(pending == 0 ? '已全部加入卡片' : '全部问题收入卡片'),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  ({String label, Color fg, Color bg}) _itemStatus(LxColors lx, _SetItem item) {
+    final result = item.result;
+    if (item.grading) {
+      return (label: '批改中', fg: lx.accent, bg: lx.accentSoft);
+    }
+    if (item.failed) {
+      return (label: '批改失败', fg: lx.danger, bg: lx.dangerSoft);
+    }
+    if (result != null) {
+      if (item.ctrl.text != item.gradedText) {
+        return (label: '已修改', fg: lx.warning, bg: lx.warningSoft);
+      }
+      if (result.issues.isEmpty) {
+        return (label: '零问题', fg: lx.success, bg: lx.successSoft);
+      }
+      return (
+        label: '${result.issues.length} 个问题',
+        fg: lx.warning,
+        bg: lx.warningSoft,
+      );
+    }
+    if (item.ctrl.text.trim().isEmpty) {
+      return (label: '未作答', fg: lx.textSubtle, bg: lx.surfaceMuted);
+    }
+    return (label: '已作答', fg: lx.textMuted, bg: lx.surfaceMuted);
+  }
+
+  Widget _buildSetItemCard(
+    BuildContext context,
+    int index,
+    _SetItem item,
+    bool setGraded,
+  ) {
+    final lx = LxColors.of(context);
+    final prompt = item.prompt;
+    final answered = item.ctrl.text.trim().isNotEmpty;
+    final result = item.result;
+    final showReference =
+        _setRevealAll || result != null || (setGraded && !answered);
+    final status = _itemStatus(lx, item);
+
+    return LxCard(
+      key: ValueKey('set-item-$index'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                '第 ${index + 1} 题',
+                style: _ts(
+                  context,
+                  size: 14,
+                  color: lx.text,
+                  weight: FontWeight.w700,
+                ),
+              ),
+              if (prompt.topic.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                _Pill(label: prompt.topic, fg: lx.accent, bg: lx.accentSoft),
+              ],
+              const Spacer(),
+              _Pill(label: status.label, fg: status.fg, bg: status.bg),
+            ],
+          ),
+          const SizedBox(height: 10),
+          LxSelectable(child: _buildPromptBlock(context, lx, prompt.source)),
+          const SizedBox(height: 10),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(
+              controller: item.ctrl,
+              onChange: (_) => setState(() {}),
+            ),
+            minLines: 3,
+            maxLines: 8,
+            hint: prompt.direction == 'zh2en' ? '输入英文译文…' : '输入中文译文…',
+          ),
+          if (showReference) ...[
+            const SizedBox(height: 10),
+            LxSelectable(
+              child: _buildReferenceBox(
+                context,
+                lx,
+                prompt.reference,
+                label: !answered && setGraded ? '未作答 · 参考答案' : '参考译文',
+              ),
+            ),
+          ],
+          if (result != null) ...[
+            const SizedBox(height: 12),
+            LxSelectable(child: _buildSetItemResult(context, lx, item, result)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Feedback, your-text vs corrected diff and issue list for one 题组 item.
+  Widget _buildSetItemResult(
+    BuildContext context,
+    LxColors lx,
+    _SetItem item,
+    WritingCorrectionResult result,
+  ) {
+    final prompt = item.prompt;
+    final graded = item.gradedText ?? '';
+    final yourSegments = annotateUserText(graded, result.issues);
+    final diffSegments = computeWordDiff(graded, result.corrected);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (result.comment.isNotEmpty) ...[
+          _buildFeedbackBox(context, lx, result.comment),
+          const SizedBox(height: 10),
+        ],
+        LayoutBuilder(
+          builder: (context, c) {
+            final yourBox = _buildAnnotatedYourTextBox(
+              context,
+              lx,
+              yourSegments,
+            );
+            final diffBox = _buildDiffCorrectedBox(context, lx, diffSegments);
+            if (c.maxWidth >= 500) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: yourBox),
+                  const SizedBox(width: 10),
+                  Expanded(child: diffBox),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [yourBox, const SizedBox(height: 10), diffBox],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        if (result.issues.isEmpty)
+          _buildNoIssuesBox(context, lx)
+        else
+          for (var i = 0; i < result.issues.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _buildIssueItem(
+                context,
+                lx,
+                i,
+                result.issues[i],
+                sourceText: prompt.source,
+                direction: prompt.direction,
+              ),
+            ),
+      ],
+    );
+  }
 
   Widget _buildCorrectionPanel(BuildContext context) {
     final lx = LxColors.of(context);
@@ -1159,8 +2040,10 @@ class _TranslationPageState extends State<TranslationPage> {
     BuildContext context,
     LxColors lx,
     int index,
-    WritingIssue issue,
-  ) {
+    WritingIssue issue, {
+    String? sourceText,
+    String? direction,
+  }) {
     final qa = ensureIssueQa(issue);
     final added = _isIssueAdded(issue);
     final tone = _categoryTone(lx, issue.category);
@@ -1201,7 +2084,13 @@ class _TranslationPageState extends State<TranslationPage> {
                       ? FButtonVariant.secondary
                       : FButtonVariant.ghost,
                   prefix: Icon(added ? FIcons.check : FIcons.plus, size: 13),
-                  onPress: added ? null : () => _saveIssueAsCard(issue),
+                  onPress: added
+                      ? null
+                      : () => _saveIssueAsCard(
+                          issue,
+                          sourceText: sourceText,
+                          direction: direction,
+                        ),
                   child: Text(added ? '已加入卡片' : '收入卡片'),
                 ),
               ),
@@ -1259,7 +2148,9 @@ class _TranslationPageState extends State<TranslationPage> {
                 if (qa.typingAnswer != null) ...[
                   const SizedBox(height: 6),
                   _Pill(
-                    label: 'Anki 拼写答案：${qa.typingAnswer}',
+                    label: widget.controller.settings.ankiEnabled
+                        ? 'Anki 拼写答案：${qa.typingAnswer}'
+                        : '拼写答案：${qa.typingAnswer}',
                     fg: lx.accent,
                     bg: lx.accentSoft,
                   ),
@@ -1389,7 +2280,8 @@ class _TranslationPageState extends State<TranslationPage> {
         const SizedBox(width: 6),
         LxChip(
           label: '新建',
-          onTap: () {
+          onTap: () async {
+            if (!await _prepareToLeaveSet()) return;
             _newBlankDraft();
             afterNew?.call();
           },
@@ -1459,7 +2351,8 @@ class _TranslationPageState extends State<TranslationPage> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
+      onTap: () async {
+        if (!await _prepareToLeaveSet()) return;
         _openRecord(item);
         afterOpen?.call();
       },
@@ -1498,7 +2391,8 @@ class _TranslationPageState extends State<TranslationPage> {
                 LxIconAction(
                   icon: FIcons.rotateCw,
                   tooltip: '重新练习',
-                  onPress: () {
+                  onPress: () async {
+                    if (!await _prepareToLeaveSet()) return;
                     _openRecord(item, retryMode: true);
                     afterOpen?.call();
                   },

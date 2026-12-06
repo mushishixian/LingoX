@@ -1,10 +1,13 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
+import 'package:lingox/core/services/anki_lingox_model.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/srs/fsrs.dart';
@@ -85,6 +88,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _srsStepsCtrl;
   late final TextEditingController _srsRelearnStepsCtrl;
   late final TextEditingController _srsParamsCtrl;
+
   /// Last stored review values pushed into the controllers above, per key.
   /// Only fields whose stored value changed are refreshed, so unsaved typing
   /// in other fields survives a save or an external (cloud sync) update.
@@ -93,6 +97,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _obscureKey = true;
   bool _obscureMaiMemoToken = true;
   int _selectedTab = 0;
+
   /// Shared hover state for the desktop nav tiles: only one may be highlighted,
   /// and a notifier lets each tile update itself without rebuilding the page.
   final ValueNotifier<int?> _hoveredNavIndex = ValueNotifier<int?>(null);
@@ -105,6 +110,9 @@ class _SettingsPageState extends State<SettingsPage> {
   List<String> _fetchedModels = [];
   MaiMemoTestResult? _maimemoTestResult;
   List<MaiMemoNotepad> _notepads = [];
+  MaiMemoPlanSummary? _maimemoPlan;
+  String? _maimemoPlanError;
+  bool _loadingMaiMemoPlan = false;
 
   @override
   void initState() {
@@ -485,9 +493,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _resetFsrsParams() async {
     _srsParamsCtrl.clear();
-    await _saveSettings(
-      widget.controller.settings.copyWith(srsParams: ''),
-    );
+    await _saveSettings(widget.controller.settings.copyWith(srsParams: ''));
   }
 
   AppSettings _buildMaiMemoSettings() => widget.controller.settings.copyWith(
@@ -497,6 +503,39 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _saveMaiMemoConfig() async {
     await _saveSettings(_buildMaiMemoSettings());
+    _maybeLoadMaiMemoPlan();
+  }
+
+  /// Loads the 墨墨 plan card each time the 墨墨 tab is opened, when 墨墨 is set up.
+  void _maybeLoadMaiMemoPlan() {
+    if (_selectedTab != 1 || !widget.controller.settings.maimemoConfigured) {
+      return;
+    }
+    _loadMaiMemoPlan();
+  }
+
+  Future<void> _loadMaiMemoPlan() async {
+    if (_loadingMaiMemoPlan) return;
+    setState(() {
+      _loadingMaiMemoPlan = true;
+      _maimemoPlanError = null;
+    });
+    try {
+      final plan = await widget.controller.maimemoClient.getPlanSummary(
+        widget.controller.settings,
+      );
+      if (!mounted) return;
+      setState(() {
+        _loadingMaiMemoPlan = false;
+        _maimemoPlan = plan;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingMaiMemoPlan = false;
+        _maimemoPlanError = '$e';
+      });
+    }
   }
 
   Future<void> _testMaiMemo() async {
@@ -547,22 +586,25 @@ class _SettingsPageState extends State<SettingsPage> {
     ('Anki 同步', FIcons.layers),
     ('云同步', FIcons.cloud),
     ('卡片复习', FIcons.calendarClock),
+    ('划词翻译', FIcons.textCursorInput),
   ];
 
   /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
   static const _ankiTab = 5;
   static const _syncTab = 6;
   static const _reviewTab = 7;
+  static const _captureTab = 8;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
-    ('学习', [0, 3, _reviewTab]),
+    ('学习', [0, 3, _reviewTab, _captureTab]),
     ('连接', [1, _ankiTab, _syncTab]),
     ('通用', [2, 4]),
   ];
 
   bool _tabVisible(int index) =>
-      index != _ankiTab || AnkiConnectClient.isSupportedPlatform;
+      (index != _ankiTab || AnkiConnectClient.isSupportedPlatform) &&
+      (index != _captureTab || CaptureChannel.isSupported);
 
   List<(String, List<int>)> get _visibleMenuGroups => [
     for (final group in _menuGroups)
@@ -586,6 +628,9 @@ class _SettingsPageState extends State<SettingsPage> {
       );
     }
     if (index == _ankiTab) {
+      if (!s.ankiEnabled) {
+        return const _StatusPill(label: '已关闭', tone: _Tone.neutral);
+      }
       final configured =
           s.ankiDeck.trim().isNotEmpty &&
           s.ankiModel.isNotEmpty &&
@@ -611,6 +656,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _ => '干净浅色',
         }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
+      _captureTab =>
+        '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
       _ => '本地 SQLite 模式',
     };
     return Text(
@@ -658,81 +705,94 @@ class _SettingsPageState extends State<SettingsPage> {
           ? SingleChildScrollView(
               key: const ValueKey('mobile-menu'),
               padding: const EdgeInsets.only(bottom: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const LxPageHeader(title: '设置', subtitle: '选择需要调整的模块'),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final group in _visibleMenuGroups) ...[
-                          LxSectionTitle(group.$1),
-                          LxCard(
-                            padding: EdgeInsets.zero,
-                            child: Column(
-                              children: [
-                                for (var i = 0; i < group.$2.length; i++) ...[
-                                  if (i > 0)
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 64),
-                                      child: Container(
-                                        height: 1,
-                                        color: lx.border,
+              child: RepaintBoundary(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const LxPageHeader(title: '设置', subtitle: '选择需要调整的模块'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final group in _visibleMenuGroups) ...[
+                            LxSectionTitle(group.$1),
+                            LxCard(
+                              padding: EdgeInsets.zero,
+                              child: Column(
+                                children: [
+                                  for (var i = 0; i < group.$2.length; i++) ...[
+                                    if (i > 0)
+                                      Padding(
+                                        padding: const EdgeInsets.only(
+                                          left: 64,
+                                        ),
+                                        child: Container(
+                                          height: 1,
+                                          color: lx.border,
+                                        ),
                                       ),
+                                    _MenuRow(
+                                      icon: _tabs[group.$2[i]].$2,
+                                      title: _tabs[group.$2[i]].$1,
+                                      subtitle: _rowSubtitle(
+                                        context,
+                                        group.$2[i],
+                                      ),
+                                      onTap: () {
+                                        setState(() {
+                                          _selectedTab = group.$2[i];
+                                          _mobileSection = group.$2[i];
+                                        });
+                                        _maybeLoadMaiMemoPlan();
+                                      },
                                     ),
-                                  _MenuRow(
-                                    icon: _tabs[group.$2[i]].$2,
-                                    title: _tabs[group.$2[i]].$1,
-                                    subtitle: _rowSubtitle(
-                                      context,
-                                      group.$2[i],
-                                    ),
-                                    onTap: () => setState(() {
-                                      _selectedTab = group.$2[i];
-                                      _mobileSection = group.$2[i];
-                                    }),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(
+                              'LingoX v0.1.0',
+                              textAlign: TextAlign.center,
+                              style: _ts(
+                                context,
+                                size: 12,
+                                color: lx.textSubtle,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 16),
                         ],
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'LingoX v0.1.0',
-                            textAlign: TextAlign.center,
-                            style: _ts(context, size: 12, color: lx.textSubtle),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             )
           : SingleChildScrollView(
               key: ValueKey('mobile-detail-$active'),
               padding: const EdgeInsets.only(bottom: 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  LxPageHeader(
-                    leading: LxIconAction(
-                      icon: FIcons.chevronLeft,
-                      tooltip: '返回',
-                      onPress: () => setState(() => _mobileSection = null),
+              child: RepaintBoundary(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LxPageHeader(
+                      leading: LxIconAction(
+                        icon: FIcons.chevronLeft,
+                        tooltip: '返回',
+                        onPress: () => setState(() => _mobileSection = null),
+                      ),
+                      title: _tabs[active].$1,
                     ),
-                    title: _tabs[active].$1,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: _buildTabContent(context, active),
-                  ),
-                ],
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: _buildTabContent(context, active),
+                    ),
+                  ],
+                ),
               ),
             ),
     );
@@ -764,7 +824,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               selected: _selectedTab == i,
                               navIndex: i,
                               hoveredNav: _hoveredNavIndex,
-                              onTap: () => setState(() => _selectedTab = i),
+                              onTap: () {
+                                setState(() => _selectedTab = i);
+                                _maybeLoadMaiMemoPlan();
+                              },
                             ),
                           ),
                     ],
@@ -774,34 +837,37 @@ class _SettingsPageState extends State<SettingsPage> {
               Expanded(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(8, 0, 28, 28),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 880),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOutCubic,
-                        switchOutCurve: Curves.easeInCubic,
-                        layoutBuilder: (currentChild, previousChildren) =>
-                            Stack(
-                              alignment: Alignment.topCenter,
-                              children: [
-                                ...previousChildren,
-                                if (currentChild != null) currentChild,
-                              ],
-                            ),
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: SlideTransition(
-                            position: Tween<Offset>(
-                              begin: const Offset(0, 0.025),
-                              end: Offset.zero,
-                            ).animate(animation),
-                            child: child,
+                  child: RepaintBoundary(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 880),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          layoutBuilder: (currentChild, previousChildren) =>
+                              Stack(
+                                alignment: Alignment.topCenter,
+                                children: [
+                                  ...previousChildren,
+                                  if (currentChild != null) currentChild,
+                                ],
+                              ),
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: Tween<Offset>(
+                                    begin: const Offset(0, 0.025),
+                                    end: Offset.zero,
+                                  ).animate(animation),
+                                  child: child,
+                                ),
+                              ),
+                          child: KeyedSubtree(
+                            key: ValueKey(_selectedTab),
+                            child: _buildTabContent(context, _selectedTab),
                           ),
-                        ),
-                        child: KeyedSubtree(
-                          key: ValueKey(_selectedTab),
-                          child: _buildTabContent(context, _selectedTab),
                         ),
                       ),
                     ),
@@ -824,6 +890,7 @@ class _SettingsPageState extends State<SettingsPage> {
       4 => _storageCards(context),
       _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
       _reviewTab => _reviewCards(context),
+      _captureTab => _captureCards(context),
       _ => [_AnkiSettingsSection(controller: widget.controller)],
     };
     final gap = LxScope.of(context).compact ? 12.0 : 16.0;
@@ -936,7 +1003,12 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           FTextField.multiline(
             control: FTextFieldControl.managed(controller: _qaPromptCtrl),
-            label: _fieldLabel(context, '自定义问答卡片（Anki）Prompt（全局生效）'),
+            label: _fieldLabel(
+              context,
+              settings.ankiEnabled
+                  ? '自定义问答卡片（Anki）Prompt（全局生效）'
+                  : '自定义问答卡片 Prompt（全局生效）',
+            ),
             minLines: 3,
             maxLines: 5,
             hint: '留空将使用内置深度结构化模板（场景提问 + 推荐表达 + 中式英语避坑 + 1-2 个双语例句）。',
@@ -947,7 +1019,9 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 for (final preset in _qaPresets)
                   LxChip(
-                    label: preset.$1,
+                    label: !settings.ankiEnabled && preset.$1 == '极简 Anki 速记卡'
+                        ? '极简速记卡'
+                        : preset.$1,
                     onTap: () => setState(() => _qaPromptCtrl.text = preset.$2),
                   ),
               ],
@@ -1106,6 +1180,92 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
+  Widget _maimemoPlanCard(BuildContext context) {
+    final lx = LxColors.of(context);
+    final plan = _maimemoPlan;
+    final allZero =
+        plan != null &&
+        plan.todayFinished == 0 &&
+        plan.todayTotal == 0 &&
+        plan.dueTomorrow == 0 &&
+        plan.dueNext7Days == 0 &&
+        plan.planTotal == 0;
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '墨墨复习计划',
+                  style: _ts(context, size: 16, weight: FontWeight.w700),
+                ),
+              ),
+              LxIconAction(
+                icon: FIcons.refreshCw,
+                tooltip: '刷新',
+                onPress: _loadingMaiMemoPlan ? null : _loadMaiMemoPlan,
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          if (_loadingMaiMemoPlan && plan == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
+              ),
+            )
+          else if (_maimemoPlanError != null)
+            _ResultBanner(
+              tone: _Tone.danger,
+              label: '读取失败',
+              message: _maimemoPlanError!,
+            )
+          else if (plan == null)
+            Text(
+              '点击刷新读取复习计划',
+              style: _ts(context, size: 13, color: lx.textMuted),
+            )
+          else ...[
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final tiles = [
+                  LxStatTile(
+                    label: '今日已完成',
+                    value: '${plan.todayFinished}/${plan.todayTotal}',
+                  ),
+                  LxStatTile(label: '明天要复习', value: '${plan.dueTomorrow}'),
+                  LxStatTile(label: '未来 7 天', value: '${plan.dueNext7Days}'),
+                  LxStatTile(label: '规划总量', value: '${plan.planTotal}'),
+                ];
+                if (constraints.maxWidth >= 480) {
+                  return LxStatRow(tiles: tiles);
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LxStatRow(tiles: tiles.sublist(0, 2)),
+                    const SizedBox(height: 8),
+                    LxStatRow(tiles: tiles.sublist(2)),
+                  ],
+                );
+              },
+            ),
+            if (allZero) ...[
+              const SizedBox(height: 12),
+              Text(
+                '若数据一直为 0，请在墨墨 App「我的 → 更多设置」中开启自动同步',
+                style: _ts(context, size: 13, color: lx.textMuted),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   List<Widget> _maimemoCards(BuildContext context) {
     final lx = LxColors.of(context);
     final resolvedUrl = widget.controller.maimemoClient.resolveBaseUrl(
@@ -1188,6 +1348,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      if (widget.controller.settings.maimemoConfigured)
+        _maimemoPlanCard(context),
       if (_notepads.isNotEmpty)
         _FormCard(
           title: '我的墨墨云词本 (${_notepads.length})',
@@ -1238,7 +1400,10 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  Future<void> _applyFontFamily(BuildContext sheetContext, String family) async {
+  Future<void> _applyFontFamily(
+    BuildContext sheetContext,
+    String family,
+  ) async {
     await _saveSettings(
       widget.controller.settings.copyWith(fontFamily: family.trim()),
       showToast: false,
@@ -1591,17 +1756,17 @@ class _SettingsPageState extends State<SettingsPage> {
             label: const Text('间隔随机化'),
             description: _help(context, '避免同一天到期的卡片扎堆'),
             value: settings.srsFuzz,
-            onChange: (v) => _saveSettings(
-              settings.copyWith(srsFuzz: v),
-              showToast: false,
-            ),
+            onChange: (v) =>
+                _saveSettings(settings.copyWith(srsFuzz: v), showToast: false),
           ),
           FTextField.multiline(
             control: FTextFieldControl.managed(controller: _srsParamsCtrl),
             label: _fieldLabel(context, 'FSRS 参数'),
             description: _help(
               context,
-              '可粘贴 Anki「FSRS 优化」得到的参数（21 个 FSRS-6 参数，或 19 个 FSRS-5 参数）',
+              settings.ankiEnabled
+                  ? '可粘贴 Anki「FSRS 优化」得到的参数（21 个 FSRS-6 参数，或 19 个 FSRS-5 参数）'
+                  : '可粘贴 FSRS 优化得到的参数（21 个 FSRS-6 参数，或 19 个 FSRS-5 参数）',
             ),
             minLines: 3,
             maxLines: 4,
@@ -1648,26 +1813,303 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      _FormCard(
-        title: '与 Anki 的关系',
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(FIcons.info, size: 18, color: lx.textMuted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'LingoX 的复习进度单独保存在本机，并会随云同步在设备间同步。'
-                  'Anki 同步只把卡片内容上传到 Anki，不会改动任何一方的复习进度，两边可以同时使用。',
-                  style: _ts(context, size: 13, color: lx.textMuted),
+      if (settings.ankiEnabled)
+        _FormCard(
+          title: '与 Anki 的关系',
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(FIcons.info, size: 18, color: lx.textMuted),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'LingoX 的复习进度单独保存在本机，并会随云同步在设备间同步。'
+                    'Anki 同步只把卡片内容上传到 Anki，不会改动任何一方的复习进度，两边可以同时使用。',
+                    style: _ts(context, size: 13, color: lx.textMuted),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
+          ],
+        ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // 划词翻译
+  // ---------------------------------------------------------------------------
+
+  static const _hotkeyIds = ['selection', 'clipboard', 'input'];
+
+  static const _hotkeyLabels = {
+    'selection': '翻译选中文本',
+    'clipboard': '翻译剪贴板',
+    'input': '打开输入框',
+  };
+
+  String _hotkeyOf(AppSettings s, String id) => switch (id) {
+    'selection' => s.captureHotkey,
+    'clipboard' => s.captureClipboardHotkey,
+    _ => s.captureInputHotkey,
+  };
+
+  AppSettings _withHotkey(AppSettings s, String id, String value) =>
+      switch (id) {
+        'selection' => s.copyWith(captureHotkey: value),
+        'clipboard' => s.copyWith(captureClipboardHotkey: value),
+        _ => s.copyWith(captureInputHotkey: value),
+      };
+
+  List<Widget> _captureCards(BuildContext context) {
+    final settings = widget.controller.settings;
+    final capture = widget.controller.capture;
+
+    void save(AppSettings next) => _saveSettings(next, showToast: false);
+
+    return [
+      ListenableBuilder(
+        listenable: capture,
+        builder: (context, _) => _hotkeyCard(context),
+      ),
+      _doubleClickCard(context),
+      _FormCard(
+        title: '取词与弹窗',
+        description: '选中文本后，翻译窗口的显示方式',
+        children: [
+          FSwitch(
+            label: const Text('取词后恢复剪贴板'),
+            description: _help(context, '关闭后，选中的文本会留在剪贴板中'),
+            value: settings.captureRestoreClipboard,
+            onChange: (v) =>
+                save(settings.copyWith(captureRestoreClipboard: v)),
+          ),
+          _Labeled(
+            label: '弹窗位置',
+            child: LxChipBar(
+              children: [
+                LxChip(
+                  label: '跟随鼠标',
+                  selected: settings.capturePosition == 'cursor',
+                  onTap: () =>
+                      save(settings.copyWith(capturePosition: 'cursor')),
+                ),
+                LxChip(
+                  label: '屏幕中央',
+                  selected: settings.capturePosition == 'center',
+                  onTap: () =>
+                      save(settings.copyWith(capturePosition: 'center')),
+                ),
+              ],
+            ),
+          ),
+          FSwitch(
+            label: const Text('点击别处自动关闭'),
+            description: _help(context, '可在弹窗中点图钉临时固定'),
+            value: settings.captureCloseOnBlur,
+            onChange: (v) => save(settings.copyWith(captureCloseOnBlur: v)),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '翻译',
+        description: '选中文本或剪贴板内容的翻译方式',
+        children: [
+          _Labeled(
+            label: '译文方向',
+            // Wrap, not LxChipBar: the longest label must not scroll off on
+            // phone.
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (value, label) in const [
+                  ('auto', '自动（中→英，其他→中）'),
+                  ('zh', '总是译成中文'),
+                  ('en', '总是译成英文'),
+                ])
+                  LxChip(
+                    label: label,
+                    selected: settings.captureTarget == value,
+                    onTap: () => save(settings.copyWith(captureTarget: value)),
+                  ),
+              ],
+            ),
+          ),
+          FSwitch(
+            label: const Text('显示单词详情'),
+            description: _help(context, '单词或短语会显示音标、释义和例句'),
+            value: settings.captureShowDetails,
+            onChange: (v) => save(settings.copyWith(captureShowDetails: v)),
+          ),
+          FSwitch(
+            label: const Text('自动复制译文'),
+            value: settings.captureAutoCopy,
+            onChange: (v) => save(settings.copyWith(captureAutoCopy: v)),
           ),
         ],
       ),
     ];
+  }
+
+  /// 快捷键 card. Rebuilt on capture changes so the hotkey status lines follow
+  /// the registration results.
+  Widget _hotkeyCard(BuildContext context) {
+    final lx = LxColors.of(context);
+    final capture = widget.controller.capture;
+    final settings = widget.controller.settings;
+    final status = capture.hotkeyStatus;
+
+    return _FormCard(
+      title: '快捷键',
+      description: '在任意应用中选中文本后按下快捷键',
+      children: [
+        FSwitch(
+          label: const Text('启用划词翻译'),
+          value: settings.captureEnabled,
+          onChange: (v) => _saveSettings(
+            settings.copyWith(captureEnabled: v),
+            showToast: false,
+          ),
+        ),
+        for (final id in _hotkeyIds)
+          _HotkeyRow(
+            label: _hotkeyLabels[id]!,
+            accelerator: _hotkeyOf(settings, id),
+            status: settings.captureEnabled
+                ? _hotkeyStatusText(lx, _hotkeyOf(settings, id), status[id])
+                : null,
+            onEdit: () => _editHotkey(id),
+            onClear: _hotkeyOf(settings, id).isEmpty
+                ? null
+                : () => _saveSettings(
+                    _withHotkey(settings, id, ''),
+                    showToast: false,
+                  ),
+          ),
+        _help(
+          context,
+          '先在其他应用中选中文本，再按快捷键。LingoX 会临时复制选中内容（之后恢复剪贴板），并在鼠标旁弹出翻译窗口；按 Esc 或点击别处关闭。',
+        ),
+        _ActionRow(
+          secondary: [
+            FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.ghost,
+              onPress: _restoreDefaultHotkeys,
+              child: const Text('恢复默认快捷键'),
+            ),
+          ],
+          primary: FButton(
+            size: FButtonSizeVariant.sm,
+            mainAxisSize: MainAxisSize.min,
+            variant: FButtonVariant.outline,
+            onPress: () => capture.open(),
+            child: const Text('试一试'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 双击取词 card: a double-click on a word in another app opens the popup.
+  /// Off while capture is disabled (the switch and modifier chips are inert).
+  Widget _doubleClickCard(BuildContext context) {
+    final settings = widget.controller.settings;
+    final enabled = settings.captureEnabled;
+    const modifiers = [
+      ('none', '不需要'),
+      ('ctrl', 'Ctrl'),
+      ('alt', 'Alt'),
+      ('shift', 'Shift'),
+    ];
+
+    return _FormCard(
+      title: '双击取词',
+      description: '在其他应用中双击单词，直接弹出翻译',
+      children: [
+        FSwitch(
+          label: const Text('双击单词即翻译'),
+          value: settings.captureDoubleClick,
+          onChange: enabled
+              ? (v) => _saveSettings(
+                  settings.copyWith(captureDoubleClick: v),
+                  showToast: false,
+                )
+              : null,
+        ),
+        _Labeled(
+          label: '需同时按住',
+          child: LxChipBar(
+            children: [
+              for (final (value, label) in modifiers)
+                LxChip(
+                  label: label,
+                  selected: settings.captureDoubleClickModifier == value,
+                  onTap: enabled
+                      ? () => _saveSettings(
+                          settings.copyWith(captureDoubleClickModifier: value),
+                          showToast: false,
+                        )
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        _help(context, '在其他程序中双击选中单词后自动弹出翻译。命令行窗口、资源管理器和桌面中不会触发。'),
+      ],
+    );
+  }
+
+  /// Status line under a hotkey row; null while unknown or capture is off.
+  (String, Color)? _hotkeyStatusText(
+    LxColors lx,
+    String accelerator,
+    bool? registered,
+  ) {
+    if (accelerator.trim().isEmpty) return ('未设置', lx.textMuted);
+    if (registered == true) return ('已生效', lx.success);
+    if (registered == false) return ('被其他程序占用，请换一个', lx.danger);
+    return null;
+  }
+
+  Future<void> _restoreDefaultHotkeys() => _saveSettings(
+    widget.controller.settings.copyWith(
+      captureHotkey: 'Alt+Q',
+      captureClipboardHotkey: 'Alt+Shift+Q',
+      captureInputHotkey: 'Alt+W',
+    ),
+  );
+
+  /// Opens the "press your shortcut" sheet for [id]. Global hotkeys are
+  /// unregistered meanwhile so the key press reaches the sheet.
+  Future<void> _editHotkey(String id) async {
+    final capture = widget.controller.capture;
+    final settings = widget.controller.settings;
+    final current = _hotkeyOf(settings, id);
+    final taken = [
+      for (final other in _hotkeyIds)
+        if (other != id) _hotkeyOf(settings, other),
+    ];
+
+    await capture.suspendHotkeys();
+    String? picked;
+    try {
+      if (!mounted) return;
+      picked = await showLxSheet<String>(
+        context,
+        title: '设置快捷键 · ${_hotkeyLabels[id]}',
+        builder: (_) => _HotkeyRecorder(current: current, taken: taken),
+      );
+    } finally {
+      await capture.resumeHotkeys();
+    }
+    if (picked == null || !mounted) return;
+    await _saveSettings(
+      _withHotkey(widget.controller.settings, id, picked),
+      showToast: false,
+    );
   }
 
   List<Widget> _storageCards(BuildContext context) {
@@ -1675,7 +2117,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _FormCard(
         title: '本地 SQLite 存储状态',
-        description: '当前使用本地持久化存储（Rust Core + SQLite 架构已就绪），可在“云同步”标签页启用 PocketBase 跨设备同步。',
+        description:
+            '当前使用本地持久化存储（Rust Core + SQLite 架构已就绪），可在“云同步”标签页启用 PocketBase 跨设备同步。',
         children: [
           Row(
             children: [
@@ -1699,6 +2142,31 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
+      ),
+      LxCard(
+        muted: true,
+        child: Row(
+          children: [
+            Icon(FIcons.bookOpen, size: 16, color: lx.textSubtle),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '离线词典',
+                    style: _ts(context, size: 13.5, weight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'ECDICT · 约 8.6 万词条 · MIT 许可',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     ];
   }
@@ -1961,6 +2429,211 @@ class _FontOptionTile extends StatelessWidget {
 
 /// Settings card: title (16 w700), optional description (13 muted), then
 /// children separated by 16 px.
+/// One 快捷键 row: label, shortcut, status line, 修改 / 清除.
+class _HotkeyRow extends StatelessWidget {
+  final String label;
+  final String accelerator;
+  final (String, Color)? status;
+  final VoidCallback onEdit;
+  final VoidCallback? onClear;
+
+  const _HotkeyRow({
+    required this.label,
+    required this.accelerator,
+    required this.status,
+    required this.onEdit,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final empty = accelerator.trim().isEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _fieldLabel(context, label),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            // Empty shortcuts show only the status line ('未设置').
+            if (!empty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: lx.surfaceMuted,
+                  border: Border.all(color: lx.border),
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
+                ),
+                child: Text(
+                  displayAccelerator(accelerator),
+                  style: _ts(context, size: 14, weight: FontWeight.w600),
+                ),
+              ),
+            FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.outline,
+              onPress: onEdit,
+              child: const Text('修改'),
+            ),
+            FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.ghost,
+              onPress: onClear,
+              child: const Text('清除'),
+            ),
+          ],
+        ),
+        if (status case (final text, final color)) ...[
+          const SizedBox(height: 6),
+          Text(
+            text,
+            style: _ts(
+              context,
+              size: 12,
+              weight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Body of the 设置快捷键 sheet: records the next key press as an accelerator.
+/// Esc without modifiers cancels; 保存 returns the accelerator.
+class _HotkeyRecorder extends StatefulWidget {
+  final String current;
+  final List<String> taken;
+
+  const _HotkeyRecorder({required this.current, required this.taken});
+
+  @override
+  State<_HotkeyRecorder> createState() => _HotkeyRecorderState();
+}
+
+class _HotkeyRecorderState extends State<_HotkeyRecorder> {
+  static final _modifierKeys = <LogicalKeyboardKey>{
+    LogicalKeyboardKey.control,
+    LogicalKeyboardKey.controlLeft,
+    LogicalKeyboardKey.controlRight,
+    LogicalKeyboardKey.alt,
+    LogicalKeyboardKey.altLeft,
+    LogicalKeyboardKey.altRight,
+    LogicalKeyboardKey.shift,
+    LogicalKeyboardKey.shiftLeft,
+    LogicalKeyboardKey.shiftRight,
+    LogicalKeyboardKey.meta,
+    LogicalKeyboardKey.metaLeft,
+    LogicalKeyboardKey.metaRight,
+  };
+
+  String? _candidate;
+  String? _error;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.handled;
+    final keyboard = HardwareKeyboard.instance;
+    final anyModifier =
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed ||
+        keyboard.isMetaPressed;
+    if (event.logicalKey == LogicalKeyboardKey.escape && !anyModifier) {
+      Navigator.of(context).pop();
+      return KeyEventResult.handled;
+    }
+    if (_modifierKeys.contains(event.logicalKey)) {
+      return KeyEventResult.handled;
+    }
+    final accelerator = acceleratorFromKeyEvent(event);
+    setState(() {
+      if (accelerator == null) {
+        _candidate = null;
+        _error = anyModifier ? '不支持该按键' : '需要包含 Ctrl / Alt / Shift / Win';
+      } else if (widget.taken.contains(accelerator)) {
+        _candidate = accelerator;
+        _error = '已被另一条快捷键使用';
+      } else {
+        _candidate = accelerator;
+        _error = null;
+      }
+    });
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final candidate = _candidate;
+    final canSave = candidate != null && _error == null;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '当前：${displayAccelerator(widget.current)}',
+            style: _ts(context, size: 13, color: lx.textMuted),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
+            decoration: BoxDecoration(
+              color: lx.surfaceMuted,
+              border: Border.all(color: lx.border),
+              borderRadius: BorderRadius.circular(LxRadius.md),
+            ),
+            child: Text(
+              candidate == null ? '请按下新的快捷键' : displayAccelerator(candidate),
+              textAlign: TextAlign.center,
+              style: candidate == null
+                  ? _ts(context, size: 16, color: lx.textMuted)
+                  : _ts(context, size: 28, weight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _error ?? '需要包含 Ctrl / Alt / Shift / Win 之一；按 Esc 取消',
+            style: _ts(
+              context,
+              size: 12,
+              color: _error == null ? lx.textMuted : lx.danger,
+            ),
+          ),
+          const SizedBox(height: 20),
+          _ActionRow(
+            secondary: [
+              FButton(
+                variant: FButtonVariant.ghost,
+                onPress: () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+            ],
+            primary: FButton(
+              onPress: canSave
+                  ? () => Navigator.of(context).pop(candidate)
+                  : null,
+              child: const Text('保存'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _FormCard extends StatelessWidget {
   final String title;
   final String? description;
@@ -2046,7 +2719,7 @@ class _ActionRow extends StatelessWidget {
   }
 }
 
-enum _Tone { success, warning, danger }
+enum _Tone { success, warning, danger, neutral }
 
 class _StatusPill extends StatelessWidget {
   final String label;
@@ -2061,6 +2734,7 @@ class _StatusPill extends StatelessWidget {
       _Tone.success => (lx.success, lx.successSoft),
       _Tone.warning => (lx.warning, lx.warningSoft),
       _Tone.danger => (lx.danger, lx.dangerSoft),
+      _Tone.neutral => (lx.textMuted, lx.surfaceMuted),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -2223,8 +2897,8 @@ class _NavTile extends StatelessWidget {
         final bg = isSelected
             ? lx.accentSoft
             : (hoveredIndex == navIndex
-                ? lx.surfaceMuted
-                : const Color(0x00000000));
+                  ? lx.surfaceMuted
+                  : const Color(0x00000000));
         return MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) {

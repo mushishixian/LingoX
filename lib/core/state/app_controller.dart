@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -9,10 +9,17 @@ import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/services/pocketbase_sync_service.dart';
+import 'package:lingox/features/capture/capture_inbox.dart';
+import 'package:lingox/features/capture/capture_service.dart';
 
 /// Tab indexes of the shell (order of the nav items).
 abstract final class LxTabs {
-  static const chat = 0, translation = 1, query = 2, cards = 3, vocab = 4, settings = 5;
+  static const chat = 0,
+      translation = 1,
+      query = 2,
+      cards = 3,
+      review = 4,
+      settings = 5;
   static const count = 6;
 }
 
@@ -24,6 +31,7 @@ class AppController extends ChangeNotifier {
   final PocketBaseClient pbClient;
   late final AnkiSyncService ankiSync;
   late final PocketBaseSyncService pbSync;
+  late final CaptureService capture = CaptureService(this);
 
   int _currentTab = 0;
   AppSettings _settings = const AppSettings();
@@ -38,6 +46,8 @@ class AppController extends ChangeNotifier {
   Timer? _autoSyncTimer;
   bool _syncQueuedWhileRunning = false;
   bool _disposed = false;
+  bool _importRunning = false;
+  AppLifecycleListener? _lifecycle;
 
   AppController({
     required this.repository,
@@ -57,6 +67,21 @@ class AppController extends ChangeNotifier {
   }
 
   int get currentTab => _currentTab;
+
+  String? _queryDraft;
+
+  /// Text for the AI查询 input, set by 划词翻译's 深入查询. AiQueryPage fills
+  /// its input from it and calls [consumeQueryDraft].
+  String? get queryDraft => _queryDraft;
+
+  void setQueryDraft(String text) {
+    _queryDraft = text;
+    notifyListeners();
+  }
+
+  void consumeQueryDraft() {
+    _queryDraft = null;
+  }
   AppSettings get settings => _settings;
   bool get initialized => _initialized;
   bool get phonePreview => _phonePreview;
@@ -83,6 +108,31 @@ class AppController extends ChangeNotifier {
 
     if (_settings.pbAutoSync && isPbLoggedIn) {
       unawaited(syncNow(silent: true));
+    }
+
+    // Not awaited: hotkey registration talks to the native side and must not
+    // hold up startup.
+    unawaited(capture.start());
+
+    // Cards saved from the Android 划词翻译 popup wait in the capture inbox.
+    _lifecycle ??= AppLifecycleListener(
+      onResume: () => unawaited(_importCaptureInbox()),
+    );
+    await _importCaptureInbox();
+  }
+
+  /// Imports cards saved from the Android 划词翻译 popup. Never throws: a
+  /// failed import must not break startup or resume.
+  Future<void> _importCaptureInbox() async {
+    if (_disposed || _importRunning) return;
+    _importRunning = true;
+    try {
+      final count = await importCaptureInbox(repository);
+      if (count > 0 && !_disposed) notifyCardsChanged();
+    } catch (e) {
+      debugPrint('Capture inbox import failed: $e');
+    } finally {
+      _importRunning = false;
     }
   }
 
@@ -279,6 +329,8 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     _autoSyncTimer?.cancel();
     repository.onLocalMutation = null;
+    _lifecycle?.dispose();
+    capture.dispose();
     super.dispose();
   }
 }

@@ -42,6 +42,13 @@ abstract class LingoRepository {
   Future<bool> toggleFavoriteTranslation(int id);
   Future<void> deleteTranslationRecord(int id);
 
+  /// AI-generated translation questions, newest first. Local to this device.
+  Future<List<TranslationPrompt>> listGeneratedPrompts();
+  /// Adds prompts to the front of the bank (skipping ones whose normalized
+  /// source already exists), keeps at most 300 (drops oldest), persists.
+  Future<void> addGeneratedPrompts(List<TranslationPrompt> prompts);
+  Future<void> deleteGeneratedPrompt(String id);
+
   // AI query history (local only, not synced)
   /// Newest first.
   Future<List<AiQueryRecord>> listAiQueries();
@@ -143,6 +150,8 @@ class LocalFallbackRepository implements LingoRepository {
   static const _kSessionsKey = 'lingox_sessions_v1';
   static const _kMessagesKey = 'lingox_messages_v1';
   static const _kTranslationsKey = 'lingox_translations_v1';
+  static const _kGeneratedPromptsKey = 'lingox_translation_prompts_v1';
+  static const _kGeneratedPromptsLimit = 300;
   static const _kAiQueriesKey = 'lingox_ai_queries_v1';
   static const _kVocabKey = 'lingox_vocab_v1';
   static const _kCardsKey = 'lingox_cards_v1';
@@ -169,6 +178,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<ChatSession> _sessions = [];
   final List<ChatMessage> _messages = [];
   final List<TranslationRecord> _translations = [];
+  final List<TranslationPrompt> _generatedPrompts = [];
   final List<AiQueryRecord> _aiQueries = [];
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
@@ -241,6 +251,13 @@ class LocalFallbackRepository implements LingoRepository {
       return remoteDt.isAfter(localDt);
     }
     return remoteIso.compareTo(localIso) > 0;
+  }
+
+  void _saveGeneratedPrompts() {
+    _writeKv(
+      _kGeneratedPromptsKey,
+      jsonEncode([for (final p in _generatedPrompts) p.toJson()]),
+    );
   }
 
   void _saveAiQueries() {
@@ -331,6 +348,21 @@ class LocalFallbackRepository implements LingoRepository {
             list.map(
               (e) => TranslationRecord.fromJson(e as Map<String, dynamic>),
             ),
+          );
+      } catch (_) {}
+    }
+
+    final rawGeneratedPrompts = _readKv(_kGeneratedPromptsKey);
+    if (rawGeneratedPrompts != null && rawGeneratedPrompts.isNotEmpty) {
+      try {
+        final list = jsonDecode(rawGeneratedPrompts) as List;
+        _generatedPrompts
+          ..clear()
+          ..addAll(
+            list
+                .whereType<Map<String, dynamic>>()
+                .map(TranslationPrompt.fromJson)
+                .take(_kGeneratedPromptsLimit),
           );
       } catch (_) {}
     }
@@ -654,6 +686,39 @@ class LocalFallbackRepository implements LingoRepository {
   @override
   Future<List<TranslationRecord>> listTranslationRecords() async =>
       List.unmodifiable(_translations);
+
+  @override
+  Future<List<TranslationPrompt>> listGeneratedPrompts() async =>
+      List.unmodifiable(_generatedPrompts);
+
+  @override
+  Future<void> addGeneratedPrompts(List<TranslationPrompt> prompts) async {
+    final seen = {
+      for (final p in _generatedPrompts)
+        TranslationPrompt.normalizeSource(p.source),
+    };
+    final fresh = <TranslationPrompt>[];
+    for (final p in prompts) {
+      final key = TranslationPrompt.normalizeSource(p.source);
+      if (key.isEmpty || !seen.add(key)) continue;
+      fresh.add(p);
+    }
+    if (fresh.isEmpty) return;
+    _generatedPrompts.insertAll(0, fresh);
+    if (_generatedPrompts.length > _kGeneratedPromptsLimit) {
+      _generatedPrompts.removeRange(
+        _kGeneratedPromptsLimit,
+        _generatedPrompts.length,
+      );
+    }
+    _saveGeneratedPrompts();
+  }
+
+  @override
+  Future<void> deleteGeneratedPrompt(String id) async {
+    _generatedPrompts.removeWhere((p) => p.id == id);
+    _saveGeneratedPrompts();
+  }
 
   @override
   Future<List<AiQueryRecord>> listAiQueries() async =>

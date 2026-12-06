@@ -12,8 +12,8 @@ import 'package:lingox/features/ai_chat/ai_chat_page.dart';
 import 'package:lingox/features/ai_query/ai_query_page.dart';
 import 'package:lingox/features/cards/cards_page.dart';
 import 'package:lingox/features/settings/settings_page.dart';
+import 'package:lingox/features/review/review_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
-import 'package:lingox/features/vocab/vocab_page.dart';
 
 class _NavItem {
   final String label;
@@ -32,7 +32,7 @@ const _navItems = [
   _NavItem(label: '翻译练习', shortLabel: '翻译', icon: FIcons.languages),
   _NavItem(label: 'AI查询', shortLabel: '查询', icon: FIcons.textSearch),
   _NavItem(label: '卡片整理', shortLabel: '卡片', icon: FIcons.bookOpen),
-  _NavItem(label: '墨墨背词', shortLabel: '背词', icon: FIcons.graduationCap),
+  _NavItem(label: '卡片复习', shortLabel: '复习', icon: FIcons.calendarClock),
   _NavItem(label: '设置', shortLabel: '设置', icon: FIcons.settings),
 ];
 
@@ -41,7 +41,7 @@ class ResponsiveShell extends StatefulWidget {
 
   const ResponsiveShell({super.key, required this.controller});
 
-  static const double _mobileBreakpoint = 768.0;
+  static const double mobileBreakpoint = 768.0;
 
   @override
   State<ResponsiveShell> createState() => _ResponsiveShellState();
@@ -55,6 +55,10 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   /// every page) via setState on every pointer enter/exit.
   final ValueNotifier<int?> _hoveredNavIndex = ValueNotifier<int?>(null);
 
+  /// Measured by the desktop sidebar to place its shared selection highlight.
+  final List<GlobalKey> _navTileKeys =
+      List.generate(_navItems.length, (_) => GlobalKey());
+
   AppController get controller => widget.controller;
 
   @override
@@ -65,7 +69,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       TranslationPage(controller: controller),
       AiQueryPage(controller: controller),
       CardsPage(controller: controller),
-      VocabPage(controller: controller),
+      ReviewPage(controller: controller),
       SettingsPage(controller: controller),
     ];
   }
@@ -111,7 +115,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       builder: (context, constraints) {
         final phonePreview = controller.phonePreview;
         final isMobile =
-            phonePreview || constraints.maxWidth < ResponsiveShell._mobileBreakpoint;
+            phonePreview || constraints.maxWidth < ResponsiveShell.mobileBreakpoint;
 
         // Theme and scope are provided here (not in app.dart) because the
         // touch/desktop choice depends on the layout width.
@@ -257,7 +261,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Row(
             children: [
-              _buildLogoBadge(lx),
+              _buildLogoBadge(),
               const SizedBox(width: 10),
               Text(
                 'LingoX',
@@ -290,6 +294,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           Padding(
             padding: const EdgeInsets.only(bottom: 2),
             child: _DesktopNavTile(
+              key: _navTileKeys[i],
               icon: _navItems[i].icon,
               label: _navItems[i].label,
               selected: current == i,
@@ -305,6 +310,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
           children: [
             Expanded(
               child: _DesktopNavTile(
+                key: _navTileKeys[LxTabs.settings],
                 icon: _navItems[LxTabs.settings].icon,
                 label: _navItems[LxTabs.settings].label,
                 selected: current == LxTabs.settings,
@@ -343,7 +349,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
                   ? null
                   : Border(right: BorderSide(color: lx.border)),
               padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
-              child: sidebarContent,
+              child: _DesktopNavHighlight(
+                selected: current,
+                tileKeys: _navTileKeys,
+                hoveredNav: _hoveredNavIndex,
+                child: sidebarContent,
+              ),
             ),
           ),
           SizedBox(width: glass ? 12 : 0),
@@ -365,15 +376,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     );
   }
 
-  Widget _buildLogoBadge(LxColors lx) {
-    return Container(
+  Widget _buildLogoBadge() {
+    return Image.asset(
+      'assets/brand/lingox_logo.png',
       width: 28,
       height: 28,
-      decoration: BoxDecoration(
-        color: lx.accentFill,
-        borderRadius: BorderRadius.circular(LxRadius.sm),
-      ),
-      child: Icon(FIcons.sparkles, size: 15, color: lx.onAccent),
+      filterQuality: FilterQuality.medium,
     );
   }
 
@@ -478,6 +486,407 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   }
 }
 
+/// Nav animation timing. Reduced motion collapses every duration to zero so
+/// the state change simply lands.
+Duration _navDuration(BuildContext context, int ms) =>
+    MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : Duration(milliseconds: ms);
+
+TextStyle _mobileLabelStyle(
+  BuildContext context, {
+  bool selected = false,
+  Color? color,
+}) {
+  return context.theme.typography.xs.copyWith(
+    fontSize: 11.5,
+    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+    color: color,
+  );
+}
+
+/// One selection highlight that travels between nav items and "fits" the new
+/// one: its leading edge (in the direction of travel) gets there first, its
+/// trailing edge follows, so the highlight stretches and then contracts onto
+/// the target. Must be a direct child of a Stack.
+///
+/// [vertical] stretches top/bottom (desktop list); otherwise left/right
+/// (phone bar). The other axis interpolates with a plain curve.
+class _NavHighlight extends StatefulWidget {
+  /// Index the [rect] belongs to. A change of this value animates; a change
+  /// of [rect] alone (resize, collapse, first measurement) snaps.
+  final int? selected;
+  final Rect? rect;
+  final bool vertical;
+  final Duration duration;
+  final Widget child;
+
+  const _NavHighlight({
+    required this.selected,
+    required this.rect,
+    required this.vertical,
+    required this.duration,
+    required this.child,
+  });
+
+  @override
+  State<_NavHighlight> createState() => _NavHighlightState();
+}
+
+class _NavHighlightState extends State<_NavHighlight>
+    with SingleTickerProviderStateMixin {
+  static const _leadingCurve = Interval(0.0, 0.7, curve: Curves.easeOutCubic);
+  static const _trailingCurve =
+      Interval(0.25, 1.0, curve: Curves.easeOutCubic);
+
+  late final AnimationController _controller =
+      AnimationController(vsync: this, value: 1.0);
+  Rect? _from;
+  Rect? _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _from = _to = widget.rect;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NavHighlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final target = widget.rect;
+    if (target == _to) return;
+
+    // Start from wherever the highlight is right now, so a tap that lands
+    // mid-flight does not jump.
+    final current = _rectAt(_controller.value);
+    final animate = target != null &&
+        current != null &&
+        widget.selected != oldWidget.selected &&
+        !MediaQuery.disableAnimationsOf(context);
+
+    if (animate) {
+      _from = current;
+      _to = target;
+      _controller.duration = widget.duration;
+      _controller.forward(from: 0);
+    } else {
+      _controller.stop();
+      if (_controller.value != 1.0) _controller.value = 1.0;
+      _from = _to = target;
+    }
+  }
+
+  Rect? _rectAt(double t) {
+    final from = _from;
+    final to = _to;
+    if (from == null || to == null) return to;
+    if (t >= 1.0) return to;
+
+    final plain = Curves.easeOutCubic.transform(t);
+    final leading = _leadingCurve.transform(t);
+    final trailing = _trailingCurve.transform(t);
+
+    if (widget.vertical) {
+      final down = to.center.dy >= from.center.dy;
+      final top = _lerp(from.top, to.top, down ? trailing : leading);
+      final bottom = _lerp(from.bottom, to.bottom, down ? leading : trailing);
+      return Rect.fromLTRB(
+        _lerp(from.left, to.left, plain),
+        top,
+        _lerp(from.right, to.right, plain),
+        bottom,
+      );
+    }
+
+    final right = to.center.dx >= from.center.dx;
+    final left = _lerp(from.left, to.left, right ? trailing : leading);
+    final rightEdge = _lerp(from.right, to.right, right ? leading : trailing);
+    return Rect.fromLTRB(
+      left,
+      _lerp(from.top, to.top, plain),
+      rightEdge,
+      _lerp(from.bottom, to.bottom, plain),
+    );
+  }
+
+  static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_to == null) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final rect = _rectAt(_controller.value)!;
+        return Positioned.fromRect(
+          rect: rect,
+          child: IgnorePointer(child: widget.child),
+        );
+      },
+    );
+  }
+}
+
+/// Desktop sidebar: paints the nav backgrounds behind the tiles. The selected
+/// tile gets the accent highlight; hover gets ONE shared rect ([_DesktopNavHover])
+/// that slides between tiles. Tile rects come from GlobalKeys measured after
+/// layout, so nothing is drawn until the first measurement (no jump from 0,0).
+class _DesktopNavHighlight extends StatefulWidget {
+  final int selected;
+  final List<GlobalKey> tileKeys;
+  final ValueNotifier<int?> hoveredNav;
+  final Widget child;
+
+  const _DesktopNavHighlight({
+    required this.selected,
+    required this.tileKeys,
+    required this.hoveredNav,
+    required this.child,
+  });
+
+  @override
+  State<_DesktopNavHighlight> createState() => _DesktopNavHighlightState();
+}
+
+class _DesktopNavHighlightState extends State<_DesktopNavHighlight> {
+  /// Rect of the tile at [_rectIndex], relative to this widget's box.
+  Rect? _rect;
+  int? _rectIndex;
+
+  /// Hovered tile index, mirrored from [_DesktopNavHighlight.hoveredNav].
+  int? _hovered;
+
+  /// Rect the hover layer shows: the hovered tile's rect, or null when nothing
+  /// is hovered, the hovered tile is selected, or it is not measured yet.
+  Rect? _hoverTarget;
+
+  @override
+  void initState() {
+    super.initState();
+    _hovered = widget.hoveredNav.value;
+    widget.hoveredNav.addListener(_onHoverChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DesktopNavHighlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.hoveredNav != widget.hoveredNav) {
+      oldWidget.hoveredNav.removeListener(_onHoverChanged);
+      widget.hoveredNav.addListener(_onHoverChanged);
+      _hovered = widget.hoveredNav.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.hoveredNav.removeListener(_onHoverChanged);
+    super.dispose();
+  }
+
+  void _onHoverChanged() {
+    _hovered = widget.hoveredNav.value;
+    _updateHoverTarget();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Re-measure after every build (selection, resize, collapse). setState
+    // only runs in the measure helpers when a rect really changed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measure();
+      _updateHoverTarget();
+    });
+
+    final lx = LxColors.of(context);
+    return Stack(
+      children: [
+        _DesktopNavHover(rect: _hoverTarget),
+        _NavHighlight(
+          selected: _rectIndex,
+          rect: _rect,
+          vertical: true,
+          duration: _navDuration(context, 340),
+          child: DecoratedBox(
+            key: const ValueKey('desktop-nav-highlight'),
+            decoration: BoxDecoration(
+              color: lx.accentSoft,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+            ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                key: const ValueKey('desktop-nav-indicator'),
+                width: 3,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: lx.accent,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+        ),
+        widget.child,
+      ],
+    );
+  }
+
+  void _measure() {
+    if (!mounted) return;
+    final rect = _tileRectInHost(widget.selected);
+    if (rect == null) return;
+    if (rect == _rect && widget.selected == _rectIndex) return;
+    setState(() {
+      _rect = rect;
+      _rectIndex = widget.selected;
+    });
+  }
+
+  void _updateHoverTarget() {
+    if (!mounted) return;
+    final index = _hovered;
+    final rect = index == null || index == widget.selected
+        ? null
+        : _tileRectInHost(index);
+    if (rect == _hoverTarget) return;
+    setState(() => _hoverTarget = rect);
+  }
+
+  /// Rect of the tile at [index] relative to this widget's box, or null before
+  /// its first layout.
+  Rect? _tileRectInHost(int index) {
+    final tileBox = widget.tileKeys[index].currentContext?.findRenderObject()
+        as RenderBox?;
+    final hostBox = context.findRenderObject() as RenderBox?;
+    if (tileBox == null ||
+        hostBox == null ||
+        !tileBox.hasSize ||
+        !hostBox.hasSize) {
+      return null;
+    }
+    return tileBox.localToGlobal(Offset.zero, ancestor: hostBox) &
+        tileBox.size;
+  }
+}
+
+/// The single hover background of the desktop sidebar. [rect] null hides it.
+///
+/// - none -> tile: fades in (100 ms) at the tile's rect.
+/// - tile A -> tile B: slides from A to B (140 ms), staying opaque.
+/// - tile -> none: fades out in place (120 ms).
+/// Reduced motion snaps. Must be a direct child of a Stack.
+class _DesktopNavHover extends StatefulWidget {
+  final Rect? rect;
+
+  const _DesktopNavHover({required this.rect});
+
+  @override
+  State<_DesktopNavHover> createState() => _DesktopNavHoverState();
+}
+
+class _DesktopNavHoverState extends State<_DesktopNavHover>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller =
+      AnimationController(vsync: this, value: 1.0);
+
+  // Start and end values of the current transition; [_controller] runs 0 -> 1.
+  late Rect _fromRect;
+  late Rect _toRect;
+  late double _fromOpacity;
+  late double _toOpacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromRect = _toRect = widget.rect ?? Rect.zero;
+    _fromOpacity = _toOpacity = widget.rect == null ? 0.0 : 1.0;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Rect get _rect => Rect.lerp(
+        _fromRect,
+        _toRect,
+        Curves.easeOutCubic.transform(_controller.value),
+      )!;
+
+  double get _opacity => _fromOpacity +
+      (_toOpacity - _fromOpacity) *
+          Curves.easeOutCubic.transform(_controller.value);
+
+  @override
+  void didUpdateWidget(covariant _DesktopNavHover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final target = widget.rect;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // Freeze the in-flight state so a new transition starts from it.
+    final currentRect = _rect;
+    final currentOpacity = _opacity;
+
+    if (target == null) {
+      if (_toOpacity == 0) return; // already hidden or fading out
+      _fromRect = currentRect;
+      _fromOpacity = currentOpacity;
+      _toOpacity = 0;
+      _start(reduce, 120);
+      return;
+    }
+
+    if (target == _toRect && _toOpacity == 1) return; // already there
+
+    // Visible enough to slide from its current spot; otherwise appear at the
+    // new tile and fade in.
+    final visible = _toOpacity == 1 && currentOpacity > 0.5;
+    _fromRect = visible ? currentRect : target;
+    _toRect = target;
+    _fromOpacity = currentOpacity;
+    _toOpacity = 1;
+    _start(reduce, visible ? 140 : 100);
+  }
+
+  void _start(bool reduce, int ms) {
+    if (reduce) {
+      _controller.value = 1.0;
+      return;
+    }
+    _controller.duration = Duration(milliseconds: ms);
+    _controller.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => Positioned.fromRect(
+        rect: _rect,
+        child: IgnorePointer(
+          child: Opacity(
+            key: const ValueKey('desktop-nav-hover'),
+            opacity: _opacity.clamp(0.0, 1.0),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: lx.surfaceMuted,
+                borderRadius: BorderRadius.circular(LxRadius.md),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Floating bottom navigation for the phone layout.
 class _MobileBottomNav extends StatelessWidget {
   final int current;
@@ -485,32 +894,86 @@ class _MobileBottomNav extends StatelessWidget {
 
   const _MobileBottomNav({required this.current, required this.onSelect});
 
+  static const double _rowHeight = 60;
+  static const double _pillWidth = 48;
+  static const double _pillHeight = 30;
+
   @override
   Widget build(BuildContext context) {
-    final glass = LxColors.of(context).glass;
+    final lx = LxColors.of(context);
+    // Each item is a centred column of [pill, 2 px gap, label], so the shared
+    // pill's top is the top of that column.
+    final columnHeight =
+        _pillHeight + 2 + _measureLabelHeight(context);
+    final pillTop = (_rowHeight - columnHeight) / 2;
+
     return GlassSurface(
-      glass: glass,
+      glass: lx.glass,
       radius: 22,
       blur: 22,
       padding: const EdgeInsets.all(6),
-      child: Row(
-        children: [
-          for (var i = 0; i < _navItems.length; i++)
-            Expanded(
-              child: _MobileNavItem(
-                icon: _navItems[i].icon,
-                label: _navItems[i].shortLabel,
-                selected: current == i,
-                onTap: () => onSelect(i),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final itemWidth = constraints.maxWidth / _navItems.length;
+          return Stack(
+            children: [
+              // One selection pill shared by all items; it stretches over to
+              // the new item and contracts onto it.
+              _NavHighlight(
+                selected: current,
+                rect: Rect.fromLTWH(
+                  itemWidth * (current + 0.5) - _pillWidth / 2,
+                  pillTop,
+                  _pillWidth,
+                  _pillHeight,
+                ),
+                vertical: false,
+                duration: _navDuration(context, 320),
+                child: DecoratedBox(
+                  key: const ValueKey('mobile-nav-pill'),
+                  decoration: BoxDecoration(
+                    color: lx.accentSoft,
+                    borderRadius: BorderRadius.circular(LxRadius.pill),
+                  ),
+                ),
               ),
-            ),
-        ],
+              Row(
+                children: [
+                  for (var i = 0; i < _navItems.length; i++)
+                    Expanded(
+                      child: _MobileNavItem(
+                        icon: _navItems[i].icon,
+                        label: _navItems[i].shortLabel,
+                        selected: current == i,
+                        onTap: () => onSelect(i),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
+
+  double _measureLabelHeight(BuildContext context) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: _navItems[0].shortLabel,
+        style: _mobileLabelStyle(context),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final height = painter.height;
+    painter.dispose();
+    return height;
+  }
 }
 
-class _MobileNavItem extends StatelessWidget {
+class _MobileNavItem extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
@@ -524,15 +987,74 @@ class _MobileNavItem extends StatelessWidget {
   });
 
   @override
+  State<_MobileNavItem> createState() => _MobileNavItemState();
+}
+
+class _MobileNavItemState extends State<_MobileNavItem>
+    with SingleTickerProviderStateMixin {
+  /// Drives the one-shot "pop" (scale 1 -> 1.15 -> 1, nudge up 1.5 px and back)
+  /// played when this item becomes selected.
+  late final AnimationController _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 320),
+  );
+  late final Animation<double> _popScale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(begin: 1.0, end: 1.15)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 40,
+    ),
+    TweenSequenceItem(
+      tween: Tween(begin: 1.15, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeInOutCubic)),
+      weight: 60,
+    ),
+  ]).animate(_pop);
+  late final Animation<double> _popLift = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(begin: 0.0, end: -1.5)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 40,
+    ),
+    TweenSequenceItem(
+      tween: Tween(begin: -1.5, end: 0.0)
+          .chain(CurveTween(curve: Curves.easeInOutCubic)),
+      weight: 60,
+    ),
+  ]).animate(_pop);
+
+  bool _pressed = false;
+
+  @override
+  void didUpdateWidget(covariant _MobileNavItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected &&
+        !oldWidget.selected &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _pop.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
+    final selected = widget.selected;
     final color = selected ? lx.accent : lx.textSubtle;
     return Semantics(
       button: true,
       selected: selected,
-      label: label,
+      label: widget.label,
       child: GestureDetector(
-        onTap: onTap,
+        onTap: widget.onTap,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
           height: 60,
@@ -540,27 +1062,43 @@ class _MobileNavItem extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             mainAxisSize: MainAxisSize.min,
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOutCubic,
+              SizedBox(
                 width: 48,
                 height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: selected ? lx.accentSoft : const Color(0x00000000),
-                  borderRadius: BorderRadius.circular(LxRadius.pill),
+                child: Center(
+                  child: AnimatedScale(
+                    scale: _pressed ? 0.9 : 1.0,
+                    duration: _navDuration(context, 100),
+                    curve: Curves.easeOutCubic,
+                    child: TweenAnimationBuilder<Color?>(
+                      tween: ColorTween(begin: color, end: color),
+                      duration: _navDuration(context, 200),
+                      curve: Curves.easeOutCubic,
+                      builder: (context, iconColor, _) => AnimatedBuilder(
+                        animation: _pop,
+                        builder: (context, child) => Transform.translate(
+                          offset: Offset(0, _popLift.value),
+                          child: Transform.scale(
+                            scale: _popScale.value,
+                            child: child,
+                          ),
+                        ),
+                        child: Icon(widget.icon, size: 22, color: iconColor),
+                      ),
+                    ),
+                  ),
                 ),
-                child: Icon(icon, size: 22, color: color),
               ),
               const SizedBox(height: 2),
-              Text(
-                label,
-                maxLines: 1,
-                style: context.theme.typography.xs.copyWith(
-                  fontSize: 11.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              AnimatedDefaultTextStyle(
+                duration: _navDuration(context, 200),
+                curve: Curves.easeOutCubic,
+                style: _mobileLabelStyle(
+                  context,
+                  selected: selected,
                   color: color,
                 ),
+                child: Text(widget.label, maxLines: 1),
               ),
             ],
           ),
@@ -572,7 +1110,7 @@ class _MobileNavItem extends StatelessWidget {
 
 /// Sidebar navigation row (40 px, radius md). Hover is owned by the shell so
 /// only one tile can be highlighted at a time.
-class _DesktopNavTile extends StatelessWidget {
+class _DesktopNavTile extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
@@ -581,6 +1119,7 @@ class _DesktopNavTile extends StatelessWidget {
   final VoidCallback onTap;
 
   const _DesktopNavTile({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,
@@ -590,46 +1129,118 @@ class _DesktopNavTile extends StatelessWidget {
   });
 
   @override
+  State<_DesktopNavTile> createState() => _DesktopNavTileState();
+}
+
+class _DesktopNavTileState extends State<_DesktopNavTile>
+    with SingleTickerProviderStateMixin {
+  /// Subtler pop than the phone bar: scale 1 -> 1.12 -> 1 over 280 ms.
+  late final AnimationController _pop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+  late final Animation<double> _popScale = TweenSequence<double>([
+    TweenSequenceItem(
+      tween: Tween(begin: 1.0, end: 1.12)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
+      weight: 40,
+    ),
+    TweenSequenceItem(
+      tween: Tween(begin: 1.12, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeInOutCubic)),
+      weight: 60,
+    ),
+  ]).animate(_pop);
+
+  @override
+  void didUpdateWidget(covariant _DesktopNavTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected &&
+        !oldWidget.selected &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      _pop.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pop.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
+    final selected = widget.selected;
     final fg = selected ? lx.accent : lx.textMuted;
 
     return ValueListenableBuilder<int?>(
-      valueListenable: hoveredNav,
+      valueListenable: widget.hoveredNav,
       builder: (context, hoveredIndex, _) {
-        final hovered = hoveredIndex == navIndex;
+        final hovered = hoveredIndex == widget.navIndex;
         return MouseRegion(
           cursor: SystemMouseCursors.click,
           onEnter: (_) {
-            if (hoveredNav.value != navIndex) hoveredNav.value = navIndex;
+            if (widget.hoveredNav.value != widget.navIndex) {
+              widget.hoveredNav.value = widget.navIndex;
+            }
           },
           onExit: (_) {
-            if (hoveredNav.value == navIndex) hoveredNav.value = null;
+            if (widget.hoveredNav.value == widget.navIndex) {
+              widget.hoveredNav.value = null;
+            }
           },
           child: GestureDetector(
-            onTap: onTap,
+            onTap: widget.onTap,
             behavior: HitTestBehavior.opaque,
+            // Selected and hover backgrounds are painted by _DesktopNavHighlight
+            // behind the tiles; a tile paints none of its own.
             child: Container(
               height: 40,
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: selected
-                    ? lx.accentSoft
-                    : (hovered ? lx.surfaceMuted : const Color(0x00000000)),
-                borderRadius: BorderRadius.circular(LxRadius.md),
-              ),
               child: Row(
                 children: [
-                  Icon(icon, size: 18, color: fg),
+                  // Hover nudges the icon 2 px to the right.
+                  TweenAnimationBuilder<double>(
+                    tween: Tween<double>(
+                      begin: 0.0,
+                      end: hovered ? 2.0 : 0.0,
+                    ),
+                    duration: _navDuration(context, 150),
+                    curve: Curves.easeOutCubic,
+                    builder: (context, dx, child) => Transform.translate(
+                      offset: Offset(dx, 0),
+                      child: child,
+                    ),
+                    child: AnimatedBuilder(
+                      animation: _pop,
+                      builder: (context, child) => Transform.scale(
+                        scale: _popScale.value,
+                        child: child,
+                      ),
+                      child: TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(begin: fg, end: fg),
+                        duration: _navDuration(context, 180),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, iconColor, _) =>
+                            Icon(widget.icon, size: 18, color: iconColor),
+                      ),
+                    ),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      label,
-                      overflow: TextOverflow.ellipsis,
+                    child: AnimatedDefaultTextStyle(
+                      duration: _navDuration(context, 180),
+                      curve: Curves.easeOutCubic,
                       style: context.theme.typography.sm.copyWith(
                         fontSize: 14,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight:
+                            selected ? FontWeight.w600 : FontWeight.w500,
                         color: fg,
+                      ),
+                      child: Text(
+                        widget.label,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),

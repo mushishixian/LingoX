@@ -5,6 +5,8 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/storage/kv_store.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
+import 'package:lingox/features/capture/capture_android_app.dart';
+import 'package:lingox/features/capture/capture_window_app.dart';
 
 Future<void> main() async {
   LxBinding.ensureInitialized();
@@ -23,3 +25,15 @@ Future<void> main() async {
 
   runApp(LingoXApp(controller: controller));
 }
+
+/// Entry point of CaptureActivity's engine (Android 划词翻译 sheet). It is a
+/// separate Flutter engine, so it does not run main() and does not touch the
+/// main app's state.
+@pragma('vm:entry-point')
+Future<void> captureMain() => runCaptureApp();
+
+/// Entry point of the Windows 划词翻译 popup window's engine. Like
+/// [captureMain] it is a separate engine: it never touches the main app's
+/// state, repository or kv store.
+@pragma('vm:entry-point')
+Future<void> captureWindowMain() => runCaptureWindowApp();

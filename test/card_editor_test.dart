@@ -24,6 +24,9 @@ Future<({AppController controller, BuildContext context})> _pump(
   final repo = LocalFallbackRepository.inMemory();
   final controller = AppController(repository: repo);
   await controller.initialize();
+  await controller.updateSettings(
+    controller.settings.copyWith(ankiEnabled: true),
+  );
   controller.setTab(LxTabs.cards);
   await tester.pumpWidget(LingoXApp(controller: controller));
   await tester.pumpAndSettle();

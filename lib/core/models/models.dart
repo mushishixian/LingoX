@@ -722,6 +722,21 @@ class AiQueryCard {
   );
 }
 
+/// One 助记 item of a word lookup. [source] is 'ai' or 'momo' (墨墨 own note).
+class AiQueryMnemonic {
+  final String text;
+  final String source;
+
+  const AiQueryMnemonic({required this.text, required this.source});
+
+  Map<String, dynamic> toJson() => {'text': text, 'source': source};
+
+  factory AiQueryMnemonic.fromJson(Map<String, dynamic> m) => AiQueryMnemonic(
+    text: m['text'] as String? ?? '',
+    source: m['source'] as String? ?? 'ai',
+  );
+}
+
 /// One AI query and its answer (local history, not cloud-synced).
 class AiQueryRecord {
   /// DateTime.now().microsecondsSinceEpoch at creation.
@@ -736,6 +751,8 @@ class AiQueryRecord {
   final List<int> addedCardIndexes;
   /// Whether the whole Q&A was saved as one card.
   final bool wholeAdded;
+  /// 助记 items (word lookups only); empty for other types and old records.
+  final List<AiQueryMnemonic> mnemonics;
   /// ISO-8601.
   final String createdAt;
 
@@ -748,6 +765,7 @@ class AiQueryRecord {
     this.cards = const [],
     this.addedCardIndexes = const [],
     this.wholeAdded = false,
+    this.mnemonics = const [],
     required this.createdAt,
   });
 
@@ -760,6 +778,7 @@ class AiQueryRecord {
     List<AiQueryCard>? cards,
     List<int>? addedCardIndexes,
     bool? wholeAdded,
+    List<AiQueryMnemonic>? mnemonics,
     String? createdAt,
   }) => AiQueryRecord(
     id: id ?? this.id,
@@ -770,6 +789,7 @@ class AiQueryRecord {
     cards: cards ?? this.cards,
     addedCardIndexes: addedCardIndexes ?? this.addedCardIndexes,
     wholeAdded: wholeAdded ?? this.wholeAdded,
+    mnemonics: mnemonics ?? this.mnemonics,
     createdAt: createdAt ?? this.createdAt,
   );
 
@@ -782,6 +802,7 @@ class AiQueryRecord {
     'cards': [for (final c in cards) c.toJson()],
     'addedCardIndexes': addedCardIndexes,
     'wholeAdded': wholeAdded,
+    'mnemonics': [for (final m in mnemonics) m.toJson()],
     'createdAt': createdAt,
   };
 
@@ -800,6 +821,10 @@ class AiQueryRecord {
         if (i is num) i.toInt(),
     ],
     wholeAdded: m['wholeAdded'] as bool? ?? false,
+    mnemonics: [
+      for (final x in (m['mnemonics'] as List? ?? const []))
+        if (x is Map<String, dynamic>) AiQueryMnemonic.fromJson(x),
+    ],
     createdAt: m['createdAt'] as String? ?? '',
   );
 }
@@ -826,6 +851,18 @@ class AppSettings {
   final String fontFamily;
   /// Device-local: ease mouse-wheel scrolling over a few frames (desktop only).
   final bool smoothScroll;
+  /// Device-local selection translation ("划词翻译") settings. Hotkeys are
+  /// Windows-only; see lib/features/capture.
+  final bool captureEnabled;
+  final String captureHotkey;
+  final String captureClipboardHotkey;
+  final String captureInputHotkey;
+  final bool captureRestoreClipboard;
+  final String capturePosition;
+  final bool captureCloseOnBlur;
+  /// Double-click capture (Windows): the modifier is 'none' | 'ctrl' | 'alt' | 'shift'.
+  final bool captureDoubleClick;
+  final String captureDoubleClickModifier;
   /// Card review (FSRS) settings, synced. See lib/core/srs/fsrs.dart.
   /// srsParams: '' = FSRS-6 defaults; srsNewOrder: 'oldest' | 'newest' | 'random';
   /// srsDayStartHour: local hour when a new review day starts (like Anki).
@@ -841,6 +878,12 @@ class AppSettings {
   final String srsNewOrder;
   final bool srsShowIntervals;
   final bool srsTypeAnswer;
+  /// Selection translation settings, synced. captureTarget: 'auto' |
+  /// 'zh' | 'en'.
+  final String captureTarget;
+  final bool captureShowDetails;
+  final bool captureAutoCopy;
+  final bool ankiEnabled;
   final String ankiConnectUrl;
   final String ankiConnectKey;
   final String ankiDeck;
@@ -889,6 +932,15 @@ class AppSettings {
     this.uiScale = 1.0,
     this.fontFamily = '',
     this.smoothScroll = false,
+    this.captureEnabled = true,
+    this.captureHotkey = 'Alt+Q',
+    this.captureClipboardHotkey = 'Alt+Shift+Q',
+    this.captureInputHotkey = 'Alt+W',
+    this.captureRestoreClipboard = true,
+    this.capturePosition = 'cursor',
+    this.captureCloseOnBlur = true,
+    this.captureDoubleClick = true,
+    this.captureDoubleClickModifier = 'none',
     this.srsDesiredRetention = 0.9,
     this.srsMaxIntervalDays = 36500,
     this.srsNewPerDay = 20,
@@ -901,6 +953,10 @@ class AppSettings {
     this.srsNewOrder = 'oldest',
     this.srsShowIntervals = true,
     this.srsTypeAnswer = true,
+    this.captureTarget = 'auto',
+    this.captureShowDetails = true,
+    this.captureAutoCopy = false,
+    this.ankiEnabled = false,
     this.ankiConnectUrl = 'http://127.0.0.1:8765',
     this.ankiConnectKey = '',
     this.ankiDeck = '',
@@ -949,6 +1005,10 @@ class AppSettings {
           );
   }
 
+  /// 墨墨 is optional: the UI shows 墨墨 features only when a token is set,
+  /// otherwise those features fall back to AI.
+  bool get maimemoConfigured => maimemoToken.trim().isNotEmpty;
+
   AppSettings copyWith({
     String? themeMode,
     String? themeColor,
@@ -969,6 +1029,15 @@ class AppSettings {
     double? uiScale,
     String? fontFamily,
     bool? smoothScroll,
+    bool? captureEnabled,
+    String? captureHotkey,
+    String? captureClipboardHotkey,
+    String? captureInputHotkey,
+    bool? captureRestoreClipboard,
+    String? capturePosition,
+    bool? captureCloseOnBlur,
+    bool? captureDoubleClick,
+    String? captureDoubleClickModifier,
     double? srsDesiredRetention,
     int? srsMaxIntervalDays,
     int? srsNewPerDay,
@@ -981,6 +1050,10 @@ class AppSettings {
     String? srsNewOrder,
     bool? srsShowIntervals,
     bool? srsTypeAnswer,
+    String? captureTarget,
+    bool? captureShowDetails,
+    bool? captureAutoCopy,
+    bool? ankiEnabled,
     String? ankiConnectUrl,
     String? ankiConnectKey,
     String? ankiDeck,
@@ -1019,6 +1092,15 @@ class AppSettings {
     uiScale: uiScale ?? this.uiScale,
     fontFamily: fontFamily ?? this.fontFamily,
     smoothScroll: smoothScroll ?? this.smoothScroll,
+    captureEnabled: captureEnabled ?? this.captureEnabled,
+    captureHotkey: captureHotkey ?? this.captureHotkey,
+    captureClipboardHotkey: captureClipboardHotkey ?? this.captureClipboardHotkey,
+    captureInputHotkey: captureInputHotkey ?? this.captureInputHotkey,
+    captureRestoreClipboard: captureRestoreClipboard ?? this.captureRestoreClipboard,
+    capturePosition: capturePosition ?? this.capturePosition,
+    captureCloseOnBlur: captureCloseOnBlur ?? this.captureCloseOnBlur,
+    captureDoubleClick: captureDoubleClick ?? this.captureDoubleClick,
+    captureDoubleClickModifier: captureDoubleClickModifier ?? this.captureDoubleClickModifier,
     srsDesiredRetention: srsDesiredRetention ?? this.srsDesiredRetention,
     srsMaxIntervalDays: srsMaxIntervalDays ?? this.srsMaxIntervalDays,
     srsNewPerDay: srsNewPerDay ?? this.srsNewPerDay,
@@ -1031,6 +1113,10 @@ class AppSettings {
     srsNewOrder: srsNewOrder ?? this.srsNewOrder,
     srsShowIntervals: srsShowIntervals ?? this.srsShowIntervals,
     srsTypeAnswer: srsTypeAnswer ?? this.srsTypeAnswer,
+    captureTarget: captureTarget ?? this.captureTarget,
+    captureShowDetails: captureShowDetails ?? this.captureShowDetails,
+    captureAutoCopy: captureAutoCopy ?? this.captureAutoCopy,
+    ankiEnabled: ankiEnabled ?? this.ankiEnabled,
     ankiConnectUrl: ankiConnectUrl ?? this.ankiConnectUrl,
     ankiConnectKey: ankiConnectKey ?? this.ankiConnectKey,
     ankiDeck: ankiDeck ?? this.ankiDeck,
@@ -1071,6 +1157,15 @@ class AppSettings {
     'uiScale': uiScale,
     'fontFamily': fontFamily,
     'smoothScroll': smoothScroll,
+    'captureEnabled': captureEnabled,
+    'captureHotkey': captureHotkey,
+    'captureClipboardHotkey': captureClipboardHotkey,
+    'captureInputHotkey': captureInputHotkey,
+    'captureRestoreClipboard': captureRestoreClipboard,
+    'capturePosition': capturePosition,
+    'captureCloseOnBlur': captureCloseOnBlur,
+    'captureDoubleClick': captureDoubleClick,
+    'captureDoubleClickModifier': captureDoubleClickModifier,
     'srsDesiredRetention': srsDesiredRetention,
     'srsMaxIntervalDays': srsMaxIntervalDays,
     'srsNewPerDay': srsNewPerDay,
@@ -1083,8 +1178,12 @@ class AppSettings {
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
+    'captureTarget': captureTarget,
+    'captureShowDetails': captureShowDetails,
+    'captureAutoCopy': captureAutoCopy,
     'ankiConnectUrl': ankiConnectUrl,
     'ankiConnectKey': ankiConnectKey,
+    'ankiEnabled': ankiEnabled,
     'ankiDeck': ankiDeck,
     'ankiModel': ankiModel,
     'ankiModelFields': ankiModelFields,
@@ -1122,6 +1221,7 @@ class AppSettings {
     'maimemoToken': maimemoToken,
     'maimemoBaseUrl': maimemoBaseUrl,
     'uiScale': uiScale,
+    'ankiEnabled': ankiEnabled,
     'ankiDeck': ankiDeck,
     'ankiModel': ankiModel,
     'ankiModelFields': ankiModelFields,
@@ -1142,6 +1242,9 @@ class AppSettings {
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
+    'captureTarget': captureTarget,
+    'captureShowDetails': captureShowDetails,
+    'captureAutoCopy': captureAutoCopy,
   };
 
   /// Fills this device's empty secrets (AI API keys, MaiMemo token) from
@@ -1188,6 +1291,15 @@ class AppSettings {
       ankiConnectKey: ankiConnectKey,
       fontFamily: fontFamily,
       smoothScroll: smoothScroll,
+      captureEnabled: captureEnabled,
+      captureHotkey: captureHotkey,
+      captureClipboardHotkey: captureClipboardHotkey,
+      captureInputHotkey: captureInputHotkey,
+      captureRestoreClipboard: captureRestoreClipboard,
+      capturePosition: capturePosition,
+      captureCloseOnBlur: captureCloseOnBlur,
+      captureDoubleClick: captureDoubleClick,
+      captureDoubleClickModifier: captureDoubleClickModifier,
       pbUrl: pbUrl,
       pbEmail: pbEmail,
       pbToken: pbToken,
@@ -1237,6 +1349,15 @@ class AppSettings {
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
       fontFamily: m['fontFamily'] as String? ?? '',
       smoothScroll: m['smoothScroll'] as bool? ?? false,
+      captureEnabled: m['captureEnabled'] as bool? ?? true,
+      captureHotkey: m['captureHotkey'] as String? ?? 'Alt+Q',
+      captureClipboardHotkey: m['captureClipboardHotkey'] as String? ?? 'Alt+Shift+Q',
+      captureInputHotkey: m['captureInputHotkey'] as String? ?? 'Alt+W',
+      captureRestoreClipboard: m['captureRestoreClipboard'] as bool? ?? true,
+      capturePosition: m['capturePosition'] as String? ?? 'cursor',
+      captureCloseOnBlur: m['captureCloseOnBlur'] as bool? ?? true,
+      captureDoubleClick: m['captureDoubleClick'] as bool? ?? true,
+      captureDoubleClickModifier: m['captureDoubleClickModifier'] as String? ?? 'none',
       srsDesiredRetention: (m['srsDesiredRetention'] as num?)?.toDouble() ?? 0.9,
       srsMaxIntervalDays: (m['srsMaxIntervalDays'] as num?)?.toInt() ?? 36500,
       srsNewPerDay: (m['srsNewPerDay'] as num?)?.toInt() ?? 20,
@@ -1249,8 +1370,16 @@ class AppSettings {
       srsNewOrder: m['srsNewOrder'] as String? ?? 'oldest',
       srsShowIntervals: m['srsShowIntervals'] as bool? ?? true,
       srsTypeAnswer: m['srsTypeAnswer'] as bool? ?? true,
+      captureTarget: m['captureTarget'] as String? ?? 'auto',
+      captureShowDetails: m['captureShowDetails'] as bool? ?? true,
+      captureAutoCopy: m['captureAutoCopy'] as bool? ?? false,
       ankiConnectUrl: m['ankiConnectUrl'] as String? ?? 'http://127.0.0.1:8765',
       ankiConnectKey: m['ankiConnectKey'] as String? ?? '',
+      // Existing users who already configured Anki keep it on.
+      ankiEnabled:
+          m['ankiEnabled'] as bool? ??
+          ((m['ankiDeck'] as String? ?? '').isNotEmpty ||
+              (m['ankiModel'] as String? ?? '').isNotEmpty),
       ankiDeck: m['ankiDeck'] as String? ?? '',
       ankiModel: m['ankiModel'] as String? ?? '',
       ankiModelFields:
@@ -1341,6 +1470,45 @@ class MaiMemoSyncResult {
   const MaiMemoSyncResult({required this.ok, required this.message});
 }
 
+/// Result of [MaiMemoClient.addWordsBySpelling].
+class AddWordsReport {
+  /// Number of unique, non-empty spellings submitted.
+  final int requested;
+
+  /// Number of those spellings found in the 墨墨 vocabulary.
+  final int found;
+
+  /// Number of words the add_words call reported as newly added.
+  final int added;
+
+  /// Submitted spellings that do not exist in the 墨墨 vocabulary.
+  final List<String> notFound;
+
+  const AddWordsReport({
+    required this.requested,
+    required this.found,
+    required this.added,
+    required this.notFound,
+  });
+}
+
+/// Aggregated study-plan numbers from [MaiMemoClient.getPlanSummary].
+class MaiMemoPlanSummary {
+  final int todayFinished;
+  final int todayTotal;
+  final int dueTomorrow;
+  final int dueNext7Days;
+  final int planTotal;
+
+  const MaiMemoPlanSummary({
+    required this.todayFinished,
+    required this.todayTotal,
+    required this.dueTomorrow,
+    required this.dueNext7Days,
+    required this.planTotal,
+  });
+}
+
 class MaiMemoStudyRecord {
   final String vocId;
   final String spelling;
@@ -1357,4 +1525,63 @@ class MaiMemoStudyRecord {
     this.nextStudyDate,
     this.tags = '',
   });
+}
+
+/// A translation practice question. Built-in ones live in the translation
+/// page; AI-generated ones are kept in a local bank by the repository.
+class TranslationPrompt {
+  final String id;        // built-in: 'builtin-N'; generated: 'gen-<micros>-<i>'
+  final String level;     // 'A2' | 'B1' | 'B2' | 'C1'
+  final String direction; // 'zh2en' | 'en2zh'
+  final String source;
+  final String reference;
+  final String topic;     // short Chinese topic label, '' if none
+  final bool generated;
+  final DateTime? createdAt;
+
+  const TranslationPrompt({
+    required this.id,
+    required this.level,
+    required this.direction,
+    required this.source,
+    required this.reference,
+    this.topic = '',
+    this.generated = false,
+    this.createdAt,
+  });
+
+  /// Normalized form used to detect duplicate sources: trimmed, lowercased,
+  /// whitespace collapsed.
+  static String normalizeSource(String source) =>
+      source.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'level': level,
+    'direction': direction,
+    'source': source,
+    'reference': reference,
+    'topic': topic,
+    'generated': generated,
+    'createdAt': createdAt?.toIso8601String(),
+  };
+
+  factory TranslationPrompt.fromJson(Map<String, dynamic> m) {
+    String str(String key) {
+      final v = m[key];
+      return v is String ? v : '';
+    }
+
+    final rawCreated = m['createdAt'];
+    return TranslationPrompt(
+      id: str('id'),
+      level: str('level'),
+      direction: str('direction'),
+      source: str('source'),
+      reference: str('reference'),
+      topic: str('topic'),
+      generated: m['generated'] is bool ? m['generated'] as bool : true,
+      createdAt: rawCreated is String ? DateTime.tryParse(rawCreated) : null,
+    );
+  }
 }

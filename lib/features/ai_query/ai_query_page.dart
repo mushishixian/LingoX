@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
@@ -11,6 +14,40 @@ import 'package:lingox/core/ui/tokens.dart';
 part 'ai_query_cards.dart';
 part 'ai_query_history.dart';
 part 'ai_query_templates.dart';
+
+/// Mode name of a record saved from the dictionary alone (no AI answer).
+const String _dictOnlyModeName = '查词';
+
+/// Whether the AI is set up: an API key, or a local Ollama-style endpoint.
+bool _aiReady(AppSettings s) {
+  if (s.aiApiKey.trim().isNotEmpty) return true;
+  final url = s.aiBaseUrl;
+  return url.contains('localhost') || url.contains('127.0.0.1');
+}
+
+/// A record made from the dictionary alone: the word's card back as answer.
+/// The answer must match the dictionary text, so older AI 查词 records that
+/// have no cards or 助记 still show their AI answer.
+bool _isDictOnly(AiQueryRecord r) {
+  if (r.modeId != 'word' ||
+      r.modeName != _dictOnlyModeName ||
+      r.cards.isNotEmpty ||
+      r.mnemonics.isNotEmpty) {
+    return false;
+  }
+  final hit = dictionaryIfReady()?.lookup(r.question);
+  return hit != null && r.answer.trim() == dictCardBack(hit).trim();
+}
+
+/// 助记 as plain text for copying / saving: '' when there are none, else
+/// '【助记】' followed by numbered lines.
+String _mnemonicsText(List<AiQueryMnemonic> items) {
+  if (items.isEmpty) return '';
+  final lines = [
+    for (var i = 0; i < items.length; i++) '${i + 1}. ${items[i].text}',
+  ];
+  return '【助记】\n${lines.join('\n')}';
+}
 
 /// Text style helper: the forui body style with explicit size and color.
 TextStyle _aqText(
@@ -61,11 +98,16 @@ class AiQueryPage extends StatefulWidget {
 
 class _AiQueryPageState extends State<AiQueryPage> {
   final TextEditingController _inputController = TextEditingController();
+  final FocusNode _inputFocus = FocusNode();
   final GlobalKey _resultKey = GlobalKey();
+  final ScrollController _mainScroll = ScrollController();
 
   List<AiQueryRecord> _history = const [];
   AiQueryRecord? _current;
   bool _loading = false;
+
+  /// Dictionary hit for the query in flight; shown above the loading card.
+  DictLookup? _pendingDict;
 
   /// Refreshes the history sheet while it is open.
   VoidCallback? _sheetRefresh;
@@ -75,17 +117,38 @@ class _AiQueryPageState extends State<AiQueryPage> {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
     _loadHistory();
+    // Load the dictionary now so the first query can show its card at once.
+    preloadDictionary()
+        .then((_) {
+          if (mounted) setState(() {});
+        })
+        .catchError((_) {});
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
     _inputController.dispose();
+    _inputFocus.dispose();
+    _mainScroll.dispose();
     super.dispose();
   }
 
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // 深入查询 from 划词翻译: fill the input (not sent) and focus it.
+    final draft = widget.controller.queryDraft;
+    if (draft != null) {
+      widget.controller.consumeQueryDraft();
+      _inputController.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _inputFocus.requestFocus();
+      });
+    }
+    setState(() {});
   }
 
   /// setState for the page plus the open history sheet, if any.
@@ -103,22 +166,74 @@ class _AiQueryPageState extends State<AiQueryPage> {
     _setAll(() => _history = records);
   }
 
-  void _scrollToResult() {
+  /// Scrolls the main column so the top of the result card sits ~12 px below
+  /// the viewport top. [animate] false jumps (used when a different record
+  /// was just opened); true animates (used after a new query).
+  ///
+  /// Not `Scrollable.ensureVisible(alignment: ...)`: for a card taller than the
+  /// viewport it pushes the card's top past the edge, hiding the question.
+  void _scrollToResult({required bool animate}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _resultKey.currentContext;
       if (ctx == null || !ctx.mounted) return;
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-        alignment: 0.04,
-      );
+      if (!_mainScroll.hasClients) return;
+      final ro = ctx.findRenderObject();
+      if (ro == null) return;
+      final viewport = RenderAbstractViewport.of(ro);
+      final position = _mainScroll.position;
+      final target = (viewport.getOffsetToReveal(ro, 0.0).offset - 12)
+          .clamp(0.0, position.maxScrollExtent)
+          .toDouble();
+      if (animate) {
+        _mainScroll.animateTo(
+          target,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _mainScroll.jumpTo(target);
+      }
     });
   }
 
   // ---------------------------------------------------------------------------
   // Query
   // ---------------------------------------------------------------------------
+
+  /// 助记 for a word lookup: the user's own 墨墨 notes first (when 墨墨 is
+  /// configured; capped at 8 s, any error ignored), then the AI ones, with
+  /// duplicates by text removed.
+  Future<List<AiQueryMnemonic>> _buildMnemonics(
+    AppSettings settings,
+    AiQueryResult result,
+  ) async {
+    final out = <AiQueryMnemonic>[];
+    final seen = <String>{};
+    void add(String text, String source) {
+      final t = text.trim();
+      if (t.isEmpty || !seen.add(t)) return;
+      out.add(AiQueryMnemonic(text: t, source: source));
+    }
+
+    if (settings.maimemoConfigured &&
+        result.modeId == 'word' &&
+        result.headword.isNotEmpty) {
+      try {
+        final notes = await widget.controller.maimemoClient
+            .getMyNotes(settings, result.headword)
+            .timeout(const Duration(seconds: 8));
+        for (final note in notes) {
+          add(note, 'momo');
+        }
+      } catch (_) {
+        // 墨墨 is optional: failures fall back to the AI mnemonics silently.
+      }
+    }
+    for (final text in result.mnemonics) {
+      add(text, 'ai');
+    }
+    return out;
+  }
 
   Future<void> _submit() async {
     final question = _inputController.text.trim();
@@ -129,7 +244,14 @@ class _AiQueryPageState extends State<AiQueryPage> {
     if (_loading) return;
 
     final settings = widget.controller.settings;
-    setState(() => _loading = true);
+    // The dictionary answers first (offline, instant); the AI runs after its
+    // card is on screen.
+    final dict = _lookupDict(question);
+    setState(() {
+      _loading = true;
+      _pendingDict = dict;
+    });
+
     final result = await widget.controller.aiClient.query(
       settings: settings,
       modes: settings.aiQueryModes,
@@ -137,8 +259,22 @@ class _AiQueryPageState extends State<AiQueryPage> {
     );
     if (!mounted) return;
 
+    if (result == null && dict != null) {
+      // The dictionary still has the word: keep it as a record. Only a failed
+      // AI call is reported; an unconfigured AI shows a hint in the card.
+      await _finishQuery(_dictOnlyRecord(question, dict));
+      if (!mounted) return;
+      if (_aiReady(settings)) {
+        showFToast(context: context, title: const Text('AI 补充失败，已显示词典释义'));
+      }
+      return;
+    }
+
     if (result == null) {
-      setState(() => _loading = false);
+      setState(() {
+        _loading = false;
+        _pendingDict = null;
+      });
       showFToast(
         context: context,
         title: const Text('AI 查询失败'),
@@ -157,30 +293,60 @@ class _AiQueryPageState extends State<AiQueryPage> {
       return;
     }
 
+    final mnemonics = await _buildMnemonics(settings, result);
+    if (!mounted) return;
+
     final now = DateTime.now();
-    final record = AiQueryRecord(
+    await _finishQuery(
+      AiQueryRecord(
+        id: now.microsecondsSinceEpoch,
+        modeId: result.modeId,
+        modeName: _modeNameFor(settings.aiQueryModes, result.modeId),
+        question: question,
+        answer: result.answer,
+        cards: result.cards,
+        mnemonics: mnemonics,
+        createdAt: now.toIso8601String(),
+      ),
+    );
+  }
+
+  /// Dictionary hit for [question], or null when it is not an English term,
+  /// not in the dictionary, or the dictionary is still loading.
+  DictLookup? _lookupDict(String question) {
+    if (!OfflineDictionary.looksLikeEnglishTerm(question)) return null;
+    return dictionaryIfReady()?.lookup(question);
+  }
+
+  AiQueryRecord _dictOnlyRecord(String question, DictLookup dict) {
+    final now = DateTime.now();
+    return AiQueryRecord(
       id: now.microsecondsSinceEpoch,
-      modeId: result.modeId,
-      modeName: _modeNameFor(settings.aiQueryModes, result.modeId),
+      modeId: 'word',
+      modeName: _dictOnlyModeName,
       question: question,
-      answer: result.answer,
-      cards: result.cards,
+      answer: dictCardBack(dict),
       createdAt: now.toIso8601String(),
     );
+  }
+
+  /// Saves [record], makes it the shown record and leaves the loading state.
+  Future<void> _finishQuery(AiQueryRecord record) async {
     final saved = await widget.controller.repository.saveAiQuery(record);
     final records = await _fetchHistory();
     if (!mounted) return;
     _setAll(() {
       _loading = false;
+      _pendingDict = null;
       _current = saved;
       _history = records;
     });
-    _scrollToResult();
+    _scrollToResult(animate: true);
   }
 
   void _openRecord(AiQueryRecord record) {
     _setAll(() => _current = record);
-    _scrollToResult();
+    _scrollToResult(animate: false);
   }
 
   Future<void> _deleteRecord(int id) async {
@@ -221,12 +387,21 @@ class _AiQueryPageState extends State<AiQueryPage> {
   /// Saves the Q&A as a single card.
   Future<void> _addWhole(AiQueryRecord record) async {
     if (record.wholeAdded) return;
+    // A dictionary-only record is a vocabulary card: front is the headword.
+    var front = '【${record.modeName}】${record.question}';
+    if (_isDictOnly(record)) {
+      final hit = _lookupDict(record.question);
+      front = hit?.entry.word ?? record.question.trim();
+    }
     await widget.controller.repository.addStudyCard(
       source: 'query',
       sourceLabel: _sourceLabelFor(record.question),
       category: defaultCategoryForAiQueryMode(record.modeId),
-      front: '【${record.modeName}】${record.question}',
-      back: record.answer,
+      front: front,
+      back: [
+        record.answer,
+        _mnemonicsText(record.mnemonics),
+      ].where((part) => part.isNotEmpty).join('\n\n'),
       originalText: record.question,
       tags: ['AI查询', record.modeName],
     );
@@ -281,8 +456,10 @@ class _AiQueryPageState extends State<AiQueryPage> {
     final draft = await showLxSheet<_CardDraft>(
       context,
       title: '编辑后加入',
-      builder: (_) =>
-          _CardEditorBody(initialFront: card.question, initialBack: card.answer),
+      builder: (_) => _CardEditorBody(
+        initialFront: card.question,
+        initialBack: card.answer,
+      ),
     );
     if (draft == null || !mounted) return;
     await _addSuggestedCards(record, {index: draft});
@@ -305,9 +482,7 @@ class _AiQueryPageState extends State<AiQueryPage> {
     if (!mounted) return;
     _setAll(() {
       if (_current?.id == saved.id) _current = saved;
-      _history = [
-        for (final r in _history) r.id == saved.id ? saved : r,
-      ];
+      _history = [for (final r in _history) r.id == saved.id ? saved : r];
     });
   }
 
@@ -384,8 +559,11 @@ class _AiQueryPageState extends State<AiQueryPage> {
           header,
           Expanded(
             child: SingleChildScrollView(
+              controller: _mainScroll,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: _buildMainColumn(context, compact: true),
+              child: RepaintBoundary(
+                child: _buildMainColumn(context, compact: true),
+              ),
             ),
           ),
         ],
@@ -408,8 +586,11 @@ class _AiQueryPageState extends State<AiQueryPage> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 880),
                       child: SingleChildScrollView(
+                        controller: _mainScroll,
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: _buildMainColumn(context, compact: false),
+                        child: RepaintBoundary(
+                          child: _buildMainColumn(context, compact: false),
+                        ),
                       ),
                     ),
                   ),
@@ -431,12 +612,17 @@ class _AiQueryPageState extends State<AiQueryPage> {
       children: [
         _QueryInputCard(
           controller: _inputController,
+          focusNode: _inputFocus,
           compact: compact,
           loading: _loading,
           onSubmit: _submit,
         ),
         if (_loading) ...[
           const SizedBox(height: 12),
+          if (_pendingDict != null) ...[
+            _DictCard(lookup: _pendingDict!),
+            const SizedBox(height: 12),
+          ],
           const _LoadingCard(),
         ],
         const SizedBox(height: 12),
@@ -451,13 +637,28 @@ class _AiQueryPageState extends State<AiQueryPage> {
         else
           KeyedSubtree(
             key: _resultKey,
-            child: _ResultCard(
-              record: current,
-              onCopy: () => _copyAnswer(current.answer),
-              onAddWhole: () => _addWhole(current),
-              onAddCard: (i) => _addCard(current, i),
-              onEditCard: (i) => _editAndAddCard(current, i),
-              onAddAll: () => _addAllCards(current),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DictForQuestion(question: current.question),
+                _ResultCard(
+                  record: current,
+                  dictOnly: _isDictOnly(current),
+                  aiHint:
+                      _isDictOnly(current) &&
+                      !_aiReady(widget.controller.settings),
+                  onCopy: () => _copyAnswer(
+                    [
+                      current.answer,
+                      _mnemonicsText(current.mnemonics),
+                    ].where((part) => part.isNotEmpty).join('\n\n'),
+                  ),
+                  onAddWhole: () => _addWhole(current),
+                  onAddCard: (i) => _addCard(current, i),
+                  onEditCard: (i) => _editAndAddCard(current, i),
+                  onAddAll: () => _addAllCards(current),
+                ),
+              ],
             ),
           ),
       ],

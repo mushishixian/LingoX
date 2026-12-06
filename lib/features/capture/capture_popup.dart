@@ -1,0 +1,741 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/capture/capture_card.dart';
+
+/// The 划词翻译 popup body. It fills the space it is given: the header and
+/// action bar stay fixed and the result scrolls.
+class CapturePopup extends StatefulWidget {
+  const CapturePopup({
+    super.key,
+    required this.settings,
+    required this.aiClient,
+    required this.initialText,
+    required this.onClose,
+    required this.onSaveCard,
+    this.onOpenInQuery,
+    this.onPinChanged,
+    this.onDragStart,
+    this.dictionary,
+  });
+
+  final AppSettings settings;
+  final AiClient aiClient;
+
+  /// The offline dictionary; null uses [OfflineDictionary.instance]. Tests
+  /// inject a fixture here.
+  final Future<OfflineDictionary>? dictionary;
+
+  /// '' opens input mode: no request yet and the source field is focused.
+  final String initialText;
+  final VoidCallback onClose;
+  final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Null hides 深入查询.
+  final void Function(String text)? onOpenInQuery;
+
+  /// Null hides the pin button.
+  final ValueChanged<bool>? onPinChanged;
+
+  /// Called when a drag starts on the header (outside its buttons), so the
+  /// window can be moved. Null disables dragging.
+  final VoidCallback? onDragStart;
+
+  @override
+  State<CapturePopup> createState() => _CapturePopupState();
+}
+
+class _CapturePopupState extends State<CapturePopup> {
+  late final TextEditingController _source = TextEditingController(
+    text: widget.initialText,
+  );
+  final FocusNode _sourceFocus = FocusNode();
+
+  late String _target = _validTarget(widget.settings.captureTarget);
+  bool _pinned = false;
+
+  /// Bumped by every request; a response from an older request is dropped.
+  int _requestId = 0;
+  /// The text of the current request, trimmed.
+  String _requestText = '';
+  /// Dictionary and AI-only states: the first lookup (or the AI call when
+  /// there is no dictionary hit) is in flight.
+  bool _loading = false;
+  /// The AI call is in flight (shown under a dictionary hit).
+  bool _aiLoading = false;
+  /// The AI was asked for the current text, so 'AI 详解' is no longer offered.
+  bool _aiAsked = false;
+  bool _failed = false;
+  bool _unconfigured = false;
+  CaptureTranslation? _result;
+
+  /// Dictionary hit for an English term; the AI is not called for it until
+  /// the user asks (see [_askAi]).
+  DictLookup? _dict;
+  bool _copied = false;
+  bool _saving = false;
+  bool _saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final text = widget.initialText.trim();
+    if (text.isNotEmpty) {
+      _startRequest(text);
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _sourceFocus.requestFocus();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _source.dispose();
+    _sourceFocus.dispose();
+    super.dispose();
+  }
+
+  static String _validTarget(String raw) =>
+      const {'auto', 'zh', 'en'}.contains(raw) ? raw : 'auto';
+
+  bool get _aiReady {
+    final s = widget.settings;
+    if (s.aiApiKey.trim().isNotEmpty) return true;
+    final url = s.aiBaseUrl;
+    return url.contains('localhost') || url.contains('127.0.0.1');
+  }
+
+  /// Resets the result state and starts a request. Call inside setState, or
+  /// before the first build.
+  void _startRequest(String text) {
+    final id = ++_requestId;
+    _requestText = text;
+    _loading = true;
+    _aiLoading = false;
+    _aiAsked = false;
+    _failed = false;
+    _unconfigured = false;
+    _result = null;
+    _dict = null;
+    _copied = false;
+    _saving = false;
+    _saved = false;
+    _fetch(id, text);
+  }
+
+  Future<CaptureTranslation?> _callAi(String text) async {
+    try {
+      return await widget.aiClient.captureTranslate(
+        settings: widget.settings,
+        text: text,
+        target: _target,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Dictionary hit for an English word or phrase; null otherwise.
+  Future<DictLookup?> _lookupDict(String text) async {
+    if (!OfflineDictionary.looksLikeEnglishTerm(text)) return null;
+    try {
+      final dict = await (widget.dictionary ?? OfflineDictionary.instance());
+      return dict.lookup(text);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The dictionary answers first. The AI is called only when there is no
+  /// dictionary hit; on a hit it waits for [_askAi].
+  Future<void> _fetch(int id, String text) async {
+    final dict = await _lookupDict(text);
+    if (!mounted || id != _requestId) return;
+    if (dict == null) {
+      await _requestAi(id, text);
+      return;
+    }
+    setState(() {
+      _dict = dict;
+      _loading = false;
+    });
+    if (widget.settings.captureAutoCopy) _copy();
+  }
+
+  /// Calls the AI for the current request and shows the result when it
+  /// arrives. Caller resets the state first.
+  Future<void> _requestAi(int id, String text) async {
+    setState(() {
+      _aiAsked = true;
+      _aiLoading = true;
+      _failed = false;
+    });
+    final result = await _callAi(text);
+    if (!mounted || id != _requestId) return;
+    setState(() {
+      _loading = false;
+      _aiLoading = false;
+      _result = result;
+      _failed = result == null && _aiReady;
+      _unconfigured = result == null && !_aiReady;
+    });
+    if (result != null && widget.settings.captureAutoCopy) _copy();
+  }
+
+  /// 'AI 详解' under a dictionary hit: offered once per text when AI is set up.
+  bool get _canAskAi => _dict != null && !_aiAsked && _aiReady;
+
+  void _askAi() => _requestAi(_requestId, _requestText);
+
+  void _askAiFromKeyboard() {
+    if (_canAskAi) _askAi();
+  }
+
+  /// 重试: under a dictionary hit only the AI is called again; otherwise the
+  /// whole translation runs again.
+  void _onRetry() {
+    if (_dict != null) {
+      _askAi();
+    } else {
+      _retranslate();
+    }
+  }
+
+  /// Ctrl+Enter (⌘+Enter on macOS) asks the AI when that is offered.
+  static bool get _aiShortcutDown {
+    final keys = HardwareKeyboard.instance;
+    return keys.isControlPressed ||
+        (defaultTargetPlatform == TargetPlatform.macOS && keys.isMetaPressed);
+  }
+
+  void _retranslate() {
+    final text = _source.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _startRequest(text));
+  }
+
+  void _setTarget(String value) {
+    if (value == _target) return;
+    setState(() => _target = value);
+    // Re-translate only when there is something to translate.
+    if (_source.text.trim().isNotEmpty) _retranslate();
+  }
+
+  void _togglePin() {
+    setState(() => _pinned = !_pinned);
+    widget.onPinChanged?.call(_pinned);
+  }
+
+  /// True when there is something to copy: the AI translation or the
+  /// dictionary senses.
+  bool get _hasResult => _result != null || _dict != null;
+
+  /// The AI translation when there is one, else the dictionary senses on one
+  /// line, e.g. `vt. 放弃, 抛弃；n. 放任` (first 3 senses).
+  String? get _copyText {
+    final result = _result;
+    if (result != null) return result.translation;
+    final dict = _dict;
+    if (dict == null) return null;
+    final parts = [
+      for (final s in dict.entry.senses.take(3))
+        s.pos.isEmpty ? s.meaning : '${s.pos} ${s.meaning}',
+    ];
+    return parts.isEmpty ? null : parts.join('；');
+  }
+
+  void _copy() {
+    final text = _copyText;
+    if (text == null) return;
+    Clipboard.setData(ClipboardData(text: text));
+    setState(() => _copied = true);
+  }
+
+  void _copyFromKeyboard() {
+    if (_hasResult) _copy();
+  }
+
+  Future<void> _save() async {
+    final dict = _dict;
+    final result = _result;
+    if (_saving || _saved) return;
+    final CaptureCardDraft draft;
+    if (dict != null) {
+      draft = captureCardDraftFromDict(dict, ai: result);
+    } else if (result != null) {
+      draft = captureCardDraft(result);
+    } else {
+      return;
+    }
+    final id = _requestId;
+    setState(() => _saving = true);
+    try {
+      await widget.onSaveCard(draft);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showFToast(context: context, title: const Text('加入卡片失败'));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _saving = false;
+      if (id == _requestId) _saved = true;
+    });
+  }
+
+  /// Enter translates; Shift+Enter inserts a newline. Enter during IME
+  /// composition is left to the input method.
+  KeyEventResult _onSourceKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!isEnter) return KeyEventResult.ignored;
+    if (_aiShortcutDown) {
+      _askAiFromKeyboard();
+      return KeyEventResult.handled;
+    }
+    if (HardwareKeyboard.instance.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (_source.value.composing.isValid) return KeyEventResult.ignored;
+    _retranslate();
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typo = context.theme.typography;
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): widget.onClose,
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): () =>
+            _save(),
+        const SingleActivator(LogicalKeyboardKey.keyC, control: true):
+            _copyFromKeyboard,
+        const SingleActivator(LogicalKeyboardKey.enter, control: true):
+            _askAiFromKeyboard,
+        if (defaultTargetPlatform == TargetPlatform.macOS)
+          const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+              _askAiFromKeyboard,
+      },
+      child: Focus(
+        autofocus: true,
+        child: ColoredBox(
+          color: lx.canvas,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _header(lx, typo),
+                const SizedBox(height: 8),
+                _sourceField(lx, typo),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: LxCard(
+                    padding: const EdgeInsets.all(14),
+                    child: SingleChildScrollView(
+                      child: LxSelectable(child: _resultBody(lx, typo)),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                LxNoSelect(child: _actionBar()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(LxColors lx, FTypography typo) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          _dragArea(
+            Text(
+              '划词翻译',
+              style: typo.md.copyWith(
+                fontWeight: FontWeight.w600,
+                color: lx.text,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          LxSegmented<String>(
+            segments: const [
+              LxSegment('auto', '自动'),
+              LxSegment('zh', '译中'),
+              LxSegment('en', '译英'),
+            ],
+            value: _target,
+            onChanged: _setTarget,
+          ),
+          Expanded(child: _dragArea(const SizedBox.expand())),
+          if (widget.onPinChanged != null)
+            LxIconAction(
+              icon: _pinned ? FIcons.pin : FIcons.pinOff,
+              tooltip: _pinned ? '取消置顶' : '置顶',
+              active: _pinned,
+              onPress: _togglePin,
+            ),
+          LxIconAction(icon: FIcons.x, tooltip: '关闭', onPress: widget.onClose),
+        ],
+      ),
+    );
+  }
+
+  /// Wraps a header piece so that dragging it moves the window. Taps are
+  /// unaffected, so the title keeps working as plain text.
+  Widget _dragArea(Widget child) {
+    final onDragStart = widget.onDragStart;
+    if (onDragStart == null) return child;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (_) => onDragStart(),
+      child: child,
+    );
+  }
+
+  Widget _sourceField(LxColors lx, FTypography typo) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Focus(
+            onKeyEvent: _onSourceKey,
+            child: FTextField(
+              control: FTextFieldControl.managed(controller: _source),
+              focusNode: _sourceFocus,
+              hint: '输入或粘贴文本，Enter 翻译',
+              minLines: 1,
+              maxLines: 4,
+              keyboardType: TextInputType.multiline,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        FButton(
+          size: FButtonSizeVariant.sm,
+          variant: FButtonVariant.outline,
+          onPress: _retranslate,
+          child: const Text('翻译'),
+        ),
+      ],
+    );
+  }
+
+  Widget _resultBody(LxColors lx, FTypography typo) {
+    final muted = typo.sm.copyWith(color: lx.textMuted);
+
+    // A dictionary hit is shown at once; the AI part follows underneath.
+    final dict = _dict;
+    if (dict != null) return _dictBody(lx, typo, dict);
+
+    if (_loading) {
+      return Row(
+        children: [
+          const FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          const SizedBox(width: 8),
+          Text('翻译中…', style: muted),
+        ],
+      );
+    }
+    if (_unconfigured) {
+      return Text('请先在 设置 → AI 中配置模型', style: muted);
+    }
+    if (_failed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '翻译失败，请检查网络或 AI 设置后重试。',
+            style: typo.sm.copyWith(color: lx.danger),
+          ),
+          const SizedBox(height: 8),
+          FButton(
+            size: FButtonSizeVariant.sm,
+            variant: FButtonVariant.outline,
+            onPress: _retranslate,
+            child: const Text('重试'),
+          ),
+        ],
+      );
+    }
+
+    final result = _result;
+    if (result == null) {
+      return Text('输入文本后按 Enter 或点击「翻译」', style: muted);
+    }
+
+    final showDetails = result.isTerm && widget.settings.captureShowDetails;
+    final pos = typo.xs.copyWith(
+      color: lx.textMuted,
+      fontStyle: FontStyle.italic,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          result.translation,
+          style: typo.md.copyWith(
+            fontSize: 16,
+            height: 1.5,
+            fontWeight: FontWeight.w500,
+            color: lx.text,
+          ),
+        ),
+        if (showDetails) ...[
+          if (result.phonetic.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(result.phonetic, style: muted),
+          ],
+          for (final sense in result.senses)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 44, child: Text(sense.pos, style: pos)),
+                  Expanded(
+                    child: Text(
+                      sense.meaning,
+                      style: typo.sm.copyWith(color: lx.text),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            if (result.exampleEn.isNotEmpty)
+              Text(result.exampleEn, style: typo.sm.copyWith(color: lx.text)),
+            if (result.exampleZh.isNotEmpty)
+              Text(result.exampleZh, style: muted),
+          ],
+          if (result.note.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(result.note, style: typo.xs.copyWith(color: lx.textSubtle)),
+          ],
+        ],
+      ],
+    );
+  }
+
+  /// Dictionary block first (instant), then the AI extras underneath.
+  Widget _dictBody(LxColors lx, FTypography typo, DictLookup lookup) {
+    final muted = typo.sm.copyWith(color: lx.textMuted);
+    final entry = lookup.entry;
+    final details = widget.settings.captureShowDetails;
+    final senses = details ? entry.senses : entry.senses.take(3).toList();
+    final pos = typo.xs.copyWith(
+      color: lx.textMuted,
+      fontStyle: FontStyle.italic,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.end,
+          spacing: 10,
+          children: [
+            Text(
+              entry.word,
+              style: typo.md.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: lx.text,
+              ),
+            ),
+            if (entry.phonetic.isNotEmpty)
+              Text('/${entry.phonetic}/', style: muted),
+          ],
+        ),
+        if (details &&
+            (entry.tags.isNotEmpty ||
+                entry.collins > 0 ||
+                entry.oxford3000)) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in entry.tags) _pill(lx, typo, tag),
+              if (entry.collins > 0)
+                _pill(lx, typo, '柯林斯 ${'★' * entry.collins.clamp(1, 5)}'),
+              if (entry.oxford3000) _pill(lx, typo, '牛津3000'),
+            ],
+          ),
+        ],
+        if (details && lookup.inflectionNote != null) ...[
+          const SizedBox(height: 8),
+          Text(lookup.inflectionNote!, style: muted),
+        ],
+        for (final sense in senses)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 44, child: Text(sense.pos, style: pos)),
+                Expanded(
+                  child: Text(
+                    sense.meaning,
+                    style: typo.sm.copyWith(color: lx.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        _aiExtras(lx, typo),
+      ],
+    );
+  }
+
+  Widget _pill(LxColors lx, FTypography typo, String label) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: lx.border),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(label, style: typo.xs.copyWith(color: lx.textMuted)),
+    );
+  }
+
+  /// The AI part under the dictionary block: the 'AI 详解' button (or the
+  /// setup hint), loading, failure, and the AI example and note.
+  Widget _aiExtras(LxColors lx, FTypography typo) {
+    final muted = typo.sm.copyWith(color: lx.textMuted);
+    if (_aiLoading) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          children: [
+            const FCircularProgress(size: FCircularProgressSizeVariant.sm),
+            const SizedBox(width: 8),
+            Text('AI 补充中…', style: typo.xs.copyWith(color: lx.textMuted)),
+          ],
+        ),
+      );
+    }
+    if (_failed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          children: [
+            Text('AI 补充失败', style: typo.xs.copyWith(color: lx.textMuted)),
+            const SizedBox(width: 8),
+            FButton(
+              size: FButtonSizeVariant.sm,
+              variant: FButtonVariant.outline,
+              onPress: _onRetry,
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_dict != null && !_aiAsked) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: _aiReady
+            ? FButton(
+                size: FButtonSizeVariant.sm,
+                variant: FButtonVariant.outline,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FIcons.sparkles),
+                onPress: _askAi,
+                child: const Text('AI 详解'),
+              )
+            : Text(
+                '配置 AI 后可显示例句和讲解',
+                style: typo.xs.copyWith(color: lx.textMuted),
+              ),
+      );
+    }
+    final result = _result;
+    if (result == null) return const SizedBox.shrink();
+    if (result.exampleEn.isEmpty &&
+        result.exampleZh.isEmpty &&
+        result.note.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (result.exampleEn.isNotEmpty)
+            Text(result.exampleEn, style: typo.sm.copyWith(color: lx.text)),
+          if (result.exampleZh.isNotEmpty) Text(result.exampleZh, style: muted),
+          if (result.note.isNotEmpty) ...[
+            if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty)
+              const SizedBox(height: 8),
+            Text(result.note, style: typo.xs.copyWith(color: lx.textSubtle)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _actionBar() {
+    final hasResult = _hasResult;
+    return Row(
+      children: [
+        FButton(
+          size: FButtonSizeVariant.sm,
+          variant: FButtonVariant.outline,
+          mainAxisSize: MainAxisSize.min,
+          prefix: Icon(_copied ? FIcons.check : FIcons.copy),
+          onPress: hasResult ? _copy : null,
+          child: Text(_copied ? '已复制' : '复制'),
+        ),
+        const SizedBox(width: 8),
+        FButton(
+          size: FButtonSizeVariant.sm,
+          variant: _saved ? FButtonVariant.outline : FButtonVariant.primary,
+          mainAxisSize: MainAxisSize.min,
+          prefix: Icon(_saved ? FIcons.check : FIcons.bookPlus),
+          onPress: (!hasResult || _saving || _saved) ? null : _save,
+          child: Text(_saved ? '已加入' : (_saving ? '加入中…' : '加入卡片')),
+        ),
+        if (widget.onOpenInQuery != null) ...[
+          const SizedBox(width: 8),
+          FButton(
+            size: FButtonSizeVariant.sm,
+            variant: FButtonVariant.outline,
+            mainAxisSize: MainAxisSize.min,
+            prefix: const Icon(FIcons.search),
+            onPress: !hasResult
+                ? null
+                : () => widget.onOpenInQuery!(_result?.source ?? _dict!.query),
+            child: const Text('深入查询'),
+          ),
+        ],
+      ],
+    );
+  }
+}

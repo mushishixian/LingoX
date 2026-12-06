@@ -7,6 +7,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
+import 'package:lingox/core/services/anki_lingox_model.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
 
 class _AnkiError implements Exception {
@@ -110,6 +111,25 @@ class FakeAnki {
         for (final id in (p['notes'] as List).cast<int>()) {
           notes.remove(id);
         }
+        return null;
+      case 'modelNames':
+        return models.keys.toList();
+      case 'createModel':
+        final name = p['modelName'] as String;
+        if (models.containsKey(name)) {
+          throw _AnkiError('Model name already exists');
+        }
+        models[name] = List<String>.from(p['inOrderFields'] as List);
+        return {'id': 1, 'name': name};
+      case 'modelFieldAdd':
+        final name = p['modelName'] as String;
+        final fields = models[name];
+        if (fields == null) throw _AnkiError('model was not found: $name');
+        final index = (p['index'] as int?) ?? fields.length;
+        fields.insert(index.clamp(0, fields.length), p['fieldName'] as String);
+        return null;
+      case 'updateModelTemplates':
+      case 'updateModelStyling':
         return null;
       case 'multi':
         return [
@@ -429,6 +449,108 @@ void main() {
     final cards = await h.repo.listStudyCards();
     expect(cards.where((c) => c.ankiSyncStatus == 'dirty').length, 2);
     expect(cards.where((c) => c.ankiSyncStatus == 'pending').length, 1);
+  });
+
+  List<Map<String, dynamic>> actionCalls(_Harness h, String action) => [
+    for (final r in h.fake.requests)
+      if (r['action'] == action) r,
+  ];
+
+  test('(i) ensureLingoxModel creates the LingoX model when absent', () async {
+    final h = _Harness();
+    await h.repo.init();
+    final client = AnkiConnectClient(httpClient: h.fake.client);
+
+    final created = await client.ensureLingoxModel(_settings());
+
+    expect(created, isTrue);
+    final create = actionCalls(h, 'createModel').single['params'] as Map;
+    expect(create['modelName'], kLingoxModelName);
+    expect(create['inOrderFields'], kLingoxModelFields);
+    expect(create['isCloze'], isFalse);
+    final templates = create['cardTemplates'] as List;
+    expect(templates, hasLength(1));
+    final front = (templates.single as Map)['Front'] as String;
+    expect(front, contains('{{type:TypeAnswer}}'));
+    expect(front, contains('{{#TypeAnswer}}'));
+    expect(h.fake.models[kLingoxModelName], kLingoxModelFields);
+  });
+
+  test('(i2) ensureLingoxModel on an existing model only updates it', () async {
+    final h = _Harness();
+    await h.repo.init();
+    final client = AnkiConnectClient(httpClient: h.fake.client);
+    await client.ensureLingoxModel(_settings());
+    h.fake.requests.clear();
+
+    final created = await client.ensureLingoxModel(_settings());
+
+    expect(created, isFalse);
+    expect(actionCalls(h, 'createModel'), isEmpty);
+    expect(actionCalls(h, 'updateModelTemplates'), hasLength(1));
+    expect(actionCalls(h, 'updateModelStyling'), hasLength(1));
+    expect(actionCalls(h, 'modelFieldAdd'), isEmpty);
+  });
+
+  test('(i3) existing LingoX model missing Source gets the field added', () async {
+    final h = _Harness();
+    await h.repo.init();
+    h.fake.models[kLingoxModelName] = [
+      'Front',
+      'Back',
+      'TypeAnswer',
+      'Original',
+      'Suggestion',
+    ];
+    final client = AnkiConnectClient(httpClient: h.fake.client);
+
+    final created = await client.ensureLingoxModel(_settings());
+
+    expect(created, isFalse);
+    final adds = actionCalls(h, 'modelFieldAdd');
+    expect(adds, hasLength(1));
+    expect(adds.single['params'], {
+      'modelName': kLingoxModelName,
+      'fieldName': 'Source',
+      'index': 5,
+    });
+    expect(h.fake.models[kLingoxModelName], kLingoxModelFields);
+  });
+
+  test('(i4) kLingoxFieldMap covers the model fields with valid columns', () {
+    expect(kLingoxFieldMap.keys.toList(), kLingoxModelFields);
+    final columns = kAnkiColumns.map((c) => c.key);
+    for (final key in kLingoxFieldMap.values) {
+      expect(columns, contains(key));
+    }
+  });
+
+  test('(j) LingoX sync puts the typing answer into TypeAnswer', () async {
+    final h = _Harness();
+    await h.repo.init();
+    final client = AnkiConnectClient(httpClient: h.fake.client);
+    await client.ensureLingoxModel(_settings());
+    final card = await h.repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: 'test',
+      category: WritingIssueCategory.grammar,
+      front: 'take off the coat',
+      back: 'to remove',
+      typingAnswer: 'take off',
+    );
+    final lingoxSettings = _settings().copyWith(
+      ankiModel: kLingoxModelName,
+      ankiModelFields: kLingoxModelFields,
+      ankiFieldMap: kLingoxFieldMap,
+    );
+
+    final report = await h.service.sync(lingoxSettings);
+
+    expect(report.ok, isTrue);
+    final synced = await h.reload(card.id);
+    final note = h.fake.notes[synced.ankiNoteId]!;
+    expect(note.model, kLingoxModelName);
+    expect(note.fields['TypeAnswer'], 'take off');
   });
 
   test('AppSettings round-trips the Anki fields through JSON', () {

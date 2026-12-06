@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -403,9 +404,14 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final typing = _typingCtrl.text.trim();
     final origin = _origCtrl.text.trim();
     final suggestion = _sugCtrl.text.trim();
-    final ankiId = int.tryParse(_ankiCtrl.text.trim());
     final tags = List<String>.of(_tags);
     final current = _card;
+    // While Anki is off the Note ID field is hidden, so keep the stored id
+    // and sync status untouched instead of reading the (hidden) field.
+    final ankiOn = widget.controller.settings.ankiEnabled;
+    final ankiId = ankiOn
+        ? int.tryParse(_ankiCtrl.text.trim())
+        : current?.ankiNoteId;
     try {
       final StudyCard saved;
       if (current == null) {
@@ -434,8 +440,10 @@ class _CardEditorPageState extends State<_CardEditorPage> {
             suggestionText: suggestion,
             tags: tags,
             ankiNoteId: ankiId,
-            clearAnkiNoteId: ankiId == null,
-            ankiSyncStatus: ankiId == null
+            clearAnkiNoteId: ankiOn && ankiId == null,
+            ankiSyncStatus: !ankiOn
+                ? current.ankiSyncStatus
+                : ankiId == null
                 ? 'pending'
                 : (current.ankiSyncStatus == 'synced'
                       ? 'dirty'
@@ -552,7 +560,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                               horizontal,
                               24,
                             ),
-                            child: _buildBody(compact),
+                            child: RepaintBoundary(child: _buildBody(compact)),
                           ),
                         ),
                         if (compact)
@@ -597,10 +605,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
       const LxSectionTitle('正面与背面'),
       if (compact) ...[
         LxSegmented<bool>(
-          segments: const [
-            LxSegment(false, '编辑'),
-            LxSegment(true, '预览'),
-          ],
+          segments: const [LxSegment(false, '编辑'), LxSegment(true, '预览')],
           value: _previewMode,
           onChanged: (v) => setState(() => _previewMode = v),
           expand: true,
@@ -613,6 +618,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         ] else ...[
           _editorBlock(
             label: '正面（问题）',
+            labelAction: _dictLookupButton(),
             controller: _frontCtrl,
             focusNode: _frontFocus,
             minLines: 4,
@@ -631,6 +637,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         _sideBySide(
           _editorBlock(
             label: '正面（问题）',
+            labelAction: _dictLookupButton(),
             controller: _frontCtrl,
             focusNode: _frontFocus,
             minLines: 4,
@@ -702,7 +709,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         )
       : _sideBySide(left, right);
 
-  Widget _fieldLabel(String label, {String? hint}) {
+  Widget _fieldLabel(String label, {String? hint, Widget? action}) {
     final lx = LxColors.of(context);
     final typo = context.theme.typography;
     return Row(
@@ -717,12 +724,45 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ),
         ),
         if (hint != null)
-          Text(
-            hint,
-            style: typo.xs.copyWith(color: lx.textSubtle),
-          ),
+          Text(hint, style: typo.xs.copyWith(color: lx.textSubtle)),
+        if (action != null) ...[const SizedBox(width: 8), action],
       ],
     );
+  }
+
+  /// 查词典 next to the front field, shown when the front is an English term.
+  /// Fills the back with the dictionary senses.
+  Widget _dictLookupButton() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _frontCtrl,
+      builder: (context, value, _) {
+        if (!OfflineDictionary.looksLikeEnglishTerm(value.text)) {
+          return const SizedBox.shrink();
+        }
+        return FButton(
+          size: FButtonSizeVariant.sm,
+          mainAxisSize: MainAxisSize.min,
+          variant: FButtonVariant.outline,
+          prefix: const Icon(FIcons.bookOpen, size: 14),
+          onPress: () => _fillFromDictionary(value.text),
+          child: const Text('查词典'),
+        );
+      },
+    );
+  }
+
+  Future<void> _fillFromDictionary(String word) async {
+    final dict = dictionaryIfReady() ?? await OfflineDictionary.instance();
+    if (!mounted) return;
+    final hit = dict.lookup(word);
+    if (hit == null) {
+      showFToast(context: context, title: const Text('词典中没有找到'));
+      return;
+    }
+    final text = dictCardBack(hit);
+    final back = _backCtrl.text;
+    _backCtrl.text = back.trim().isEmpty ? text : '$back\n\n$text';
+    showFToast(context: context, title: const Text('已填入词典释义'));
   }
 
   Widget _editorBlock({
@@ -731,20 +771,18 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     required FocusNode focusNode,
     required int minLines,
     required bool compact,
+    Widget? labelAction,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _fieldLabel(label, hint: '支持 Markdown'),
+        _fieldLabel(label, hint: '支持 Markdown', action: labelAction),
         const SizedBox(height: 6),
         // Taps on the toolbar share the field's tap group, so the keyboard
         // stays open while a format button is pressed.
         TapRegion(
           groupId: focusNode,
-          child: _MarkdownToolbar(
-            controller: controller,
-            focusNode: focusNode,
-          ),
+          child: _MarkdownToolbar(controller: controller, focusNode: focusNode),
         ),
         const SizedBox(height: 6),
         FTextField.multiline(
@@ -779,10 +817,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           child: ListenableBuilder(
             listenable: controller,
             builder: (context, _) => controller.text.trim().isEmpty
-                ? Text(
-                    '暂无内容',
-                    style: typo.sm.copyWith(color: lx.textSubtle),
-                  )
+                ? Text('暂无内容', style: typo.sm.copyWith(color: lx.textSubtle))
                 : LxSelectable(
                     child: LxMarkdown(controller.text, style: style),
                   ),
@@ -815,10 +850,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        tag,
-                        style: typo.sm.copyWith(color: lx.text),
-                      ),
+                      Text(tag, style: typo.sm.copyWith(color: lx.text)),
                       Semantics(
                         button: true,
                         label: '移除标签 $tag',
@@ -886,14 +918,16 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ),
         ),
         if (_advancedOpen) ...[
-          const SizedBox(height: 8),
-          FTextField(
-            control: FTextFieldControl.managed(controller: _ankiCtrl),
-            label: const Text('Anki Note ID'),
-            hint: '同步到 Anki 后自动回填',
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          ),
+          if (widget.controller.settings.ankiEnabled) ...[
+            const SizedBox(height: 8),
+            FTextField(
+              control: FTextFieldControl.managed(controller: _ankiCtrl),
+              label: const Text('Anki Note ID'),
+              hint: '同步到 Anki 后自动回填',
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            ),
+          ],
           if (card != null) ...[
             const SizedBox(height: 12),
             _infoRow('来源', card.sourceLabel),
@@ -915,16 +949,10 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         children: [
           SizedBox(
             width: 88,
-            child: Text(
-              label,
-              style: typo.sm.copyWith(color: lx.textMuted),
-            ),
+            child: Text(label, style: typo.sm.copyWith(color: lx.textMuted)),
           ),
           Expanded(
-            child: Text(
-              value,
-              style: typo.sm.copyWith(color: lx.text),
-            ),
+            child: Text(value, style: typo.sm.copyWith(color: lx.text)),
           ),
         ],
       ),
@@ -936,10 +964,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final typo = context.theme.typography;
     final srs = card.srs;
     if (srs == null) {
-      return Text(
-        '新卡片，尚未复习',
-        style: typo.sm.copyWith(color: lx.textMuted),
-      );
+      return Text('新卡片，尚未复习', style: typo.sm.copyWith(color: lx.textMuted));
     }
     final now = DateTime.now();
     final recall = FsrsScheduler(
@@ -973,14 +998,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           children: [
             stat('状态', CardSrsState.labelZh(srs.state)),
             stat('下次复习', _dueLabel(srs.due, now)),
-            stat(
-              '稳定性',
-              '${(srs.stability ?? 0).toStringAsFixed(1)} 天',
-            ),
-            stat(
-              '难度',
-              '${(srs.difficulty ?? 0).toStringAsFixed(1)} / 10',
-            ),
+            stat('稳定性', '${(srs.stability ?? 0).toStringAsFixed(1)} 天'),
+            stat('难度', '${(srs.difficulty ?? 0).toStringAsFixed(1)} / 10'),
             stat('当前记忆率', '${(recall * 100).round()}%'),
             stat('复习次数', '${srs.reps}'),
             stat('遗忘次数', '${srs.lapses}'),

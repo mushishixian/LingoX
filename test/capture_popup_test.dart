@@ -1,0 +1,702 @@
+// The localization delegates are deprecated in the material package but are
+// what lingox/app/app.dart uses too.
+// ignore_for_file: deprecated_member_use
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:lingox/app/app.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/features/capture/capture_card.dart';
+import 'package:lingox/features/capture/capture_popup.dart';
+
+const _window = Size(420, 460);
+const _android = Size(390, 600);
+
+AppSettings _configured({bool details = true}) => AppSettings(
+  aiBaseUrl: 'https://ai.example.com/v1',
+  aiApiKey: 'test-key',
+  aiModel: 'test-model',
+  captureShowDetails: details,
+);
+
+http.Response _chatResponse(String content) => http.Response(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {'role': 'assistant', 'content': content},
+      },
+    ],
+  }),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+const _termReply = {
+  'sourceLang': 'en',
+  'translation': '起飞',
+  'isTerm': true,
+  'phonetic': '/teɪk ɒf/',
+  'senses': [
+    {'pos': 'v.', 'meaning': '起飞；脱下'},
+    {'pos': 'n.', 'meaning': '起飞（名词）'},
+  ],
+  'exampleEn': 'The plane took off on time.',
+  'exampleZh': '飞机准时起飞了。',
+  'note': '',
+};
+
+const _sentenceReply = {
+  'sourceLang': 'en',
+  'translation': '你好吗？\n我很好，谢谢。',
+  'isTerm': false,
+  'phonetic': '',
+  'senses': <Object>[],
+  'exampleEn': '',
+  'exampleZh': '',
+  'note': '',
+};
+
+Future<void> _pump(
+  WidgetTester tester, {
+  required Size size,
+  required AppSettings settings,
+  required AiClient aiClient,
+  required List<http.Request> requests,
+  String initialText = 'take off',
+  Future<void> Function(CaptureCardDraft)? onSaveCard,
+  VoidCallback? onClose,
+  void Function(String)? onOpenInQuery,
+  ValueChanged<bool>? onPinChanged,
+  Future<OfflineDictionary>? dictionary,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  final compact = size.width < 600;
+  final popup = SizedBox(
+    width: size.width,
+    height: size.height,
+    child: CapturePopup(
+      settings: settings,
+      aiClient: aiClient,
+      initialText: initialText,
+      onClose: onClose ?? () {},
+      onSaveCard: onSaveCard ?? (_) async {},
+      onOpenInQuery: onOpenInQuery,
+      onPinChanged: onPinChanged,
+      // Empty by default so the AI-only tests never see a dictionary hit.
+      dictionary:
+          dictionary ?? Future.value(OfflineDictionary.fromStrings('', '')),
+    ),
+  );
+  await tester.pumpWidget(
+    Localizations(
+      locale: const Locale('zh'),
+      delegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Overlay(
+          initialEntries: [
+            OverlayEntry(
+              builder: (_) => MediaQuery(
+                data: MediaQueryData(size: size),
+                child: FTheme(
+                  data: buildLingoTheme(
+                    settings,
+                    Brightness.light,
+                    touch: compact,
+                  ),
+                  child: LxScope(
+                    glass: false,
+                    compact: compact,
+                    accent: settings.themeColor,
+                    child: popup,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Runs [body] with a MockClient answering every request with [reply].
+Future<T> _withAi<T>(
+  List<http.Request> requests,
+  Map<String, dynamic> reply,
+  Future<T> Function() body,
+) {
+  return http.runWithClient(body, () {
+    return MockClient((req) async {
+      requests.add(req);
+      return _chatResponse(jsonEncode(reply));
+    });
+  });
+}
+
+void main() {
+  _dictTests();
+
+  testWidgets('shows translation and term details at 420x460', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(requests, hasLength(1));
+    expect(find.text('起飞'), findsOneWidget);
+    expect(find.text('/teɪk ɒf/'), findsOneWidget);
+    expect(find.text('v.'), findsOneWidget);
+    expect(find.text('起飞；脱下'), findsOneWidget);
+    expect(find.text('The plane took off on time.'), findsOneWidget);
+    expect(find.text('飞机准时起飞了。'), findsOneWidget);
+  });
+
+  testWidgets('hides term details when captureShowDetails is off', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(details: false),
+        aiClient: AiClient(),
+        requests: requests,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(find.text('起飞'), findsOneWidget);
+    expect(find.text('/teɪk ɒf/'), findsNothing);
+    expect(find.text('起飞；脱下'), findsNothing);
+  });
+
+  testWidgets('sentence result at 390x600 renders without overflow', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _sentenceReply, () {
+      return _pump(
+        tester,
+        size: _android,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'How are you? I am fine, thank you very much for asking.',
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('你好吗'), findsOneWidget);
+    expect(find.text('/teɪk ɒf/'), findsNothing);
+  });
+
+  testWidgets('term result at 390x600 renders without exceptions', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _android,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('起飞'), findsOneWidget);
+    expect(find.text('起飞；脱下'), findsOneWidget);
+  });
+
+  testWidgets('加入卡片 saves the draft and then shows 已加入', (tester) async {
+    final requests = <http.Request>[];
+    CaptureCardDraft? saved;
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        onSaveCard: (draft) async => saved = draft,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('加入卡片'));
+    await tester.pumpAndSettle();
+
+    expect(saved, isNotNull);
+    expect(saved!.front, 'take off');
+    expect(saved!.typingAnswer, isNull);
+    expect(saved!.category, WritingIssueCategory.vocabulary);
+    expect(saved!.back, contains('- *v.* 起飞；脱下'));
+    expect(saved!.back, contains('> The plane took off on time.'));
+    expect(find.text('已加入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty initial text makes no request and focuses the field', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: '',
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(requests, isEmpty);
+    final editable = tester.widget<EditableText>(find.byType(EditableText));
+    expect(editable.focusNode.hasFocus, isTrue);
+    expect(find.text('输入文本后按 Enter 或点击「翻译」'), findsOneWidget);
+  });
+
+  testWidgets('Esc calls onClose', (tester) async {
+    final requests = <http.Request>[];
+    var closed = 0;
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        onClose: () => closed++,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(closed, 1);
+  });
+
+  testWidgets('unconfigured AI shows the setup hint', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: const AppSettings(aiBaseUrl: 'https://ai.example.com/v1'),
+        aiClient: AiClient(),
+        requests: requests,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(requests, isEmpty);
+    expect(find.text('请先在 设置 → AI 中配置模型'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+const _dictEntries =
+    'abandon\tabandon\tə\'bændən\tvt. 放弃, 抛弃\\nn. 放任\tgk cet4 ky\t'
+    'd:abandoned/p:abandoned/i:abandoning/3:abandons\t1\t1\t2057\n'
+    'go\tgo\tgou\tvi. 去, 走\\nvt. 对付\\nn. 去\tzk gk ielts\ti:going/p:went/d:gone/3:goes\t5\t1\t35\n';
+const _dictForms =
+    'abandoned\tabandon\td\n'
+    'abandoned\tabandon\tp\n'
+    'abandoning\tabandon\ti\n'
+    'abandons\tabandon\t3\n'
+    'gone\tgo\td\n'
+    'went\tgo\tp\n';
+
+Future<OfflineDictionary> _dict() =>
+    Future.value(OfflineDictionary.fromStrings(_dictEntries, _dictForms));
+
+const _abandonReply = {
+  'sourceLang': 'en',
+  'translation': '放弃',
+  'isTerm': true,
+  'phonetic': '',
+  'senses': [
+    {'pos': 'vt.', 'meaning': 'AI的释义'},
+  ],
+  'exampleEn': 'He abandoned the plan.',
+  'exampleZh': '他放弃了计划。',
+  'note': '常用于放弃计划或希望',
+};
+
+/// Like [_withAi], but each request is answered by [handle].
+Future<T> _runAi<T>(
+  List<http.Request> requests,
+  Future<http.Response> Function(http.Request) handle,
+  Future<T> Function() body,
+) {
+  return http.runWithClient(body, () {
+    return MockClient((req) async {
+      requests.add(req);
+      return handle(req);
+    });
+  });
+}
+
+/// Matches a Text widget with exactly [text]; the source field also shows it.
+Finder _plain(String text) =>
+    find.byWidgetPredicate((w) => w is Text && w.data == text);
+
+/// Captures what the popup copies to the clipboard.
+List<String> _captureClipboard(WidgetTester tester) {
+  final copied = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    ),
+  );
+  return copied;
+}
+
+void _dictTests() {
+  testWidgets('unconfigured AI: dictionary block, copy and save work', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final copied = _captureClipboard(tester);
+    CaptureCardDraft? saved;
+    await _withAi(requests, _abandonReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: const AppSettings(aiBaseUrl: 'https://ai.example.com/v1'),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+        onSaveCard: (draft) async => saved = draft,
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(requests, isEmpty);
+    expect(_plain('abandon'), findsOneWidget);
+    expect(find.text("/ə'bændən/"), findsOneWidget);
+    expect(find.text('高考'), findsOneWidget);
+    expect(find.text('vt.'), findsOneWidget);
+    expect(find.text('放弃, 抛弃'), findsOneWidget);
+    expect(find.text('配置 AI 后可显示例句和讲解'), findsOneWidget);
+    expect(find.text('AI 详解'), findsNothing);
+    expect(find.text('请先在 设置 → AI 中配置模型'), findsNothing);
+
+    await tester.tap(find.text('复制'));
+    await tester.pumpAndSettle();
+    expect(copied, ['vt. 放弃, 抛弃；n. 放任']);
+
+    await tester.tap(find.text('加入卡片'));
+    await tester.pumpAndSettle();
+    expect(saved, isNotNull);
+    expect(saved!.front, 'abandon');
+    expect(saved!.back, contains('- *vt.* 放弃, 抛弃'));
+    expect(saved!.typingAnswer, isNull);
+    expect(saved!.category, WritingIssueCategory.vocabulary);
+    expect(find.text('已加入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('configured AI: a dictionary hit makes no AI call until AI 详解', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final requests = <http.Request>[];
+    await _runAi(
+      requests,
+      (req) async {
+        await gate.future;
+        return _chatResponse(jsonEncode(_abandonReply));
+      },
+      () async {
+        await _pump(
+          tester,
+          size: _window,
+          settings: _configured(),
+          aiClient: AiClient(),
+          requests: requests,
+          initialText: 'abandon',
+          dictionary: _dict(),
+        );
+        await tester.pumpAndSettle();
+
+        expect(requests, isEmpty);
+        expect(_plain('abandon'), findsOneWidget);
+        expect(find.text('vt.'), findsOneWidget);
+        expect(find.text('AI 详解'), findsOneWidget);
+        expect(find.text('AI 补充中…'), findsNothing);
+
+        await tester.tap(find.text('AI 详解'));
+        await tester.pump();
+
+        expect(requests, hasLength(1));
+        expect(find.text('AI 补充中…'), findsOneWidget);
+        expect(find.text('AI 详解'), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    expect(requests, hasLength(1));
+    expect(find.text('AI 补充中…'), findsNothing);
+    expect(find.text('He abandoned the plan.'), findsOneWidget);
+    expect(find.text('他放弃了计划。'), findsOneWidget);
+    expect(find.text('常用于放弃计划或希望'), findsOneWidget);
+    // The AI senses are not repeated under the dictionary's.
+    expect(find.text('AI的释义'), findsNothing);
+    expect(find.text('放弃, 抛弃'), findsOneWidget);
+    // The button is gone after success: no second call for the same text.
+    expect(find.text('AI 详解'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('加入卡片 after AI 详解 includes the AI example', (tester) async {
+    final requests = <http.Request>[];
+    CaptureCardDraft? saved;
+    await _withAi(requests, _abandonReply, () async {
+      await _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+        onSaveCard: (draft) async => saved = draft,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI 详解'));
+      await tester.pumpAndSettle();
+    });
+
+    await tester.tap(find.text('加入卡片'));
+    await tester.pumpAndSettle();
+    expect(saved, isNotNull);
+    expect(saved!.back, contains('- *vt.* 放弃, 抛弃'));
+    expect(saved!.back, contains('> He abandoned the plan.'));
+    expect(find.text('已加入'), findsOneWidget);
+  });
+
+  testWidgets('AI 详解 failure: retry makes another request', (tester) async {
+    final requests = <http.Request>[];
+    await _runAi(
+      requests,
+      (req) async => http.Response('server error', 500),
+      () async {
+        await _pump(
+          tester,
+          size: _window,
+          settings: _configured(),
+          aiClient: AiClient(),
+          requests: requests,
+          initialText: 'abandon',
+          dictionary: _dict(),
+        );
+        await tester.pumpAndSettle();
+        expect(requests, isEmpty);
+
+        await tester.tap(find.text('AI 详解'));
+        await tester.pumpAndSettle();
+
+        expect(requests, hasLength(1));
+        expect(_plain('abandon'), findsOneWidget);
+        expect(find.text('放弃, 抛弃'), findsOneWidget);
+        expect(find.text('AI 补充失败'), findsOneWidget);
+        expect(find.text('AI 详解'), findsNothing);
+        expect(find.text('翻译失败，请检查网络或 AI 设置后重试。'), findsNothing);
+
+        await tester.tap(find.text('重试'));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    expect(requests, hasLength(2));
+    expect(find.text('AI 补充失败'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('changing the target language on a hit makes no AI call', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _abandonReply, () async {
+      await _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('译中'));
+      await tester.pumpAndSettle();
+    });
+
+    expect(requests, isEmpty);
+    expect(_plain('abandon'), findsOneWidget);
+    expect(find.text('放弃, 抛弃'), findsOneWidget);
+    expect(find.text('AI 详解'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dictionary miss calls the AI at once', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'xyzzyqq',
+        dictionary: _dict(),
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(requests, hasLength(1));
+    expect(find.text('起飞'), findsOneWidget);
+    expect(find.text('起飞；脱下'), findsOneWidget);
+    expect(find.text('AI 详解'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('inflected form shows the inflection note', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _abandonReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: const AppSettings(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'went',
+        dictionary: _dict(),
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(_plain('went'), findsNothing);
+    expect(_plain('go'), findsOneWidget);
+    expect(find.text('went 是 go 的过去式'), findsOneWidget);
+    expect(find.text('柯林斯 ★★★★★'), findsOneWidget);
+    expect(find.text('中考'), findsOneWidget);
+    expect(find.text('牛津3000'), findsOneWidget);
+  });
+
+  testWidgets('Chinese text keeps the AI path', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _termReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: '放弃',
+        dictionary: _dict(),
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(1));
+    expect(find.text('起飞；脱下'), findsOneWidget);
+    expect(find.text('AI 补充中…'), findsNothing);
+  });
+
+  testWidgets('long sentence keeps the AI path', (tester) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _sentenceReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'How are you? I am fine, thank you very much for asking.',
+        dictionary: _dict(),
+      );
+    });
+    await tester.pumpAndSettle();
+    expect(requests, hasLength(1));
+    expect(find.textContaining('你好吗'), findsOneWidget);
+    expect(find.text('AI 补充中…'), findsNothing);
+  });
+
+  testWidgets('captureShowDetails off keeps only the compact dictionary view', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _withAi(requests, _abandonReply, () {
+      return _pump(
+        tester,
+        size: _window,
+        settings: _configured(details: false),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+      );
+    });
+    await tester.pumpAndSettle();
+
+    expect(_plain('abandon'), findsOneWidget);
+    expect(find.text('vt.'), findsOneWidget);
+    expect(find.text('放弃, 抛弃'), findsOneWidget);
+    // The word and phonetic line stay; tags and AI extras are dropped.
+    expect(find.text("/ə'bændən/"), findsOneWidget);
+    expect(find.text('高考'), findsNothing);
+    expect(find.text('He abandoned the plan.'), findsNothing);
+    expect(find.text('AI 补充中…'), findsNothing);
+    // The AI can still be asked from the compact view.
+    expect(find.text('AI 详解'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

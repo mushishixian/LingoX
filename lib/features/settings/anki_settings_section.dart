@@ -28,6 +28,7 @@ class _AnkiSettingsSectionState extends State<_AnkiSettingsSection> {
   bool _testing = false;
   ({bool ok, String message})? _testResult;
   bool _loading = false;
+  bool _creatingModel = false;
   String? _loadError;
   List<String> _decks = const [];
   List<AnkiModelInfo> _models = const [];
@@ -172,6 +173,83 @@ class _AnkiSettingsSectionState extends State<_AnkiSettingsSection> {
     setState(() => _fieldMap[field] = picked);
   }
 
+  /// Creates or updates the dedicated LingoX note type in Anki and selects it
+  /// with its field mapping. Asks first when switching away from a note type
+  /// that already holds synced cards.
+  Future<void> _createLingoxModel() async {
+    if (_creatingModel) return;
+    final controller = widget.controller;
+    final savedModel = controller.settings.ankiModel;
+    if (savedModel.isNotEmpty && savedModel != kLingoxModelName) {
+      final cards = await controller.repository.listStudyCards();
+      final synced = cards.where((c) => c.ankiNoteId != null).length;
+      if (synced > 0) {
+        if (!mounted) return;
+        final confirmed = await showLxSheet<bool>(
+          context,
+          title: '切换笔记模板',
+          builder: (sheetContext) {
+            final lx = LxColors.of(sheetContext);
+            final typography = sheetContext.theme.typography;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '已同步到 Anki 的 $synced 张卡片仍使用原来的笔记模板「$savedModel」。切换后，这些卡片的后续修改可能无法更新到 Anki。确定切换？',
+                  style: typography.sm.copyWith(
+                    fontSize: 14,
+                    height: 1.5,
+                    color: lx.text,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FButton(
+                  onPress: () => Navigator.of(sheetContext).pop(true),
+                  child: const Text('切换'),
+                ),
+                const SizedBox(height: 8),
+                FButton(
+                  variant: FButtonVariant.ghost,
+                  onPress: () => Navigator.of(sheetContext).pop(false),
+                  child: const Text('取消'),
+                ),
+              ],
+            );
+          },
+        );
+        if (confirmed != true || !mounted) return;
+      }
+    }
+
+    setState(() => _creatingModel = true);
+    try {
+      final created = await controller.ankiClient.ensureLingoxModel(_draft());
+      if (!mounted) return;
+      setState(() {
+        _creatingModel = false;
+        _modelName = kLingoxModelName;
+        _modelFields = List.of(kLingoxModelFields);
+        _fieldMap = Map.of(kLingoxFieldMap);
+      });
+      await controller.updateSettings(_draft());
+      await _loadFromAnki();
+      if (!mounted) return;
+      showFToast(
+        context: context,
+        title: Text(created ? '已创建 LingoX 卡片类型并选用' : '已更新 LingoX 卡片类型并选用'),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _creatingModel = false);
+      showFToast(
+        context: context,
+        title: const Text('创建失败'),
+        description: Text('$e'),
+      );
+    }
+  }
+
   Future<void> _markAllDirty() async {
     final count = await widget.controller.repository.markAllSyncedCardsDirty();
     if (!mounted) return;
@@ -208,11 +286,13 @@ class _AnkiSettingsSectionState extends State<_AnkiSettingsSection> {
   Widget build(BuildContext context) {
     final compact = LxScope.of(context).compact;
     final gap = compact ? 12.0 : 16.0;
+    final enabled = widget.controller.settings.ankiEnabled;
     final cards = [
-      _connectionCard(context),
-      _templateCard(context),
-      if (_modelFields.isNotEmpty) _mappingCard(context),
-      _optionsCard(context),
+      _enableCard(context),
+      if (enabled) _connectionCard(context),
+      if (enabled) _templateCard(context),
+      if (enabled && _modelFields.isNotEmpty) _mappingCard(context),
+      if (enabled) _optionsCard(context),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -222,6 +302,22 @@ class _AnkiSettingsSectionState extends State<_AnkiSettingsSection> {
           cards[i],
         ],
       ],
+    );
+  }
+
+  Widget _enableCard(BuildContext context) {
+    return LxCard(
+      child: FSwitch(
+        label: const Text('启用 Anki 功能'),
+        description: _help(
+          context,
+          '关闭后，应用中不再显示任何 Anki 相关的按钮和标签；卡片和复习不受影响。',
+        ),
+        value: widget.controller.settings.ankiEnabled,
+        onChange: (v) => widget.controller.updateSettings(
+          widget.controller.settings.copyWith(ankiEnabled: v),
+        ),
+      ),
     );
   }
 
@@ -368,6 +464,31 @@ class _AnkiSettingsSectionState extends State<_AnkiSettingsSection> {
               models.isEmpty
                   ? '加载后可选择笔记模板，当前为已保存的模板'
                   : '选择模板会按字段名自动填充映射，并覆盖已有映射',
+            ),
+            _AnkiButtons(
+              height: 44,
+              buttons: [
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  onPress: _creatingModel ? null : _createLingoxModel,
+                  prefix: _creatingModel
+                      ? const FCircularProgress(
+                          size: FCircularProgressSizeVariant.sm,
+                        )
+                      : const Icon(FIcons.wandSparkles, size: 15),
+                  child: Text(
+                    _modelName == kLingoxModelName
+                        ? '更新 LingoX 卡片类型'
+                        : '创建 LingoX 卡片类型',
+                  ),
+                ),
+              ],
+            ),
+            _help(
+              context,
+              '包含正面、背面、拼写输入框（有拼写答案时）和纠错对照，字段映射会自动设置。',
             ),
           ]),
         ),

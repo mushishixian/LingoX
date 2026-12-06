@@ -1,9 +1,11 @@
+import 'dart:async' show Timer;
 import 'dart:math' show min;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -61,6 +63,11 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   void _onControllerChanged() {
+    // Removing the 墨墨 token drops any words loaded from it.
+    if (!widget.controller.settings.maimemoConfigured &&
+        _maimemoTargetWords.isNotEmpty) {
+      setState(() => _maimemoTargetWords = []);
+    }
     final v = widget.controller.dataVersion;
     if (v != _lastDataVersion) {
       _lastDataVersion = v;
@@ -625,13 +632,82 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
+  Future<void> _loadMaiMemoUpcomingWords() async {
+    if (_loadingMaiMemoWords) return;
+    setState(() => _loadingMaiMemoWords = true);
+    try {
+      final records = await widget.controller.maimemoClient.getUpcomingWords(
+        widget.controller.settings,
+        days: 3,
+        limit: 5,
+      );
+      if (!mounted) return;
+      final words = records.map((e) => e.spelling).toList();
+      setState(() {
+        _loadingMaiMemoWords = false;
+        _maimemoTargetWords = words;
+      });
+      showFToast(
+        context: context,
+        title: Text(
+          words.isEmpty ? '未来 3 天墨墨没有要复习的词' : '已载入 ${words.length} 个墨墨近期复习词',
+        ),
+        description: Text(
+          words.isEmpty
+              ? '若数据一直为 0，请在墨墨 App「我的 → 更多设置」中开启自动同步'
+              : 'AI 将在对话中引导你使用：${words.join(", ")}',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingMaiMemoWords = false);
+      showFToast(
+        context: context,
+        title: const Text('读取墨墨近期复习词失败'),
+        description: Text('$e'),
+      );
+    }
+  }
+
+  /// One-line plan summary for the picker; null when the request fails.
+  Future<MaiMemoPlanSummary?> _fetchPickerPlanSummary() async {
+    try {
+      return await widget.controller.maimemoClient.getPlanSummary(
+        widget.controller.settings,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _showQuickAddWordDialog(String contextSentence) async {
     final wordCtrl = TextEditingController();
     final meaningCtrl = TextEditingController();
-    var syncToMaiMemo = widget.controller.settings.maimemoToken
-        .trim()
-        .isNotEmpty;
+    final maimemoOn = widget.controller.settings.maimemoConfigured;
+    var syncToMaiMemo = maimemoOn;
 
+    // The dictionary fills the meaning as the word is typed, but only an
+    // empty meaning or the text it filled in last time is ever replaced.
+    var autoMeaning = '';
+    var dialogOpen = true;
+    Timer? lookupTimer;
+    void onWordChanged() {
+      lookupTimer?.cancel();
+      lookupTimer = Timer(const Duration(milliseconds: 300), () async {
+        final word = wordCtrl.text;
+        final dict = dictionaryIfReady() ?? await OfflineDictionary.instance();
+        if (!dialogOpen) return;
+        final hit = OfflineDictionary.looksLikeEnglishTerm(word)
+            ? dict.lookup(word)
+            : null;
+        final typed = meaningCtrl.text.trim();
+        if (typed.isNotEmpty && typed != autoMeaning) return;
+        autoMeaning = hit == null ? '' : dictSensesText(hit.entry);
+        meaningCtrl.text = autoMeaning;
+      });
+    }
+
+    wordCtrl.addListener(onWordChanged);
     await showFDialog<void>(
       context: context,
       builder: (context, style, animation) => StatefulBuilder(
@@ -654,12 +730,14 @@ class _AiChatPageState extends State<AiChatPage> {
                 label: const Text('中文释义'),
                 hint: '例如：流畅地表达',
               ),
-              const SizedBox(height: 10),
-              FSwitch(
-                label: const Text('同步到墨墨学习计划并附带例句'),
-                value: syncToMaiMemo,
-                onChange: (v) => setDialogState(() => syncToMaiMemo = v),
-              ),
+              if (maimemoOn) ...[
+                const SizedBox(height: 10),
+                FSwitch(
+                  label: const Text('同步到墨墨学习计划并附带例句'),
+                  value: syncToMaiMemo,
+                  onChange: (v) => setDialogState(() => syncToMaiMemo = v),
+                ),
+              ],
             ],
           ),
           actions: [
@@ -673,15 +751,17 @@ class _AiChatPageState extends State<AiChatPage> {
                 final w = wordCtrl.text.trim();
                 final m = meaningCtrl.text.trim();
                 if (w.isEmpty || m.isEmpty) return;
-                await widget.controller.repository.addVocabWord(
-                  word: w,
-                  phonetic: '',
-                  partOfSpeech: 'phrase',
-                  meaningZh: m,
-                  exampleEn: contextSentence,
-                  exampleZh: '',
+                await widget.controller.repository.addStudyCard(
+                  source: 'chat',
+                  sourceLabel: _activeSession?.title ?? _selectedScenario,
+                  category: WritingIssueCategory.vocabulary,
+                  front: w,
+                  back: contextSentence.trim().isEmpty
+                      ? m
+                      : '$m\n\n> ${contextSentence.trim()}',
                 );
-                var desc = '已保存到本地词库';
+                widget.controller.notifyCardsChanged();
+                var desc = '已加入卡片，可在卡片复习中复习';
                 if (syncToMaiMemo) {
                   final syncRes = await widget.controller.maimemoClient
                       .syncWordWithExample(
@@ -708,8 +788,15 @@ class _AiChatPageState extends State<AiChatPage> {
       ),
     );
 
-    wordCtrl.dispose();
-    meaningCtrl.dispose();
+    dialogOpen = false;
+    lookupTimer?.cancel();
+
+    // The dialog's exit animation can still rebuild its fields after the
+    // route pops, so dispose the controllers once the animation is over.
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      wordCtrl.dispose();
+      meaningCtrl.dispose();
+    });
   }
 
   String _formatTime(String iso) {
@@ -870,20 +957,22 @@ class _AiChatPageState extends State<AiChatPage> {
                   const SizedBox(height: 8),
                   Flexible(
                     child: SingleChildScrollView(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          for (var i = 0; i < issues.length; i++)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _buildChatIssueBox(
-                                context,
-                                i,
-                                issues[i],
-                                onSaved: () => setDialogState(() {}),
+                      child: RepaintBoundary(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < issues.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: _buildChatIssueBox(
+                                  context,
+                                  i,
+                                  issues[i],
+                                  onSaved: () => setDialogState(() {}),
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -928,7 +1017,11 @@ class _AiChatPageState extends State<AiChatPage> {
     showFToast(
       context: context,
       title: const Text('已收入卡片整理'),
-      description: const Text('可在「卡片整理」中编辑并预留同步 Anki'),
+      description: Text(
+        widget.controller.settings.ankiEnabled
+            ? '可在「卡片整理」中编辑并预留同步 Anki'
+            : '可在「卡片整理」中编辑',
+      ),
     );
   }
 
@@ -968,6 +1061,7 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   Future<void> _showMaiMemoPickerDialog() async {
+    final planFuture = _fetchPickerPlanSummary();
     await showFDialog<void>(
       context: context,
       builder: (context, style, animation) => FDialog(
@@ -983,6 +1077,22 @@ class _AiChatPageState extends State<AiChatPage> {
               style: context.theme.typography.xs.copyWith(
                 color: context.theme.colors.mutedForeground,
               ),
+            ),
+            FutureBuilder<MaiMemoPlanSummary?>(
+              future: planFuture,
+              builder: (context, snapshot) {
+                final plan = snapshot.data;
+                if (plan == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '明天要复习 ${plan.dueTomorrow} 个 · 未来 7 天 ${plan.dueNext7Days} 个',
+                    style: context.theme.typography.xs.copyWith(
+                      color: context.theme.colors.primary,
+                    ),
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 12),
             FButton(
@@ -1005,7 +1115,26 @@ class _AiChatPageState extends State<AiChatPage> {
                 Navigator.of(context).pop();
                 _loadMaiMemoStickingWords();
               },
-              child: const Text('带入墨墨顽固词（STICKING）'),
+              child: const Text('带入墨墨顽固词'),
+            ),
+            const SizedBox(height: 8),
+            FButton(
+              variant: FButtonVariant.outline,
+              prefix: const Icon(FIcons.calendarClock, size: 14),
+              onPress: () {
+                Navigator.of(context).pop();
+                _loadMaiMemoUpcomingWords();
+              },
+              child: const Text('带入墨墨近期复习词'),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '未来 3 天内要复习的词，最多 5 个',
+                style: context.theme.typography.xs.copyWith(
+                  color: context.theme.colors.mutedForeground,
+                ),
+              ),
             ),
             if (_maimemoTargetWords.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -1164,7 +1293,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final compact = LxScope.of(context).compact;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 960;
+        final isWide = constraints.maxWidth >= _kSessionRailBreakpoint;
         final showRail = !compact && isWide && _showSessionRail;
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1335,13 +1464,14 @@ class _AiChatPageState extends State<AiChatPage> {
             : () => setState(() => _showSessionRail = !_showSessionRail),
       ),
       actions: [
-        LxIconAction(
-          icon: FIcons.bookOpen,
-          tooltip: '墨墨词',
-          active: hasWords,
-          badge: hasWords ? '${_maimemoTargetWords.length}' : null,
-          onPress: _loadingMaiMemoWords ? null : _showMaiMemoPickerDialog,
-        ),
+        if (widget.controller.settings.maimemoConfigured)
+          LxIconAction(
+            icon: FIcons.bookOpen,
+            tooltip: '墨墨词',
+            active: hasWords,
+            badge: hasWords ? '${_maimemoTargetWords.length}' : null,
+            onPress: _loadingMaiMemoWords ? null : _showMaiMemoPickerDialog,
+          ),
         if (session != null)
           LxIconAction(
             icon: FIcons.settings2,
@@ -1410,6 +1540,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final active = _activeSession;
 
     return Container(
+      key: const Key('chat-session-rail'),
       width: 232,
       decoration: BoxDecoration(
         border: Border(right: BorderSide(color: lx.border)),
@@ -2262,6 +2393,9 @@ class _AiChatPageState extends State<AiChatPage> {
 }
 
 const double _kChatMaxWidth = 860;
+// The session rail (232) plus a comfortable chat column; at the default
+// window size the list must be visible.
+const double _kSessionRailBreakpoint = 840;
 
 const _aiBubbleRadius = BorderRadius.only(
   topLeft: Radius.circular(6),

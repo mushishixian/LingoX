@@ -32,17 +32,65 @@ class _Pill extends StatelessWidget {
   }
 }
 
+/// One numbered 助记 line with a source pill: 墨墨 (accent) or AI (muted).
+class _MnemonicRow extends StatelessWidget {
+  final int index;
+  final AiQueryMnemonic item;
+
+  const _MnemonicRow({required this.index, required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final fromMomo = item.source == 'momo';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Min width keeps the numbers aligned; it may grow with the UI scale
+        // so "10." never wraps.
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 22),
+          child: Text(
+            '$index.',
+            softWrap: false,
+            style: _aqText(
+              context,
+              size: 15,
+              color: lx.textMuted,
+              height: 1.6,
+            ),
+          ),
+        ),
+        _Pill(
+          label: fromMomo ? '墨墨' : 'AI',
+          fg: fromMomo ? lx.accent : lx.textMuted,
+          bg: fromMomo ? lx.accentSoft : lx.surfaceMuted,
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            item.text,
+            style: _aqText(context, size: 15, color: lx.text, height: 1.6),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 const String _kQueryHint = '直接提问：查单词、问语法、贴句子纠错……';
 
 /// Question input with the primary 查询 action.
 class _QueryInputCard extends StatelessWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final bool compact;
   final bool loading;
   final VoidCallback onSubmit;
 
   const _QueryInputCard({
     required this.controller,
+    this.focusNode,
     required this.compact,
     required this.loading,
     required this.onSubmit,
@@ -58,6 +106,7 @@ class _QueryInputCard extends StatelessWidget {
 
     final field = FTextField.multiline(
       control: FTextFieldControl.managed(controller: controller),
+      focusNode: focusNode,
       minLines: 3,
       maxLines: 8,
       hint: _kQueryHint,
@@ -109,6 +158,49 @@ class _QueryInputCard extends StatelessWidget {
   }
 }
 
+/// The offline dictionary entry for a query, shown above the AI answer.
+class _DictCard extends StatelessWidget {
+  final DictLookup lookup;
+
+  const _DictCard({required this.lookup});
+
+  @override
+  Widget build(BuildContext context) {
+    return LxCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LxSectionTitle('词典'),
+          DictEntryView(lookup),
+        ],
+      ),
+    );
+  }
+}
+
+/// Looks [question] up in the dictionary when a record is shown; renders
+/// nothing when it is not a hit (the lookup is cheap, so nothing is stored).
+class _DictForQuestion extends StatelessWidget {
+  final String question;
+
+  const _DictForQuestion({required this.question});
+
+  @override
+  Widget build(BuildContext context) {
+    if (!OfflineDictionary.looksLikeEnglishTerm(question)) {
+      return const SizedBox.shrink();
+    }
+    // Nothing to show until the dictionary has loaded; the page rebuilds
+    // once it has.
+    final hit = dictionaryIfReady()?.lookup(question);
+    if (hit == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: _DictCard(lookup: hit),
+    );
+  }
+}
+
 class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
@@ -136,6 +228,12 @@ class _LoadingCard extends StatelessWidget {
 /// suggested cards.
 class _ResultCard extends StatelessWidget {
   final AiQueryRecord record;
+
+  /// Saved from the dictionary alone: no suggested cards, vocabulary-style.
+  final bool dictOnly;
+
+  /// Dictionary-only record while the AI is not configured: shows a hint.
+  final bool aiHint;
   final VoidCallback onCopy;
   final VoidCallback onAddWhole;
   final ValueChanged<int> onAddCard;
@@ -144,6 +242,8 @@ class _ResultCard extends StatelessWidget {
 
   const _ResultCard({
     required this.record,
+    this.dictOnly = false,
+    this.aiHint = false,
     required this.onCopy,
     required this.onAddWhole,
     required this.onAddCard,
@@ -200,19 +300,32 @@ class _ResultCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Text.rich(
-                  _answerSpan(
-                    record.answer,
-                    base: _aqText(
-                      context,
-                      size: 15,
-                      color: lx.text,
-                      height: 1.6,
+                // A dictionary-only record's answer is the 词典 card's text
+                // already shown above, so it is not repeated here.
+                if (!dictOnly) ...[
+                  const SizedBox(height: 12),
+                  Text.rich(
+                    _answerSpan(
+                      record.answer,
+                      base: _aqText(
+                        context,
+                        size: 15,
+                        color: lx.text,
+                        height: 1.6,
+                      ),
+                      heading: lx.accent,
                     ),
-                    heading: lx.accent,
                   ),
-                ),
+                ],
+                if (record.mnemonics.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  const LxSectionTitle('助记'),
+                  const SizedBox(height: 8),
+                  for (var i = 0; i < record.mnemonics.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    _MnemonicRow(index: i + 1, item: record.mnemonics[i]),
+                  ],
+                ],
               ],
             ),
           ),
@@ -242,12 +355,21 @@ class _ResultCard extends StatelessWidget {
               ),
             ],
           ),
-          if (cards.isEmpty) ...[
-            const SizedBox(height: 16),
+          if (aiHint) ...[
+            const SizedBox(height: 12),
             Text(
-              '这次回答没有推荐卡片。',
+              '配置 AI 后可获得讲解、例句和助记',
               style: _aqText(context, size: 13, color: lx.textSubtle),
             ),
+          ],
+          if (cards.isEmpty) ...[
+            if (!dictOnly) ...[
+              const SizedBox(height: 16),
+              Text(
+                '这次回答没有推荐卡片。',
+                style: _aqText(context, size: 13, color: lx.textSubtle),
+              ),
+            ],
           ] else ...[
             const SizedBox(height: 16),
             LxSectionTitle(

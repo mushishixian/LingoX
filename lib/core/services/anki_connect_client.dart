@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/anki_lingox_model.dart';
 
 const String kAnkiConnectUnreachableMessage =
     '无法连接 AnkiConnect：请先打开 Anki，并确认已安装 AnkiConnect 插件（2055492159）';
@@ -139,6 +140,56 @@ class AnkiConnectClient {
   Future<List<String>> modelFieldNames(AppSettings s, String model) async {
     final fields = await invoke(s, 'modelFieldNames', {'modelName': model});
     return _stringList(fields);
+  }
+
+  /// Creates the [kLingoxModelName] note type, or brings an existing one up
+  /// to date (missing fields, templates and CSS). Returns true when created.
+  Future<bool> ensureLingoxModel(AppSettings s) async {
+    final names = _stringList(await invoke(s, 'modelNames'));
+    if (!names.contains(kLingoxModelName)) {
+      await invoke(s, 'createModel', {
+        'modelName': kLingoxModelName,
+        'inOrderFields': kLingoxModelFields,
+        'css': kLingoxCss,
+        'isCloze': false,
+        'cardTemplates': [
+          {
+            'Name': kLingoxTemplateName,
+            'Front': kLingoxFrontTemplate,
+            'Back': kLingoxBackTemplate,
+          },
+        ],
+      });
+      return true;
+    }
+
+    final existing = await modelFieldNames(s, kLingoxModelName);
+    var count = existing.length;
+    for (var i = 0; i < kLingoxModelFields.length; i++) {
+      final field = kLingoxModelFields[i];
+      if (existing.contains(field)) continue;
+      await invoke(s, 'modelFieldAdd', {
+        'modelName': kLingoxModelName,
+        'fieldName': field,
+        'index': i < count ? i : count,
+      });
+      count++;
+    }
+    await invoke(s, 'updateModelTemplates', {
+      'model': {
+        'name': kLingoxModelName,
+        'templates': {
+          kLingoxTemplateName: {
+            'Front': kLingoxFrontTemplate,
+            'Back': kLingoxBackTemplate,
+          },
+        },
+      },
+    });
+    await invoke(s, 'updateModelStyling', {
+      'model': {'name': kLingoxModelName, 'css': kLingoxCss},
+    });
+    return false;
   }
 
   List<String> _stringList(dynamic raw) {

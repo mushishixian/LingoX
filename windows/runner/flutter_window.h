@@ -1,13 +1,19 @@
 #ifndef RUNNER_FLUTTER_WINDOW_H_
 #define RUNNER_FLUTTER_WINDOW_H_
 
+#include <windows.h>
+
 #include <flutter/dart_project.h>
 #include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 
+#include <map>
 #include <memory>
+#include <string>
 
+#include "capture_popup_window.h"
+#include "uia_selection.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -25,6 +31,45 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  using EncodableMap = flutter::EncodableMap;
+  using EncodableValue = flutter::EncodableValue;
+
+  // Capture (selection translate) native helpers. Each returns the reply value (null for
+  // void methods).
+  EncodableValue RegisterHotkeys(const flutter::EncodableList* list);
+  void UnregisterAllHotkeys();
+  // |from_double_click| selects the 'doubleClick' source (no clipboard fallback
+  // in terminals or the shell).
+  EncodableValue CaptureSelection(bool restore_clipboard, bool from_double_click);
+
+  // Double-click capture (see flutter_window.cpp). The mouse hook is a global
+  // WH_MOUSE_LL hook installed on the UI thread only while enabled. The hook
+  // proc is static, so it reaches this instance through |hook_owner_|.
+  void SetDoubleClick(bool enabled, const std::string& modifier);
+  void InstallMouseHook();
+  void RemoveMouseHook();
+  // Click state machine; called from the hook proc for every non-injected event.
+  void HandleMouseEvent(WPARAM message, const MSLLHOOKSTRUCT& info);
+  // Cancels a pending double-click and kills its timer.
+  void ResetClickTracking();
+  // True when the modifier required by the setting is held ('none' = always).
+  bool ModifierSatisfied() const;
+  // WM_TIMER for the double-click timer: emits onDoubleClick.
+  void OnDoubleClickTimer();
+  static LRESULT CALLBACK MouseHookProc(int code, WPARAM wparam, LPARAM lparam);
+  static FlutterWindow* hook_owner_;
+
+  enum class ClickPhase { kIdle, kFirstDown, kSecondDown, kPending };
+
+  // Popup helpers (see CapturePopupWindow).
+  void ShowPopup(const std::string& text, const std::string& settings,
+                 const std::string& position, bool close_on_blur);
+  // Hides the popup and tells the main engine (onPopupClosed). Restores focus
+  // to the previous app when |restore_focus| is set.
+  void HidePopup(bool restore_focus);
+  void OpenInQuery(const std::string& text);
+  RECT PopupTargetRect(const std::string& position) const;
+
   // The project to run.
   flutter::DartProject project_;
 
@@ -34,6 +79,31 @@ class FlutterWindow : public Win32Window {
   // Channel for custom title bar window controls.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  // Channel for global hotkeys, selection capture and popup control.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      capture_channel_;
+
+  // Registered global hotkeys: RegisterHotKey id -> our string id.
+  std::map<int, std::string> hotkey_ids_;
+  int next_hotkey_id_ = 1;
+  // Virtual key of the hotkey that fired last (letter key of the combo).
+  UINT last_hotkey_vk_ = 0;
+
+  // Separate popup window with its own Flutter engine. Null if creation failed.
+  std::unique_ptr<CapturePopupWindow> popup_;
+  // Lazily created UI Automation reader for captureSelection.
+  std::unique_ptr<UiaSelectionReader> uia_;
+  // Foreground app (top-level window) the popup was opened from.
+  HWND previous_app_ = nullptr;
+
+  // Double-click capture state.
+  HHOOK mouse_hook_ = nullptr;
+  std::string double_click_modifier_ = "none";
+  ClickPhase click_phase_ = ClickPhase::kIdle;
+  DWORD first_click_time_ = 0;
+  POINT first_click_pt_ = {0, 0};
+  POINT second_click_pt_ = {0, 0};
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

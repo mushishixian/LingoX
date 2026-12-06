@@ -1,8 +1,47 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
+
+/// Topic seeds for AI-generated practice questions (deduplicated).
+const _kPromptTopicSeeds = [
+  '日常生活', '职场沟通', '科技产品', '旅行出行', '健康运动', '个人理财', '饮食烹饪',
+  '环境保护', '教育学习', '社交媒体', '人际关系', '城市交通', '历史文化', '心理情绪',
+  '科学发现', '电影音乐', '体育赛事', '购物消费', '家庭育儿', '宠物动物', '天气季节',
+  '新闻时事', '艺术设计', '创业商业', '法律常识', '医疗就诊', '住房租房', '节日习俗',
+  '网络安全', '人工智能', '阅读写作', '自然风景', '志愿公益', '时间管理', '职业规划',
+  '运动健身', '游戏娱乐', '交通出行', '餐厅点餐', '求职面试',
+];
+
+/// Sentence patterns for generated questions; one is picked per question.
+const _kPromptPatterns = [
+  '定语从句', '被动语态', '虚拟语气/条件句', '比较结构', '让步状语（although/even though）',
+  '倒装', '非谓语动词', '常用短语动词', '习语/固定搭配', '强调句', '名词性从句',
+  '时间状语从句', '因果表达', '情态动词推测', '并列与转折',
+];
+
+/// Simpler half of [_kPromptPatterns], used for level A2.
+const _kSimplePromptPatterns = [
+  '定语从句', '被动语态', '比较结构', '时间状语从句',
+  '因果表达', '情态动词推测', '并列与转折', '常用短语动词',
+];
+
+const _kPromptLengthGuide = {
+  'A2': '8–15 个汉字 / 6–12 个英文单词',
+  'B1': '15–30 个汉字 / 10–18 个英文单词',
+  'B2': '25–45 个汉字 / 15–25 个英文单词',
+  'C1': '35–60 个汉字 / 20–35 个英文单词',
+};
+
+const _kPromptFormatError = 'AI 返回格式有误，请重试';
+
+class GeneratedPromptsResult {
+  final List<TranslationPrompt> prompts; // may be fewer than asked
+  final String? error;                   // null on success; Chinese message otherwise
+  const GeneratedPromptsResult(this.prompts, {this.error});
+}
 
 class AiChatReply {
   final String reply;
@@ -104,11 +143,85 @@ class AiQueryResult {
   final String modeId;
   final List<AiQueryCard> cards;
 
+  /// Base form of the looked-up word (word type only, else '').
+  final String headword;
+
+  /// 5 中文助记 for [headword] (word type only, else empty).
+  final List<String> mnemonics;
+
   const AiQueryResult({
     required this.answer,
     required this.modeId,
     required this.cards,
+    this.headword = '',
+    this.mnemonics = const [],
   });
+}
+
+/// One meaning of a term, grouped by part of speech (e.g. pos 'v.').
+class CaptureSense {
+  const CaptureSense({required this.pos, required this.meaning});
+
+  final String pos;
+  final String meaning;
+}
+
+/// Result of one 划词翻译 request.
+class CaptureTranslation {
+  const CaptureTranslation({
+    required this.source,
+    required this.sourceLang,
+    required this.translation,
+    this.isTerm = false,
+    this.phonetic = '',
+    this.senses = const [],
+    this.exampleEn = '',
+    this.exampleZh = '',
+    this.note = '',
+  });
+
+  /// The text that was translated (trimmed, truncated).
+  final String source;
+
+  /// 'zh', 'en', another ISO code, or '' when unknown.
+  final String sourceLang;
+  final String translation;
+
+  /// A single word or short phrase (about 4 words or 8 Chinese characters).
+  final bool isTerm;
+
+  /// IPA for English terms, pinyin for Chinese terms, otherwise ''.
+  final String phonetic;
+
+  /// At most 5 meanings for a term; empty otherwise.
+  final List<CaptureSense> senses;
+  final String exampleEn;
+  final String exampleZh;
+
+  /// One short usage note, optional.
+  final String note;
+}
+
+/// System prompt for 划词翻译. [target] is 'auto', 'zh' or 'en'.
+String _buildCaptureSystemPrompt(String target) {
+  final direction = switch (target) {
+    'zh' => '无论原文是什么语言，都翻译成自然、准确的简体中文。',
+    'en' => '无论原文是什么语言，都翻译成自然、准确的英文。',
+    _ => '如果原文主要是中文，就翻译成自然、准确的英文；否则翻译成自然、准确的简体中文。',
+  };
+  return '你是一名面向中文母语者的翻译助手，服务于划词翻译弹窗。$direction\n'
+      '先判断原文是不是单词或短语（英文不超过约 4 个词，中文不超过约 8 个字）。'
+      'isTerm 为 true 时：phonetic 给出音标（英文用 IPA，如 /əˈbriːv/；中文用带声调的拼音）；'
+      'senses 按词性列出释义，最多 5 条（英文词的释义用中文，中文词的释义用英文，pos 用 n.、v.、adj.、adv. 等）；'
+      'exampleEn 给一个简短的英文例句，exampleZh 给它的中文翻译。'
+      'isTerm 为 false（句子或段落）时，phonetic、senses、exampleEn、exampleZh 都必须为空字符串或空数组。'
+      'note 是一句简短的用法提示，没有则为空字符串。'
+      'translation 必须保留原文的换行和段落结构。'
+      'sourceLang 填原文语言的 ISO 代码，如 zh、en。'
+      '输出格式（系统固定要求，必须遵守）：只返回一个 JSON 对象，不要输出 JSON 以外的任何文字，也不要使用 Markdown 代码块。'
+      'JSON 结构如下：'
+      '{"sourceLang": "zh", "translation": "译文", "isTerm": true, "phonetic": "", '
+      '"senses": [{"pos": "v.", "meaning": "释义"}], "exampleEn": "", "exampleZh": "", "note": ""}';
 }
 
 /// Preface of the AI query system prompt: the AI routes the question to one
@@ -122,6 +235,8 @@ const String _kAiQueryFormatBlock =
     'JSON 结构如下：'
     '{"type": "<所选类型的 id>", '
     '"answer": "给用户看的回答，纯文本，以中文为主；不要使用 #、*、** 等 Markdown 符号；用换行分段，小标题用【小标题】格式", '
+    '"headword": "仅当类型为 word 时填写：所查英文单词或短语的原形；其他类型为空字符串", '
+    '"mnemonics": ["仅当类型为 word 时填写：恰好 5 条针对 headword 的中文助记，每条不超过 60 个汉字，每条使用不同的记忆技巧，并以技巧名放在【】中作为开头，技巧从【词根词缀】【拆分联想】【谐音】【场景故事】【形近对比】中选取；若某种技巧确实不适用，可用【同源词】或【搭配记忆】代替；其他类型为空数组 []"], '
     '"cards": [{"question": "清晰具体的中文提示或挖空题", '
     '"answer": "完整但简洁的答案", '
     '"typingAnswer": "用于拼写练习的简短英文答案，没有则为空字符串", '
@@ -814,6 +929,132 @@ class AiClient {
     );
   }
 
+  /// Generates `count` fresh translation practice questions. Each question gets
+  /// its own random topic (or a random angle on [topic]) and sentence pattern,
+  /// plus a random nonce, so repeated calls differ. [avoid] lists sources that
+  /// were already practiced; the most recent 60 are sent to the model.
+  Future<GeneratedPromptsResult> generateTranslationPrompts({
+    required AppSettings settings,
+    required String direction,
+    required String level,
+    required int count,
+    String topic = '',
+    List<String> avoid = const [],
+    Random? random,
+  }) async {
+    if (!_canCallRemote(settings)) {
+      return const GeneratedPromptsResult(
+        [],
+        error: '请先在「设置 → AI 配置」中填写 API Key',
+      );
+    }
+    final n = count.clamp(1, 10).toInt();
+    final rng = random ?? Random();
+    final userTopic = topic.trim();
+    final dirLabel = direction == 'zh2en' ? '中译英' : '英译中';
+
+    final topicPicks = userTopic.isNotEmpty
+        ? List<String>.filled(n, userTopic)
+        : (List<String>.of(_kPromptTopicSeeds)..shuffle(rng)).take(n).toList();
+    final patternPool = level == 'A2' ? _kSimplePromptPatterns : _kPromptPatterns;
+    final patternPicks = [
+      for (var i = 0; i < n; i++) patternPool[rng.nextInt(patternPool.length)],
+    ];
+
+    // Dedupe the avoid list; keys cover every entry and are also used to drop
+    // duplicate items from the reply.
+    final seenKeys = <String>{};
+    final avoidLines = <String>[];
+    for (final raw in avoid) {
+      final key = TranslationPrompt.normalizeSource(raw);
+      if (key.isEmpty || !seenKeys.add(key)) continue;
+      if (avoidLines.length < 60) {
+        final text = raw.trim();
+        avoidLines.add(text.length > 80 ? text.substring(0, 80) : text);
+      }
+    }
+
+    final nonce = String.fromCharCodes(
+      List.generate(6, (_) => 97 + rng.nextInt(26)),
+    );
+    final user = StringBuffer()
+      ..writeln('请生成 $n 道$dirLabel练习题，CEFR 等级 $level。')
+      ..writeln('随机标记：$nonce（仅用于区分每次请求，无需体现在内容中）')
+      ..writeln('句长参考：${_kPromptLengthGuide[level] ?? _kPromptLengthGuide['B1']}')
+      ..writeln()
+      ..writeln('逐题要求（按序号一一对应，每题都必须同时符合主题和句型）：');
+    for (var i = 0; i < n; i++) {
+      final angle = userTopic.isNotEmpty ? '（从「$userTopic」下一个不同的场景或角度出发）' : '';
+      user.writeln('${i + 1}. 主题：${topicPicks[i]}；句型：${patternPicks[i]}$angle');
+    }
+    if (avoidLines.isNotEmpty) {
+      user
+        ..writeln()
+        ..writeln('已经出过的题目（不要重复，也不要只做同义改写）：');
+      for (var i = 0; i < avoidLines.length; i++) {
+        user.writeln('${i + 1}. ${avoidLines[i]}');
+      }
+    }
+
+    final system = '你是资深的英语教学出题专家。请为「$dirLabel」翻译练习生成 $n 个彼此独立的练习句。'
+        '方向说明：中译英时，source 为自然的简体中文，reference 为地道的英文译文；'
+        '英译中时，source 为自然的英文，reference 为地道的简体中文译文。'
+        '难度为 CEFR $level 级别。每题必须贴合分配给它的主题与句型，句子要自然、真实、符合日常语境，'
+        '避免教科书式的套话与陈词滥调。不同题目之间不得共享同一场景，句子开头要多样化。'
+        '只返回 JSON，格式为 {"items": [{"source": "...", "reference": "...", "topic": "简短的中文主题标签"}]}，不要输出其他内容。'
+        '${_customPromptBlock(settings)}';
+
+    final raw = await _chatCompletion(
+      settings: settings,
+      temperature: 0.9,
+      timeout: const Duration(seconds: 60),
+      messages: [
+        {'role': 'system', 'content': system},
+        {'role': 'user', 'content': user.toString()},
+      ],
+    );
+    if (raw == null) {
+      return const GeneratedPromptsResult(
+        [],
+        error: '生成失败，请检查网络或 AI 配置后重试',
+      );
+    }
+    final rawItems = _tryParseJson(raw)?['items'];
+    if (rawItems is! List) {
+      return const GeneratedPromptsResult([], error: _kPromptFormatError);
+    }
+
+    final now = DateTime.now();
+    final micros = now.microsecondsSinceEpoch;
+    final prompts = <TranslationPrompt>[];
+    for (final item in rawItems) {
+      if (prompts.length >= n) break;
+      if (item is! Map) continue;
+      final source = (item['source'] ?? '').toString().trim();
+      final reference = (item['reference'] ?? '').toString().trim();
+      if (source.isEmpty || reference.isEmpty) continue;
+      if (!seenKeys.add(TranslationPrompt.normalizeSource(source))) continue;
+      final index = prompts.length;
+      final itemTopic = (item['topic'] ?? '').toString().trim();
+      prompts.add(
+        TranslationPrompt(
+          id: 'gen-$micros-$index',
+          level: level,
+          direction: direction,
+          source: source,
+          reference: reference,
+          topic: itemTopic.isNotEmpty ? itemTopic : topicPicks[index],
+          generated: true,
+          createdAt: now,
+        ),
+      );
+    }
+    if (prompts.isEmpty) {
+      return const GeneratedPromptsResult([], error: _kPromptFormatError);
+    }
+    return GeneratedPromptsResult(prompts);
+  }
+
   Future<WritingCorrectionResult> correctTranslation({
     required AppSettings settings,
     required String direction,
@@ -1060,7 +1301,7 @@ class AiClient {
     final raw = await _chatCompletion(
       settings: settings,
       temperature: 0.4,
-      maxTokens: 1500,
+      maxTokens: 2000,
       timeout: const Duration(seconds: 60),
       messages: [
         {'role': 'system', 'content': _buildAiQuerySystemPrompt(settings, modes)},
@@ -1081,6 +1322,12 @@ class AiClient {
           answer: answer,
           modeId: modeId,
           cards: _parseAiQueryCards(parsed['cards'], modeId),
+          headword: modeId == 'word'
+              ? (parsed['headword']?.toString().trim() ?? '')
+              : '',
+          mnemonics: modeId == 'word'
+              ? _parseAiQueryMnemonics(parsed['mnemonics'])
+              : const [],
         );
       }
     }
@@ -1089,6 +1336,75 @@ class AiClient {
     final text = _cleanAiQueryText(raw);
     if (text.isEmpty) return null;
     return AiQueryResult(answer: text, modeId: modeId, cards: const []);
+  }
+
+  /// Translates a selection for the 划词翻译 popup. [target] is 'auto'
+  /// (Chinese to English, anything else to Chinese), 'zh' or 'en'. Returns null
+  /// when AI isn't configured, the text is empty, or the request fails.
+  Future<CaptureTranslation?> captureTranslate({
+    required AppSettings settings,
+    required String text,
+    String target = 'auto',
+  }) async {
+    var source = text.trim();
+    if (source.isEmpty) return null;
+    if (source.length > 4000) source = source.substring(0, 4000);
+    final raw = await _chatCompletion(
+      settings: settings,
+      temperature: 0.2,
+      maxTokens: 1200,
+      timeout: const Duration(seconds: 45),
+      messages: [
+        {'role': 'system', 'content': _buildCaptureSystemPrompt(target)},
+        {'role': 'user', 'content': source},
+      ],
+    );
+    if (raw == null) return null;
+
+    final parsed = _tryParseJson(raw);
+    if (parsed == null) {
+      // Model ignored the JSON contract: show its text as the translation.
+      final text = _cleanAiQueryText(raw);
+      if (text.isEmpty) return null;
+      return CaptureTranslation(
+        source: source,
+        sourceLang: '',
+        translation: text,
+      );
+    }
+
+    String field(String key) => parsed[key]?.toString().trim() ?? '';
+    final translation = field('translation');
+    if (translation.isEmpty) return null;
+
+    final rawTerm = parsed['isTerm'];
+    final isTerm =
+        rawTerm == true || rawTerm?.toString().trim().toLowerCase() == 'true';
+    final senses = <CaptureSense>[];
+    final rawSenses = parsed['senses'];
+    if (rawSenses is List) {
+      for (final item in rawSenses) {
+        if (senses.length >= 5) break;
+        if (item is! Map) continue;
+        final meaning = item['meaning']?.toString().trim() ?? '';
+        if (meaning.isEmpty) continue;
+        senses.add(
+          CaptureSense(pos: item['pos']?.toString().trim() ?? '', meaning: meaning),
+        );
+      }
+    }
+
+    return CaptureTranslation(
+      source: source,
+      sourceLang: field('sourceLang').toLowerCase(),
+      translation: translation,
+      isTerm: isTerm,
+      phonetic: field('phonetic'),
+      senses: senses,
+      exampleEn: field('exampleEn'),
+      exampleZh: field('exampleZh'),
+      note: field('note'),
+    );
   }
 
   /// Removes Markdown fences, bold markers and leading heading hashes.
@@ -1103,6 +1419,19 @@ class AiClient {
   }
 
   /// Skips malformed entries and keeps at most 5 cards.
+  /// Trimmed, non-empty, de-duplicated 助记 texts, at most 8.
+  List<String> _parseAiQueryMnemonics(Object? raw) {
+    if (raw is! List) return const [];
+    final out = <String>[];
+    for (final item in raw) {
+      final text = item?.toString().trim() ?? '';
+      if (text.isEmpty || out.contains(text)) continue;
+      out.add(text);
+      if (out.length == 8) break;
+    }
+    return out;
+  }
+
   List<AiQueryCard> _parseAiQueryCards(Object? rawCards, String modeId) {
     if (rawCards is! List) return const [];
     final fallback = defaultCategoryForAiQueryMode(modeId);

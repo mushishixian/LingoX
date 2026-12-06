@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart';
@@ -64,22 +65,40 @@ class LxBinding extends WidgetsFlutterBinding {
   }
 }
 
-/// Spreads mouse-wheel deltas over frames with an exponential ease-out.
+/// Smooths mouse-wheel deltas with a critically damped spring that keeps its
+/// velocity between notches, the way browsers do.
 ///
-/// [add] accumulates a wheel event's delta; each frame emits the part of the
-/// remaining delta given by `1 - e^(-dt / timeConstant)`, so a notch is about
-/// 95 % done after three time constants (~200 ms). Emitted events reuse the
-/// latest wheel event's position, device and view.
+/// [add] accumulates a wheel event's delta into [pending], the distance still
+/// to travel. Each frame integrates a critically damped spring that pulls
+/// [pending] toward zero, emitting the distance covered. Because the spring
+/// carries [velocity] from frame to frame, a new notch retargets the motion
+/// instead of restarting it, so the speed changes smoothly while the user
+/// rolls the wheel (a first-order filter would jump the speed on every notch).
+///
+/// A notch arriving at rest seeds the velocity with `delta * startVelocityGain`
+/// per second. The spring alone starts from zero speed, so the first frame
+/// would move only about 4 % of a notch at 165 Hz; the seed makes the first
+/// frame move about 7 % (about 20 % at 60 Hz) while keeping the eased start.
+///
+/// Emitted events reuse the latest wheel event's position, device and view.
 class LxWheelSmoother {
   LxWheelSmoother({
     required this.emit,
-    this.timeConstant = const Duration(milliseconds: 70),
+    this.omega = 22.0,
+    this.startVelocityGain = 12.0,
   });
 
   final void Function(PointerScrollEvent event) emit;
-  final Duration timeConstant;
+
+  /// Spring stiffness in 1/s. A critically damped spring covers ~95 % of a
+  /// notch after `4.74 / omega` seconds, so 22 gives ~215 ms.
+  final double omega;
+
+  /// Speed, in notch-deltas per second, given to a notch that starts from rest.
+  final double startVelocityGain;
 
   Offset _pending = Offset.zero;
+  Offset _velocity = Offset.zero;
   PointerScrollEvent? _last;
   Duration? _lastFrame;
   bool _scheduled = false;
@@ -88,25 +107,44 @@ class LxWheelSmoother {
   @visibleForTesting
   Offset get pending => _pending;
 
+  /// Current speed of the emitted motion, in delta units per second.
+  @visibleForTesting
+  Offset get velocity => _velocity;
+
   void add(PointerScrollEvent event) {
     final last = _last;
     if (last != null &&
         (last.device != event.device || last.viewId != event.viewId)) {
       flush();
     }
-    // Reversing direction drops the old remainder so the turn feels instant.
     final d = event.scrollDelta;
-    if (_pending.dx * d.dx < 0) _pending = Offset(0, _pending.dy);
-    if (_pending.dy * d.dy < 0) _pending = Offset(_pending.dx, 0);
+    // Reversing direction drops the old remainder and speed on that axis so
+    // the turn feels instant.
+    if (_pending.dx * d.dx < 0) {
+      _pending = Offset(0, _pending.dy);
+      _velocity = Offset(0, _velocity.dy);
+    }
+    if (_pending.dy * d.dy < 0) {
+      _pending = Offset(_pending.dx, 0);
+      _velocity = Offset(_velocity.dx, 0);
+    }
+    // An axis at rest gets an eased start. A moving axis keeps its velocity,
+    // which is what makes consecutive notches flow together.
+    final seed = Offset(
+      _pending.dx == 0 && _velocity.dx == 0 ? d.dx * startVelocityGain : 0,
+      _pending.dy == 0 && _velocity.dy == 0 ? d.dy * startVelocityGain : 0,
+    );
+    _velocity += seed;
     _pending += d;
     _last = event;
     _schedule();
   }
 
-  /// Emits whatever is left at once.
+  /// Emits whatever is left at once and stops the motion.
   void flush() {
     if (_pending != Offset.zero) _emitStep(_pending);
     _pending = Offset.zero;
+    _velocity = Offset.zero;
     _lastFrame = null;
   }
 
@@ -118,26 +156,64 @@ class LxWheelSmoother {
 
   void _onFrame(Duration timeStamp) {
     _scheduled = false;
+    final previous = _lastFrame;
+    _lastFrame = timeStamp;
     if (_pending == Offset.zero) {
       _lastFrame = null;
       return;
     }
-    final previous = _lastFrame;
-    _lastFrame = timeStamp;
     final dtSeconds = previous == null
-        ? 1 / 60
+        ? _frameIntervalSeconds()
         : ((timeStamp - previous).inMicroseconds / 1e6).clamp(0.0, 0.1);
-    final tau = timeConstant.inMicroseconds / 1e6;
-    final fraction = 1 - math.exp(-dtSeconds / tau);
-    var step = _pending * fraction;
-    if ((_pending - step).distance < 0.5) step = _pending;
-    _pending -= step;
-    _emitStep(step);
-    if (_pending != Offset.zero) {
-      _schedule();
-    } else {
-      _lastFrame = null;
+
+    final x = _integrate(_pending.dx, _velocity.dx, dtSeconds);
+    final y = _integrate(_pending.dy, _velocity.dy, dtSeconds);
+    var next = Offset(x.pending, y.pending);
+    var nextVelocity = Offset(x.velocity, y.velocity);
+    // Close enough and slow enough: finish now instead of creeping.
+    if (next.distance < 0.5 && nextVelocity.distance < 20) {
+      next = Offset.zero;
+      nextVelocity = Offset.zero;
     }
+    final step = _pending - next;
+    _pending = next;
+    _velocity = nextVelocity;
+    _emitStep(step);
+    if (_pending == Offset.zero) {
+      _velocity = Offset.zero;
+      _lastFrame = null;
+    } else {
+      _schedule();
+    }
+  }
+
+  /// One axis of the critically damped spring, solved exactly for [dt] so it
+  /// is stable at any frame rate. The spring pulls the position `x = -pending`
+  /// toward 0 with no overshoot. A crossing of the target can only happen
+  /// when the carried speed is large against the remainder; it is treated as
+  /// arrival so the motion never goes past the target.
+  ({double pending, double velocity}) _integrate(
+    double pending,
+    double velocity,
+    double dt,
+  ) {
+    if (pending == 0) return (pending: 0.0, velocity: 0.0);
+    final x0 = -pending;
+    final a = velocity + omega * x0;
+    final decay = math.exp(-omega * dt);
+    final x1 = (x0 + a * dt) * decay;
+    final v1 = (velocity - omega * a * dt) * decay;
+    final next = -x1;
+    if (next * pending <= 0) return (pending: 0.0, velocity: 0.0);
+    return (pending: next, velocity: v1);
+  }
+
+  /// Interval of the first frame after the motion was idle: the display's
+  /// refresh period when the platform reports a sane rate, else 1/60 s.
+  static double _frameIntervalSeconds() {
+    final hz =
+        PlatformDispatcher.instance.implicitView?.display.refreshRate ?? 60;
+    return hz >= 24 && hz <= 360 ? 1 / hz : 1 / 60;
   }
 
   void _emitStep(Offset delta) {

@@ -17,6 +17,7 @@ class AnkiColumn {
 String _sourceLabel(String source) => switch (source) {
   'chat' => 'AI对话',
   'translation' => '翻译练习',
+  'capture' => '划词翻译',
   'manual' => '手动',
   _ => source,
 };

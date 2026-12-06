@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +25,48 @@ PointerScrollEvent _wheel(Offset delta) => PointerScrollEvent(
   scrollDelta: delta,
   kind: PointerDeviceKind.mouse,
 );
+
+/// Drives a fresh smoother through frames of [frameUs] microseconds until
+/// [endUs]. Each entry in [notches] (time in us -> delta) arrives just before
+/// the first frame at or after its time. Returns the total delta emitted by
+/// each frame, stamped with the frame's end time in us.
+Future<List<({int us, Offset step})>> _play(
+  WidgetTester tester,
+  Map<int, Offset> notches, {
+  required int frameUs,
+  required int endUs,
+}) async {
+  final emitted = <Offset>[];
+  final smoother = LxWheelSmoother(emit: (e) => emitted.add(e.scrollDelta));
+  final times = notches.keys.toList()..sort();
+  final frames = <({int us, Offset step})>[];
+  var now = 0;
+  var next = 0;
+  while (now < endUs) {
+    while (next < times.length && times[next] <= now) {
+      smoother.add(_wheel(notches[times[next]]!));
+      next++;
+    }
+    emitted.clear();
+    await tester.pump(Duration(microseconds: frameUs));
+    now += frameUs;
+    frames.add((
+      us: now,
+      step: emitted.fold(Offset.zero, (sum, d) => sum + d),
+    ));
+  }
+  // Let the last notch finish so no animation outlives the test.
+  while (smoother.pending != Offset.zero) {
+    emitted.clear();
+    await tester.pump(Duration(microseconds: frameUs));
+    now += frameUs;
+    frames.add((
+      us: now,
+      step: emitted.fold(Offset.zero, (sum, d) => sum + d),
+    ));
+  }
+  return frames;
+}
 
 void main() {
   group('AppSettings.smoothScroll', () {
@@ -114,6 +158,66 @@ void main() {
     await tester.pump();
     expect(controller.offset, closeTo(300, 0.001));
     expect(smoother.pending, Offset.zero);
+    expect(smoother.velocity, Offset.zero);
+  });
+
+  testWidgets('a single notch never overshoots and lands on its target', (
+    tester,
+  ) async {
+    final frames = await _play(
+      tester,
+      {0: const Offset(0, 100)},
+      frameUs: 16667,
+      endUs: 400000,
+    );
+    final steps = frames.map((f) => f.step.dy).toList();
+    expect(steps.first, greaterThan(3), reason: 'first frame visibly moves');
+    expect(steps.first, lessThan(40), reason: 'but eases in');
+    expect(steps.every((s) => s >= 0), isTrue, reason: 'no reverse steps');
+    final at200ms = steps.take(12).fold(0.0, (a, b) => a + b);
+    expect(at200ms, greaterThan(90));
+    expect(at200ms, lessThan(99));
+    expect(steps.fold(0.0, (a, b) => a + b), closeTo(100, 0.5));
+  });
+
+  testWidgets('continuous rolling keeps the speed steady at 165 Hz', (
+    tester,
+  ) async {
+    const frameUs = 6061;
+    final frames = await _play(
+      tester,
+      {for (var i = 0; i < 10; i++) i * 60000: const Offset(0, 100)},
+      frameUs: frameUs,
+      endUs: 600000,
+    );
+    final velocities = [
+      for (final f in frames)
+        if (f.us >= 150000 && f.us <= 600000) f.step.dy / (frameUs / 1e6),
+    ];
+    final fastest = velocities.reduce(math.max);
+    final slowest = velocities.reduce(math.min);
+    expect(slowest, greaterThan(0));
+    // The spring gives ~1.35 on this input; the old first-order filter ~2.4.
+    expect(fastest / slowest, lessThan(1.6));
+  });
+
+  testWidgets('reversing mid-roll turns up on the first step', (tester) async {
+    const frameUs = 6061;
+    final frames = await _play(
+      tester,
+      {
+        for (var i = 0; i < 5; i++) i * 60000: const Offset(0, 100),
+        300000: const Offset(0, -100),
+      },
+      frameUs: frameUs,
+      endUs: 500000,
+    );
+    // A frame's start is its end minus one interval; the reversal lands on
+    // the first frame that starts after it arrived.
+    final after = frames.where(
+      (f) => f.us - frameUs >= 300000 && f.step != Offset.zero,
+    );
+    expect(after.first.step.dy, lessThan(0));
   });
 
   Future<AppController> pumpSettings(WidgetTester tester) async {

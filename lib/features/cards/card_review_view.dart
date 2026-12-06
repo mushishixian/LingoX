@@ -197,8 +197,8 @@ class _CardReviewViewState extends State<CardReviewView> {
     final card = _current;
     if (card == null || _revealed) return;
     setState(() {
-      _typedText = _typingEnabled(card, _settings) &&
-              _typeCtrl.text.trim().isNotEmpty
+      _typedText =
+          _typingEnabled(card, _settings) && _typeCtrl.text.trim().isNotEmpty
           ? _typeCtrl.text.trim()
           : null;
       _revealed = true;
@@ -313,14 +313,14 @@ class _CardReviewViewState extends State<CardReviewView> {
       return KeyEventResult.ignored;
     }
     final rating = switch (key) {
-      LogicalKeyboardKey.digit1 || LogicalKeyboardKey.numpad1 =>
-        CardRating.again,
-      LogicalKeyboardKey.digit2 || LogicalKeyboardKey.numpad2 =>
-        CardRating.hard,
-      LogicalKeyboardKey.digit3 || LogicalKeyboardKey.numpad3 =>
-        CardRating.good,
-      LogicalKeyboardKey.digit4 || LogicalKeyboardKey.numpad4 =>
-        CardRating.easy,
+      LogicalKeyboardKey.digit1 ||
+      LogicalKeyboardKey.numpad1 => CardRating.again,
+      LogicalKeyboardKey.digit2 ||
+      LogicalKeyboardKey.numpad2 => CardRating.hard,
+      LogicalKeyboardKey.digit3 ||
+      LogicalKeyboardKey.numpad3 => CardRating.good,
+      LogicalKeyboardKey.digit4 ||
+      LogicalKeyboardKey.numpad4 => CardRating.easy,
       _ => null,
     };
     if (rating == null) return KeyEventResult.ignored;
@@ -334,6 +334,9 @@ class _CardReviewViewState extends State<CardReviewView> {
     final pad = compact ? 16.0 : 28.0;
 
     final Widget content;
+    // Phone layout pins the answer button (or rating row) to a bottom bar so
+    // it sits in thumb reach; desktop keeps it directly under the card.
+    Widget? actionBar;
     if (!_loaded) {
       content = const SizedBox.shrink();
     } else if (_cards.isEmpty) {
@@ -341,22 +344,37 @@ class _CardReviewViewState extends State<CardReviewView> {
     } else if (_queue == null || _queue!.isEmpty) {
       content = _buildDone(context, compact: compact);
     } else {
+      final card = _current!;
+      final settings = _settings;
+      if (compact) {
+        actionBar = _buildActionBar(
+          context,
+          _buildAction(context, card, settings, compact: true),
+        );
+      }
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildCounts(context, _queue!),
           const SizedBox(height: LxSpace.lg),
-          _buildReview(context, _current!, compact: compact),
+          _buildReview(
+            context,
+            card,
+            compact: compact,
+            showAction: actionBar == null,
+          ),
         ],
       );
     }
 
-    return Focus(
-      focusNode: _keyFocus,
-      autofocus: !compact,
-      onKeyEvent: _onKey,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(pad, pad, pad, pad + LxSpace.lg),
+    final scroll = SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        pad,
+        pad,
+        pad,
+        actionBar == null ? pad + LxSpace.lg : pad,
+      ),
+      child: RepaintBoundary(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -366,6 +384,54 @@ class _CardReviewViewState extends State<CardReviewView> {
         ),
       ),
     );
+
+    return Focus(
+      focusNode: _keyFocus,
+      autofocus: !compact,
+      onKeyEvent: _onKey,
+      child: actionBar == null
+          ? scroll
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: scroll),
+                actionBar,
+              ],
+            ),
+    );
+  }
+
+  /// Bottom bar for phone layout: hairline top border, page background, and
+  /// the answer action centred within the same 720 max width as the content.
+  Widget _buildActionBar(BuildContext context, Widget action) {
+    final lx = LxColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: lx.canvas,
+        border: Border(top: BorderSide(color: lx.border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 720),
+            child: SizedBox(width: double.infinity, child: action),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAction(
+    BuildContext context,
+    StudyCard card,
+    AppSettings settings, {
+    required bool compact,
+  }) {
+    if (!_revealed) {
+      return _buildRevealButton(compact: compact);
+    }
+    return _buildRatingRow(context, card, settings, compact: compact);
   }
 
   Widget _buildCounts(BuildContext context, ReviewQueue queue) {
@@ -379,14 +445,25 @@ class _CardReviewViewState extends State<CardReviewView> {
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text('新卡 ${queue.fresh.length}',
-            style: style.copyWith(color: lx.accent)),
-        Text('学习中 ${queue.learning.length}',
-            style: style.copyWith(color: lx.warning)),
-        Text('待复习 ${queue.review.length}',
-            style: style.copyWith(color: lx.success)),
-        Text('今日已答 ${queue.answersToday}',
-            style: style.copyWith(fontWeight: FontWeight.w400, color: lx.textMuted)),
+        Text(
+          '新卡 ${queue.fresh.length}',
+          style: style.copyWith(color: lx.accent),
+        ),
+        Text(
+          '学习中 ${queue.learning.length}',
+          style: style.copyWith(color: lx.warning),
+        ),
+        Text(
+          '待复习 ${queue.review.length}',
+          style: style.copyWith(color: lx.success),
+        ),
+        Text(
+          '今日已答 ${queue.answersToday}',
+          style: style.copyWith(
+            fontWeight: FontWeight.w400,
+            color: lx.textMuted,
+          ),
+        ),
       ],
     );
   }
@@ -395,7 +472,8 @@ class _CardReviewViewState extends State<CardReviewView> {
     return const LxEmptyState(
       icon: FIcons.layers,
       title: '还没有卡片',
-      message: '在 AI对话、翻译练习或 AI查询 里把内容加入卡片，'
+      message:
+          '在 AI对话、翻译练习或 AI查询 里把内容加入卡片，'
           '也可以点击上方「新建卡片」手动添加。',
     );
   }
@@ -446,6 +524,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     BuildContext context,
     StudyCard card, {
     required bool compact,
+    bool showAction = true,
   }) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
@@ -518,11 +597,10 @@ class _CardReviewViewState extends State<CardReviewView> {
             ],
           ),
         ),
-        const SizedBox(height: LxSpace.lg),
-        if (!_revealed)
-          _buildRevealButton(compact: compact)
-        else
-          _buildRatingRow(context, card, settings, compact: compact),
+        if (showAction) ...[
+          const SizedBox(height: LxSpace.lg),
+          _buildAction(context, card, settings, compact: compact),
+        ],
       ],
     );
   }
@@ -531,10 +609,8 @@ class _CardReviewViewState extends State<CardReviewView> {
     final lx = LxColors.of(context);
     final state = card.srs?.state ?? CardSrsState.newCard;
     final (stateFg, stateBg) = switch (state) {
-      CardSrsState.learning || CardSrsState.relearning => (
-        lx.warning,
-        lx.warningSoft,
-      ),
+      CardSrsState.learning ||
+      CardSrsState.relearning => (lx.warning, lx.warningSoft),
       CardSrsState.review => (lx.success, lx.successSoft),
       _ => (lx.accent, lx.accentSoft),
     };
@@ -575,11 +651,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     );
   }
 
-  Widget _buildTypeResult(
-    BuildContext context,
-    StudyCard card,
-    String typed,
-  ) {
+  Widget _buildTypeResult(BuildContext context, StudyCard card, String typed) {
     final lx = LxColors.of(context);
     final expected = card.typingAnswer!.trim();
     final ok = _normalizeAnswer(typed) == _normalizeAnswer(expected);
@@ -627,7 +699,8 @@ class _CardReviewViewState extends State<CardReviewView> {
               color: lx.textMuted,
             ),
           ),
-        if (hasBoth) Text('→', style: typography.sm.copyWith(color: lx.textMuted)),
+        if (hasBoth)
+          Text('→', style: typography.sm.copyWith(color: lx.textMuted)),
         if (card.suggestionText.isNotEmpty)
           Text(
             card.suggestionText,

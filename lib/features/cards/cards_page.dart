@@ -9,9 +9,7 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/srs/fsrs.dart';
-import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
-import 'package:lingox/features/cards/card_review_view.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _sourceOptions = <(String, String)>[
@@ -19,6 +17,7 @@ const _sourceOptions = <(String, String)>[
   ('chat', 'AI对话'),
   ('translation', '翻译练习'),
   ('query', 'AI查询'),
+  ('capture', '划词翻译'),
   ('manual', '手动'),
 ];
 
@@ -43,12 +42,12 @@ class _CardsPageState extends State<CardsPage> {
 
   List<StudyCard> _cards = [];
   String _sourceFilter =
-      'all'; // 'all' | 'chat' | 'translation' | 'query' | 'manual'
+      'all'; // 'all' | 'chat' | 'translation' | 'query' | 'capture' | 'manual'
   String _syncFilter = 'all'; // 'all' | 'pending' | 'synced' | 'dirty'
   bool _loading = true;
 
-  /// 整理 (browse and edit) or 复习 (FSRS review session).
-  _CardsMode _mode = _CardsMode.manage;
+  // 墨墨 batch add (only used when 墨墨 is configured).
+  bool _addingToMaiMemo = false;
 
   // Anki sync state (desktop only).
   int _pendingDeletions = 0;
@@ -58,17 +57,25 @@ class _CardsPageState extends State<CardsPage> {
   int _syncTotal = 0;
   int _lastDataVersion = 0;
   int _lastCardsVersion = 0;
+  bool _lastAnkiOn = false;
 
   @override
   void initState() {
     super.initState();
     _lastDataVersion = widget.controller.dataVersion;
     _lastCardsVersion = widget.controller.cardsVersion;
+    _lastAnkiOn = widget.controller.settings.ankiEnabled;
     widget.controller.addListener(_onControllerChanged);
     _loadCards();
   }
 
   void _onControllerChanged() {
+    // Turning Anki on or off in settings changes what this page shows.
+    final ankiOn = widget.controller.settings.ankiEnabled;
+    if (ankiOn != _lastAnkiOn) {
+      _lastAnkiOn = ankiOn;
+      setState(() {});
+    }
     final v = widget.controller.dataVersion;
     final cv = widget.controller.cardsVersion;
     if (v != _lastDataVersion || cv != _lastCardsVersion) {
@@ -96,6 +103,9 @@ class _CardsPageState extends State<CardsPage> {
       _loading = false;
     });
   }
+
+  /// Anki UI is shown only while the user has Anki turned on in settings.
+  bool get _ankiOn => widget.controller.settings.ankiEnabled;
 
   int get _notSyncedCount =>
       _cards.where((c) => c.ankiSyncStatus != 'synced').length;
@@ -276,17 +286,159 @@ class _CardsPageState extends State<CardsPage> {
     );
   }
 
+  static final RegExp _englishLike = RegExp(r"^[A-Za-z][A-Za-z'\- ]{0,40}$");
+  static final RegExp _leadingTag = RegExp(r'^【[^】]*】\s*');
+
+  static bool _looksEnglish(String text) {
+    final t = text.trim();
+    if (!_englishLike.hasMatch(t)) return false;
+    return t.split(RegExp(r'\s+')).length <= 4;
+  }
+
+  /// English words/phrases among the filtered cards, de-duplicated
+  /// case-insensitively in card order.
+  List<String> get _maimemoCandidates {
+    final seen = <String>{};
+    final words = <String>[];
+    for (final c in _filteredCards) {
+      final original = c.originalText.trim();
+      final front = c.front.replaceFirst(_leadingTag, '').trim();
+      final word = _looksEnglish(original)
+          ? original
+          : _looksEnglish(front)
+          ? front
+          : null;
+      if (word == null) continue;
+      if (seen.add(word.toLowerCase())) words.add(word);
+    }
+    return words;
+  }
+
+  void _openMaiMemoBatchSheet() {
+    final words = _maimemoCandidates;
+    if (words.isEmpty) {
+      showFToast(
+        context: context,
+        title: const Text('当前筛选的卡片中没有可加入的英文单词'),
+      );
+      return;
+    }
+    showLxSheet<void>(
+      context,
+      title: '加入墨墨学习计划',
+      builder: (sheetContext) {
+        var advance = false;
+        var running = false;
+        return StatefulBuilder(
+          builder: (sheetBuilderContext, setSheetState) {
+            final lx = LxColors.of(sheetBuilderContext);
+            final typography = sheetBuilderContext.theme.typography;
+            Future<void> run() async {
+              setSheetState(() => running = true);
+              setState(() => _addingToMaiMemo = true);
+              AddWordsReport? report;
+              Object? error;
+              try {
+                report = await widget.controller.maimemoClient
+                    .addWordsBySpelling(
+                      widget.controller.settings,
+                      words,
+                      advance: advance,
+                    );
+              } catch (e) {
+                error = e;
+              }
+              if (!mounted) return;
+              setState(() => _addingToMaiMemo = false);
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+              if (!mounted) return;
+              if (report == null) {
+                showFToast(
+                  context: context,
+                  variant: FToastVariant.destructive,
+                  title: const Text('加入墨墨失败'),
+                  description: Text('$error'),
+                );
+                return;
+              }
+              final base = report.added < report.found
+                  ? '已在计划中或单词上限不足'
+                  : '找到 ${report.found} 个';
+              final notFound = report.notFound.isEmpty
+                  ? null
+                  : '未找到: ${report.notFound.take(10).join(', ')}${report.notFound.length > 10 ? '…' : ''}';
+              showFToast(
+                context: context,
+                icon: const Icon(FIcons.check),
+                title: Text('已加入 ${report.added} 个单词'),
+                description: Text(
+                  [base, ?notFound].join(' · '),
+                ),
+              );
+            }
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '将 ${words.length} 个英文单词加入墨墨学习计划',
+                  style: typography.sm.copyWith(
+                    fontSize: 14,
+                    color: lx.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final w in words.take(20))
+                      FBadge(variant: FBadgeVariant.outline, child: Text(w)),
+                    if (words.length > 20)
+                      Text(
+                        '… 等 ${words.length} 个',
+                        style: typography.xs.copyWith(color: lx.textSubtle),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                FSwitch(
+                  label: const Text('同时提前复习'),
+                  value: advance,
+                  onChange: (v) => setSheetState(() => advance = v),
+                ),
+                const SizedBox(height: 16),
+                FButton(
+                  onPress: running ? null : run,
+                  prefix: running
+                      ? const FCircularProgress(
+                          size: FCircularProgressSizeVariant.sm,
+                        )
+                      : const Icon(FIcons.bookOpen, size: 15),
+                  child: Text(running ? '加入中…' : '加入 ${words.length} 个单词'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   List<StudyCard> get _filteredCards {
     final q = _searchCtrl.text.trim().toLowerCase();
     return _cards.where((c) {
       if (_sourceFilter != 'all' && c.source != _sourceFilter) return false;
-      if (_syncFilter != 'all' && c.ankiSyncStatus != _syncFilter) return false;
+      if (_ankiOn && _syncFilter != 'all' && c.ankiSyncStatus != _syncFilter) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return c.front.toLowerCase().contains(q) ||
           c.back.toLowerCase().contains(q) ||
           c.originalText.toLowerCase().contains(q) ||
           c.suggestionText.toLowerCase().contains(q) ||
-          (c.ankiNoteId?.toString().contains(q) ?? false);
+          (_ankiOn && (c.ankiNoteId?.toString().contains(q) ?? false));
     }).toList();
   }
 
@@ -324,11 +476,12 @@ class _CardsPageState extends State<CardsPage> {
     'chat' => 'AI对话',
     'translation' => '翻译练习',
     'query' => 'AI查询',
+    'capture' => '划词翻译',
     _ => '手动',
   };
 
   int get _activeFilterCount =>
-      (_sourceFilter != 'all' ? 1 : 0) + (_syncFilter != 'all' ? 1 : 0);
+      (_sourceFilter != 'all' ? 1 : 0) + (_ankiOn && _syncFilter != 'all' ? 1 : 0);
 
   int _sourceCount(String key) => key == 'all'
       ? _cards.length
@@ -348,7 +501,9 @@ class _CardsPageState extends State<CardsPage> {
 
   Future<void> _deleteCard(StudyCard card) async {
     var deleteInAnki = true;
-    if (card.ankiNoteId != null && AnkiConnectClient.isSupportedPlatform) {
+    if (_ankiOn &&
+        card.ankiNoteId != null &&
+        AnkiConnectClient.isSupportedPlatform) {
       final choice = await _confirmDelete(card);
       if (choice == null) return;
       deleteInAnki = choice;
@@ -385,18 +540,20 @@ class _CardsPageState extends State<CardsPage> {
                   onPick: (v) => update(() => _sourceFilter = v),
                 ),
               ),
-              const SizedBox(height: 16),
-              const LxSectionTitle('同步状态'),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _filterChips(
-                  _syncOptions,
-                  selected: _syncFilter,
-                  countOf: _syncCount,
-                  onPick: (v) => update(() => _syncFilter = v),
+              if (_ankiOn) ...[
+                const SizedBox(height: 16),
+                const LxSectionTitle('同步状态'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _filterChips(
+                    _syncOptions,
+                    selected: _syncFilter,
+                    countOf: _syncCount,
+                    onPick: (v) => update(() => _syncFilter = v),
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerRight,
@@ -439,7 +596,7 @@ class _CardsPageState extends State<CardsPage> {
         controller: _searchCtrl,
         onChange: (_) => setState(() {}),
       ),
-      hint: '搜索问题、答案或 Anki ID...',
+      hint: _ankiOn ? '搜索问题、答案或 Anki ID...' : '搜索问题或答案...',
       prefixBuilder: (context, style, variants) => FTextField.prefixIconBuilder(
         context,
         style,
@@ -458,13 +615,15 @@ class _CardsPageState extends State<CardsPage> {
   @override
   Widget build(BuildContext context) {
     final compact = LxScope.of(context).compact;
-    final anki = AnkiConnectClient.isSupportedPlatform;
+    final anki = _ankiOn && AnkiConnectClient.isSupportedPlatform;
     final pendingCount = _syncCount('pending');
     final tombstones = anki ? _pendingDeletions : 0;
     final syncBadge = _notSyncedCount + tombstones;
 
     final String subtitle;
-    if (!anki) {
+    if (!_ankiOn) {
+      subtitle = '共 ${_cards.length} 张';
+    } else if (!anki) {
       subtitle = '共 ${_cards.length} 张 · 待同步 $pendingCount';
     } else if (_syncing) {
       subtitle = _syncProgressText;
@@ -512,29 +671,29 @@ class _CardsPageState extends State<CardsPage> {
             child: const Text('同步到 Anki'),
           );
 
-    final queue = ReviewQueue.build(
-      _cards,
-      widget.controller.settings,
-      DateTime.now(),
-    );
-    final reviewing = _mode == _CardsMode.review;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LxPageHeader(
           title: '卡片整理',
-          subtitle: reviewing
-              ? '今日待学 ${queue.remaining} · 已答 ${queue.answersToday}'
-              : subtitle,
+          subtitle: subtitle,
           actions: compact
               ? [
                   ?syncAction,
-                  LxIconAction(
-                    icon: FIcons.copy,
-                    tooltip: '复制 Anki TSV',
-                    onPress: _copyAnkiTsv,
-                  ),
+                  if (widget.controller.settings.maimemoConfigured)
+                    LxIconAction(
+                      icon: FIcons.bookOpen,
+                      tooltip: '加入墨墨',
+                      onPress: _addingToMaiMemo
+                          ? null
+                          : _openMaiMemoBatchSheet,
+                    ),
+                  if (_ankiOn)
+                    LxIconAction(
+                      icon: FIcons.copy,
+                      tooltip: '复制 Anki TSV',
+                      onPress: _copyAnkiTsv,
+                    ),
                   LxIconAction(
                     icon: FIcons.plus,
                     tooltip: '新建卡片',
@@ -543,14 +702,25 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ]
               : [
-                  FButton(
-                    variant: FButtonVariant.outline,
-                    mainAxisSize: MainAxisSize.min,
-                    prefix: const Icon(FIcons.copy, size: 14),
-                    onPress: _copyAnkiTsv,
-                    child: const Text('复制 Anki TSV'),
-                  ),
+                  if (_ankiOn)
+                    FButton(
+                      variant: FButtonVariant.outline,
+                      mainAxisSize: MainAxisSize.min,
+                      prefix: const Icon(FIcons.copy, size: 14),
+                      onPress: _copyAnkiTsv,
+                      child: const Text('复制 Anki TSV'),
+                    ),
                   ?syncAction,
+                  if (widget.controller.settings.maimemoConfigured)
+                    FButton(
+                      variant: FButtonVariant.outline,
+                      mainAxisSize: MainAxisSize.min,
+                      prefix: const Icon(FIcons.bookOpen, size: 14),
+                      onPress: _addingToMaiMemo
+                          ? null
+                          : _openMaiMemoBatchSheet,
+                      child: const Text('加入墨墨'),
+                    ),
                   FButton(
                     variant: anki
                         ? FButtonVariant.outline
@@ -562,42 +732,9 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ],
         ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? 16 : 28,
-            0,
-            compact ? 16 : 28,
-            compact ? 8 : 12,
-          ),
-          child: Align(
-            alignment: compact ? Alignment.center : Alignment.centerLeft,
-            child: LxSegmented<_CardsMode>(
-              expand: compact,
-              value: _mode,
-              onChanged: (m) => setState(() => _mode = m),
-              segments: [
-                const LxSegment(
-                  _CardsMode.manage,
-                  '整理',
-                  icon: FIcons.layoutList,
-                ),
-                LxSegment(
-                  _CardsMode.review,
-                  queue.remaining > 0 ? '复习 · ${queue.remaining}' : '复习',
-                  icon: FIcons.calendarClock,
-                ),
-              ],
-            ),
-          ),
-        ),
         Expanded(
           child: _loading
               ? const Center(child: FCircularProgress())
-              : reviewing
-              ? CardReviewView(
-                  controller: widget.controller,
-                  onEdit: (card) => _showCardEditor(existing: card),
-                )
               : LayoutBuilder(
                   builder: (context, constraints) => _buildBody(
                     context,
@@ -627,7 +764,9 @@ class _CardsPageState extends State<CardsPage> {
         child: LxEmptyState(
           icon: FIcons.bookOpen,
           title: '还没有卡片',
-          message: '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。',
+          message: _ankiOn
+              ? '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。'
+              : '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理。',
           actionLabel: '新建卡片',
           onAction: () => _showCardEditor(),
         ),
@@ -716,12 +855,14 @@ class _CardsPageState extends State<CardsPage> {
     final stats = LxStatRow(
       tiles: [
         LxStatTile(label: '总卡片', value: '${_cards.length}'),
-        LxStatTile(
-          label: '待同步',
-          value: '$pendingCount',
-          tone: pendingCount > 0 ? lx.warning : null,
-        ),
-        LxStatTile(label: '已同步', value: '$syncedCount', tone: lx.success),
+        if (_ankiOn) ...[
+          LxStatTile(
+            label: '待同步',
+            value: '$pendingCount',
+            tone: pendingCount > 0 ? lx.warning : null,
+          ),
+          LxStatTile(label: '已同步', value: '$syncedCount', tone: lx.success),
+        ],
       ],
     );
 
@@ -768,15 +909,17 @@ class _CardsPageState extends State<CardsPage> {
                 onPick: (v) => setState(() => _sourceFilter = v),
               ),
             ),
-            Container(width: 1, height: 20, color: lx.border),
-            LxChipBar(
-              children: _filterChips(
-                _syncOptions,
-                selected: _syncFilter,
-                countOf: _syncCount,
-                onPick: (v) => setState(() => _syncFilter = v),
+            if (_ankiOn) ...[
+              Container(width: 1, height: 20, color: lx.border),
+              LxChipBar(
+                children: _filterChips(
+                  _syncOptions,
+                  selected: _syncFilter,
+                  countOf: _syncCount,
+                  onPick: (v) => setState(() => _syncFilter = v),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ],
@@ -881,10 +1024,12 @@ class _CardsPageState extends State<CardsPage> {
                     ),
                     const SizedBox(width: 6),
                     _buildSrsTag(context, card),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: _Tag(label: syncLabel, fg: syncFg, bg: syncBg),
-                    ),
+                    if (_ankiOn) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _Tag(label: syncLabel, fg: syncFg, bg: syncBg),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1001,5 +1146,3 @@ class _Tag extends StatelessWidget {
     );
   }
 }
-
-enum _CardsMode { manage, review }

@@ -16,6 +16,9 @@ const _cjkFallback = [
   'sans-serif',
 ];
 
+/// Public name of [_cjkFallback], for the Android capture app.
+const lingoCjkFallback = _cjkFallback;
+
 FTypography _withCjkFallback(FTypography t) {
   TextStyle patch(TextStyle s, {double? height}) => s.copyWith(
     fontFamilyFallback: _cjkFallback,
@@ -39,6 +42,14 @@ FTypography _withCjkFallback(FTypography t) {
     xl8: patch(t.xl8),
   );
 }
+
+/// Toast placement for phone layouts: top-center, under the status bar (the
+/// FToaster already wraps its toasts in SafeArea). The default bottom-end
+/// corner sits over the bottom navigation bar on a phone.
+const lingoPhoneToasterStyle = FToasterStyleDelta.delta(
+  toastAlignment: FToastAlignment.topCenter,
+  padding: EdgeInsetsGeometryDelta.value(EdgeInsets.symmetric(horizontal: 16, vertical: 8)),
+);
 
 /// The user's UI font family (installed system font name), or null for the
 /// default (forui Inter). Shared by the theme and the root DefaultTextStyle.
@@ -168,6 +179,12 @@ class LingoXApp extends StatelessWidget {
               touch: false,
             );
             final scale = controller.settings.uiScale.clamp(0.65, 1.35);
+            // Same phone rule as ResponsiveShell. Only the toaster style
+            // changes; the FToaster keeps its place in the tree, so pending
+            // toasts survive a resize across the breakpoint.
+            final phone =
+                controller.phonePreview ||
+                MediaQuery.sizeOf(context).width < ResponsiveShell.mobileBreakpoint;
             return MediaQuery(
               data: mq.copyWith(textScaler: TextScaler.linear(scale)),
               child: FTheme(
@@ -177,7 +194,10 @@ class LingoXApp extends StatelessWidget {
                     fontFamily: lingoFontFamily(controller.settings),
                     fontFamilyFallback: _cjkFallback,
                   ),
-                  child: FToaster(child: child!),
+                  child: FToaster(
+                    style: phone ? lingoPhoneToasterStyle : const FToasterStyleDelta.context(),
+                    child: child!,
+                  ),
                 ),
               ),
             );

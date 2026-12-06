@@ -1,0 +1,150 @@
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
+
+/// A 划词翻译 result turned into a study card, before it is saved. The caller
+/// saves it with `source: 'capture'`, `sourceLabel: '划词翻译'`.
+class CaptureCardDraft {
+  const CaptureCardDraft({
+    required this.front,
+    required this.back,
+    this.typingAnswer,
+    required this.category,
+  });
+
+  /// Markdown (rendered by LxMarkdown).
+  final String front;
+
+  /// Markdown (rendered by LxMarkdown).
+  final String back;
+  final String? typingAnswer;
+  final WritingIssueCategory category;
+
+  Map<String, dynamic> toJson() => {
+    'front': front,
+    'back': back,
+    'typingAnswer': typingAnswer,
+    'category': category.name,
+  };
+
+  factory CaptureCardDraft.fromJson(Map<String, dynamic> m) {
+    final typing = m['typingAnswer'] as String?;
+    return CaptureCardDraft(
+      front: m['front'] as String? ?? '',
+      back: m['back'] as String? ?? '',
+      typingAnswer: (typing == null || typing.isEmpty) ? null : typing,
+      category: WritingIssueCategory.fromString(m['category'] as String?),
+    );
+  }
+}
+
+/// Builds the card for a translation result.
+///
+/// - Term from English: front is the word; back is phonetic, senses, example,
+///   note; vocabulary card.
+/// - Term from Chinese: front is the Chinese term; back is the English
+///   translation, senses, example, note; the translation is the typing answer
+///   when it is short; vocabulary card.
+/// - Sentence or paragraph: front is the source, back the translation; other.
+CaptureCardDraft captureCardDraft(CaptureTranslation t) {
+  final translation = t.translation.trim();
+  if (!t.isTerm) {
+    return CaptureCardDraft(
+      front: t.source,
+      back: translation,
+      category: WritingIssueCategory.other,
+    );
+  }
+
+  final senses = _sensesList(t.senses);
+  final example = _exampleQuote(t);
+  final note = t.note.trim().isEmpty ? null : t.note.trim();
+
+  if (t.sourceLang == 'zh') {
+    final typing = translation.isNotEmpty && translation.length <= 40
+        ? translation
+        : null;
+    return CaptureCardDraft(
+      front: t.source,
+      back: _joinBlocks([translation, senses, example, note]),
+      typingAnswer: typing,
+      category: WritingIssueCategory.vocabulary,
+    );
+  }
+
+  final phonetic = _phoneticLine(t.phonetic);
+  return CaptureCardDraft(
+    front: t.source,
+    back: _joinBlocks([
+      phonetic,
+      // Without senses the translation is the only meaning we have.
+      senses ?? (translation.isEmpty ? null : translation),
+      example,
+      note,
+    ]),
+    category: WritingIssueCategory.vocabulary,
+  );
+}
+
+/// Builds the card for a dictionary hit: front is the word; back is phonetic,
+/// senses (one bullet per sense), then the AI example and note when [ai] is
+/// given. Vocabulary card, no typing answer.
+CaptureCardDraft captureCardDraftFromDict(
+  DictLookup d, {
+  CaptureTranslation? ai,
+}) {
+  final entry = d.entry;
+  final example = ai == null ? null : _exampleQuote(ai);
+  final note = ai == null || ai.note.trim().isEmpty ? null : ai.note.trim();
+  return CaptureCardDraft(
+    front: entry.word,
+    back: _joinBlocks([
+      _phoneticLine(entry.phonetic),
+      _dictSensesList(entry.senses),
+      example,
+      note,
+    ]),
+    category: WritingIssueCategory.vocabulary,
+  );
+}
+
+/// Bullet list of dictionary senses, e.g. `- *vt.* 放弃, 抛弃`.
+String? _dictSensesList(List<DictSense> senses) {
+  final lines = <String>[];
+  for (final s in senses) {
+    final meaning = s.meaning.trim();
+    if (meaning.isEmpty) continue;
+    final pos = s.pos.trim();
+    lines.add(pos.isEmpty ? '- $meaning' : '- *$pos* $meaning');
+  }
+  return lines.isEmpty ? null : lines.join('\n');
+}
+
+String _joinBlocks(List<String?> blocks) =>
+    blocks.where((b) => b != null && b.trim().isNotEmpty).join('\n\n');
+
+String? _phoneticLine(String raw) {
+  final p = raw.trim();
+  if (p.isEmpty) return null;
+  return p.startsWith('/') ? p : '/$p/';
+}
+
+/// Bullet list of senses, e.g. `- *v.* 起飞`. Null when there are none.
+String? _sensesList(List<CaptureSense> senses) {
+  final lines = <String>[];
+  for (final s in senses) {
+    final meaning = s.meaning.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
+    if (meaning.isEmpty) continue;
+    final pos = s.pos.trim();
+    lines.add(pos.isEmpty ? '- $meaning' : '- *$pos* $meaning');
+  }
+  return lines.isEmpty ? null : lines.join('\n');
+}
+
+/// `> example` and `> 译文` on consecutive lines. Null when there is no example.
+String? _exampleQuote(CaptureTranslation t) {
+  final en = t.exampleEn.trim();
+  final zh = t.exampleZh.trim();
+  final lines = [if (en.isNotEmpty) '> $en', if (zh.isNotEmpty) '> $zh'];
+  return lines.isEmpty ? null : lines.join('\n');
+}

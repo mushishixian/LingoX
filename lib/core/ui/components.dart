@@ -947,7 +947,7 @@ class _LxSheetFrame extends StatelessWidget {
             Flexible(
               child: SingleChildScrollView(
                 padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
-                child: Builder(builder: builder),
+                child: RepaintBoundary(child: Builder(builder: builder)),
               ),
             ),
           ],
