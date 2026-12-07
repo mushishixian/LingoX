@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LingoX 下载</title>
+<link rel="icon" href="lingox_logo.png">
+<style>
+:root{--accent:#2563EB;--bg:#f5f7fb;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--code:#f1f5f9;--soft:#eff6ff}
+@media (prefers-color-scheme:dark){:root{--bg:#0b1220;--card:#121b2f;--text:#e2e8f0;--muted:#94a3b8;--line:#1e293b;--code:#0b1220;--soft:#172554}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;background:var(--bg);color:var(--text)}
+main{max-width:720px;margin:0 auto;padding:32px 16px 56px}
+header{display:flex;align-items:center;gap:14px}
+header img{width:60px;height:60px;border-radius:16px;flex:none}
+h1{font-size:26px;line-height:1.2;margin:0}
+.desc{margin:4px 0 0;color:var(--muted);font-size:15px}
+.version{margin:28px 0 14px;font-size:18px;font-weight:600}
+.meta{color:var(--muted);font-size:14px;margin:0}
+.cards{display:grid;gap:14px;grid-template-columns:1fr}
+@media (min-width:640px){.cards{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.card.primary{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.card h2{font-size:18px;margin:0}
+.btn{display:block;text-align:center;background:var(--accent);color:#fff;text-decoration:none;border:0;border-radius:12px;padding:13px 18px;font:inherit;font-size:17px;font-weight:600;cursor:pointer;margin-top:4px}
+.btn:disabled{background:var(--line);color:var(--muted);cursor:not-allowed}
+.label{font-size:13px;color:var(--muted);margin-top:6px}
+.sha{display:block;width:100%;text-align:left;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:6px 8px;word-break:break-all;cursor:copy}
+.sha.ok::after{content:"  · 已复制";color:var(--accent);font-family:system-ui,sans-serif}
+.panel{margin-top:28px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
+.panel h2{font-size:17px;margin:0 0 6px}
+.notes p{margin:6px 0}
+.notes ul{margin:6px 0;padding-left:20px}
+.notes code{background:var(--code);padding:1px 5px;border-radius:5px;font:.9em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+details{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+summary{cursor:pointer;font-weight:600}
+details p{margin:8px 0 0;color:var(--muted);font-size:15px}
+.err{margin-top:24px;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px}
+.err p{margin:0 0 12px}
+.err .btn{display:inline-block;padding:10px 24px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="lingox_logo.png" alt="" width="60" height="60">
+    <div>
+      <h1>LingoX 下载</h1>
+      <p class="desc">英语学习助手：AI 对话、翻译练习、查词与卡片复习</p>
+    </div>
+  </header>
+
+  <p class="meta" id="status" role="status">正在获取版本信息…</p>
+  <div class="err" id="err" hidden>
+    <p>暂时无法获取版本信息</p>
+    <button class="btn" id="retry" type="button">重试</button>
+  </div>
+
+  <p class="version" id="ver" hidden></p>
+  <div class="cards" id="cards" hidden></div>
+
+  <section class="panel" id="notes-wrap" hidden>
+    <h2>更新说明</h2>
+    <div class="notes" id="notes"></div>
+  </section>
+
+  <details>
+    <summary>Android 安装提示</summary>
+    <p>首次安装前如已装有旧版（2026-12-07 之前的版本），需要先卸载；安装时允许「安装未知应用」</p>
+  </details>
+  <details>
+    <summary>Windows 安装提示</summary>
+    <p>安装到当前用户目录，无需管理员权限；之后应用会自动检查更新</p>
+  </details>
+</main>
+<script>
+(function () {
+  'use strict';
+  var MB = 1048576;
+  var UA = navigator.userAgent || '';
+  var ANDROID = /Android/i.test(UA);
+  var WINDOWS = /Windows/i.test(UA);
+  var primary = ANDROID ? 'android' : (WINDOWS ? 'windows' : null);
+  var order = WINDOWS && !ANDROID ? ['windows', 'android'] : ['android', 'windows'];
+  var TITLES = { android: 'Android 安装包 (.apk)', windows: 'Windows 安装程序 (.exe)' };
+
+  function $(id) { return document.getElementById(id); }
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // Escape first, then apply only `code` and **bold** markup.
+  function inline(s) {
+    return esc(s).replace(/`([^`]+)`|\*\*([^*]+)\*\*/g, function (m, code, bold) {
+      return code != null ? '<code>' + code + '</code>' : '<strong>' + bold + '</strong>';
+    });
+  }
+
+  function notesHtml(md) {
+    var out = [], list = null, para = [];
+    function flushPara() { if (para.length) { out.push('<p>' + para.map(function (t) { return inline(t); }).join('<br>') + '</p>'); para = []; } }
+    function flushList() { if (list) { out.push('<ul>' + list.join('') + '</ul>'); list = null; } }
+    String(md || '').replace(/\r/g, '').split('\n').forEach(function (line) {
+      var t = line.trim(), m = /^- (.*)$/.exec(t);
+      if (!t) { flushPara(); flushList(); }
+      else if (m) { flushPara(); (list = list || []).push('<li>' + inline(m[1]) + '</li>'); }
+      else { flushList(); para.push(t); }
+    });
+    flushPara();
+    flushList();
+    return out.join('');
+  }
+
+  function copy(text, btn) {
+    function ok() { btn.classList.add('ok'); setTimeout(function () { btn.classList.remove('ok'); }, 1600); }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(ok, function () {});
+      return;
+    }
+    var t = el('textarea');
+    t.value = text;
+    t.style.position = 'fixed';
+    t.style.opacity = '0';
+    document.body.appendChild(t);
+    t.select();
+    try { if (document.execCommand('copy')) ok(); } catch (e) {}
+    t.remove();
+  }
+
+  function card(kind, info) {
+    var c = el('section', 'card');
+    c.appendChild(el('h2', '', TITLES[kind]));
+    var ok = info && /^https:\/\//.test(info.url || '');
+    if (!ok) {
+      c.appendChild(el('p', 'meta', '本版本暂无此平台安装包'));
+      var off = el('button', 'btn', '下载');
+      off.type = 'button';
+      off.disabled = true;
+      c.appendChild(off);
+      return c;
+    }
+    c.appendChild(el('p', 'meta', info.size > 0 ? (info.size / MB).toFixed(1) + ' MB' : '大小未知'));
+    var a = el('a', 'btn', '下载');
+    a.href = info.url;
+    a.setAttribute('download', '');
+    c.appendChild(a);
+    c.appendChild(el('div', 'label', 'SHA-256（点击复制）'));
+    var s = el('button', 'sha', info.sha256 || '—');
+    s.type = 'button';
+    if (info.sha256) s.addEventListener('click', function () { copy(info.sha256, s); });
+    c.appendChild(s);
+    return c;
+  }
+
+  function render(d) {
+    if (!d || typeof d !== 'object' || !d.version) throw new Error('bad manifest');
+    var date = /^\d{4}-\d{2}-\d{2}/.test(d.published) ? String(d.published).slice(0, 10) : '';
+    $('ver').textContent = '最新版本 v' + d.version + (d.build != null ? ' (build ' + d.build + ')' : '') +
+      (date ? ' · 发布于 ' + date : '');
+    var box = $('cards');
+    box.textContent = '';
+    order.forEach(function (k) {
+      var c = card(k, d[k]);
+      if (k === primary) c.classList.add('primary');
+      box.appendChild(c);
+    });
+    $('notes').innerHTML = notesHtml(d.notes) || '<p class="meta">暂无说明</p>';
+    $('status').hidden = true;
+    $('err').hidden = true;
+    $('ver').hidden = false;
+    box.hidden = false;
+    $('notes-wrap').hidden = false;
+  }
+
+  function load() {
+    $('status').hidden = false;
+    $('status').textContent = '正在获取版本信息…';
+    $('err').hidden = true;
+    $('ver').hidden = true;
+    $('cards').hidden = true;
+    $('notes-wrap').hidden = true;
+    fetch('latest.json', { cache: 'no-store' })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(render)
+      .catch(function () {
+        $('status').hidden = true;
+        $('err').hidden = false;
+      });
+  }
+
+  $('retry').addEventListener('click', load);
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,8 +1,22 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release signing: read from the properties file (env LINGOX_KEY_PROPERTIES, else
+// ~/.lingox-keys/key.properties). Keys: storeFile, storePassword, keyAlias, keyPassword.
+// Without the file, release falls back to the debug key so other machines still build.
+// Never copy the keystore or passwords into the repository.
+val keyPropsFile: File = System.getenv("LINGOX_KEY_PROPERTIES")?.takeIf { it.isNotBlank() }?.let { File(it) }
+    ?: File(System.getProperty("user.home"), ".lingox-keys/key.properties")
+val keyProps = Properties().apply {
+    if (keyPropsFile.exists()) keyPropsFile.inputStream().use { load(it) }
+}
+val hasReleaseKey = keyPropsFile.exists()
 
 android {
     namespace = "com.lingox.lingox"
@@ -29,11 +43,31 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                val required = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+                val missing = required.filter { keyProps.getProperty(it).isNullOrBlank() }
+                if (missing.isNotEmpty()) {
+                    throw GradleException("$keyPropsFile is missing: ${missing.joinToString()}")
+                }
+                val store = File(keyProps.getProperty("storeFile"))
+                storeFile = if (store.isAbsolute) store else File(keyPropsFile.parentFile, store.path)
+                storePassword = keyProps.getProperty("storePassword")
+                keyAlias = keyProps.getProperty("keyAlias")
+                keyPassword = keyProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release key when key.properties exists; debug key otherwise (see above).
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

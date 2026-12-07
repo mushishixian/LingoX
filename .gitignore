@@ -21,3 +21,11 @@ rust/target/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Release signing / update keys (never commit)
+key.properties
+**/key.properties
+*.jks
+*.keystore
+*.pem
+dist/

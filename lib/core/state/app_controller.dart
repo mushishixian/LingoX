@@ -9,6 +9,7 @@ import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/services/pocketbase_sync_service.dart';
+import 'package:lingox/core/update/update_service.dart';
 import 'package:lingox/features/capture/capture_inbox.dart';
 import 'package:lingox/features/capture/capture_service.dart';
 
@@ -29,6 +30,7 @@ class AppController extends ChangeNotifier {
   final MaiMemoClient maimemoClient;
   final AnkiConnectClient ankiClient;
   final PocketBaseClient pbClient;
+  final UpdateService update;
   late final AnkiSyncService ankiSync;
   late final PocketBaseSyncService pbSync;
   late final CaptureService capture = CaptureService(this);
@@ -55,10 +57,12 @@ class AppController extends ChangeNotifier {
     MaiMemoClient? maimemoClient,
     AnkiConnectClient? ankiClient,
     PocketBaseClient? pbClient,
+    UpdateService? updateService,
   }) : aiClient = aiClient ?? AiClient(),
        maimemoClient = maimemoClient ?? MaiMemoClient(),
        ankiClient = ankiClient ?? AnkiConnectClient(),
-       pbClient = pbClient ?? PocketBaseClient() {
+       pbClient = pbClient ?? PocketBaseClient(),
+       update = updateService ?? UpdateService() {
     ankiSync = AnkiSyncService(repository: repository, client: this.ankiClient);
     pbSync = PocketBaseSyncService(
       repository: repository,
@@ -228,6 +232,20 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Startup update check (main.dart runs it 5 s after launch). Skipped when
+  /// the platform has no in-app update, autoCheckUpdates is off, or the last
+  /// check was less than 12 h ago. Errors are silent; a newer version is left
+  /// in [UpdateService.pendingPrompt] for the shell to show.
+  Future<void> checkForUpdatesOnStartup({DateTime? now}) async {
+    if (!update.supported || !_settings.autoCheckUpdates) return;
+    final at = now ?? DateTime.now();
+    if (!shouldAutoCheckUpdate(_settings.lastUpdateCheck, at)) return;
+    await updateSettings(
+      _settings.copyWith(lastUpdateCheck: at.toIso8601String()),
+    );
+    await update.check();
+  }
+
   Future<PocketBaseSyncReport> syncNow({
     bool fullResync = false,
     bool silent = false,
@@ -359,6 +377,7 @@ class AppController extends ChangeNotifier {
     repository.onLocalMutation = null;
     _lifecycle?.dispose();
     capture.dispose();
+    update.dispose();
     super.dispose();
   }
 }

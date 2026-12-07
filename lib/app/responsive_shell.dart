@@ -8,6 +8,7 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/update/update_sheet.dart';
 import 'package:lingox/features/ai_chat/ai_chat_page.dart';
 import 'package:lingox/features/ai_query/ai_query_page.dart';
 import 'package:lingox/features/cards/cards_page.dart';
@@ -61,9 +62,14 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
 
   AppController get controller => widget.controller;
 
+  /// Context below the shell's LxScope (the sheet needs it for layout
+  /// and theme). Set on each build.
+  BuildContext? _lxContext;
+
   @override
   void initState() {
     super.initState();
+    controller.update.addListener(_onUpdateChanged);
     _pages = [
       AiChatPage(controller: controller),
       TranslationPage(controller: controller),
@@ -84,8 +90,37 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     controller.updateSettings(controller.settings.copyWith(themeMode: next));
   }
 
+  /// Shows the startup update prompt (a toast with a 查看 action) once per
+  /// newer manifest found by the automatic check.
+  void _onUpdateChanged() {
+    final prompt = controller.update.pendingPrompt;
+    final lxContext = _lxContext;
+    if (prompt == null || lxContext == null || !mounted) return;
+    controller.update.consumePrompt();
+    showFToast(
+      context: lxContext,
+      title: Text('发现新版本 v${prompt.version}'),
+      description: const Text('LingoX 有可用更新'),
+      duration: const Duration(seconds: 10),
+      suffixBuilder: (toastContext, entry) => FButton(
+        size: FButtonSizeVariant.sm,
+        mainAxisSize: MainAxisSize.min,
+        variant: FButtonVariant.ghost,
+        onPress: () {
+          entry.dismiss();
+          final ctx = _lxContext;
+          if (ctx != null && mounted) {
+            showUpdateSheet(ctx, controller.update, prompt);
+          }
+        },
+        child: const Text('查看'),
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    controller.update.removeListener(_onUpdateChanged);
     _hoveredNavIndex.dispose();
     super.dispose();
   }
@@ -126,11 +161,14 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             compact: isMobile,
             accent: settings.themeColor,
             child: Builder(
-              builder: (context) => _buildFrame(
-                context,
-                isMobile: isMobile,
-                phonePreview: phonePreview,
-              ),
+              builder: (context) {
+                _lxContext = context;
+                return _buildFrame(
+                  context,
+                  isMobile: isMobile,
+                  phonePreview: phonePreview,
+                );
+              },
             ),
           ),
         );

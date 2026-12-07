@@ -88,3 +88,13 @@
   - `open.maimemo.com` does **not** expose any endpoint to modify word familiarity or submit review ratings; only `add_words` and `advance_study` can mutate study state.
   - Respect rate limits: 20 req/10s, 40 req/60s.
   - **Security**: Never commit real MaiMemo tokens, AI API keys, or PocketBase passwords/tokens into the repository. For single-user PocketBase deployments, lock the `users` collection `Create rule` in the admin UI (`/_/`) after account setup to disable public registration.
+
+---
+
+## 4. Releasing an update
+- **Full guide: [docs/RELEASING.md](docs/RELEASING.md)** — read it before touching versioning, signing, the installer, the update server or `lib/core/update/`.
+- **Command** (WSL): `tools/release.sh <version> [notes-file]` (always `--dry-run` first). The app compares build numbers; the script bumps the build.
+- **Keys** live in `~/.lingox-keys` (never commit or print them; back them up). Losing the Android key forces every user to reinstall.
+- **Server**: `ubuntu@43.153.142.217:/var/www/lingox/` (SSH key only) → `https://pb.mushishixian.space/lingox/`, next to PocketBase.
+- **Windows installer AppId** in `windows/installer/lingox.iss` must never change.
+

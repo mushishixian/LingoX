@@ -18,6 +18,8 @@ import 'package:lingox/core/ui/font_options.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/update/update_service.dart';
+import 'package:lingox/core/update/update_sheet.dart';
 
 part 'anki_settings_section.dart';
 part 'pocketbase_settings_section.dart';
@@ -2244,6 +2246,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
+      _AboutCard(controller: widget.controller),
     ];
   }
 }
@@ -3568,6 +3571,93 @@ class _TtsOptionTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 关于 LingoX: installed version, and (Android/Windows) the automatic update
+/// switch and 检查更新 button.
+class _AboutCard extends StatelessWidget {
+  final AppController controller;
+
+  const _AboutCard({required this.controller});
+
+  Future<void> _check(BuildContext context) async {
+    final service = controller.update;
+    final result = await service.check(manual: true);
+    if (!context.mounted) return;
+    switch (result) {
+      case UpdateUpToDate():
+        showFToast(context: context, title: const Text('已是最新版本'));
+      case UpdateAvailable(:final manifest):
+        await showUpdateSheet(context, service, manifest);
+      case UpdateCheckError(:final message):
+        showFToast(
+          context: context,
+          title: const Text('检查更新失败'),
+          description: Text(message),
+        );
+      case UpdateUnsupported():
+        break;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final service = controller.update;
+    return ListenableBuilder(
+      listenable: Listenable.merge([controller, service]),
+      builder: (context, _) {
+        final settings = controller.settings;
+        return FutureBuilder<({String version, int build})>(
+          future: service.currentVersion(),
+          builder: (context, snapshot) {
+            final v = snapshot.data;
+            return _FormCard(
+              title: '关于 LingoX',
+              description: v == null
+                  ? null
+                  : 'LingoX v${v.version} (${v.build})',
+              children: [
+                if (service.supported) ...[
+                  FSwitch(
+                    label: const Text('自动检查更新'),
+                    value: settings.autoCheckUpdates,
+                    onChange: (value) => controller.updateSettings(
+                      settings.copyWith(autoCheckUpdates: value),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FButton(
+                      variant: FButtonVariant.outline,
+                      mainAxisSize: MainAxisSize.min,
+                      onPress: service.checking
+                          ? null
+                          : () => _check(context),
+                      child: service.checking
+                          ? const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: FCircularProgress(),
+                                ),
+                                SizedBox(width: 8),
+                                Text('检查中…'),
+                              ],
+                            )
+                          : const Text('检查更新'),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        );
+      },
     );
   }
 }

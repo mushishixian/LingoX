@@ -913,6 +913,10 @@ class AppSettings {
   final double ttsSpeed;
   final String ttsVoice;
   final bool ttsAutoPlayReview;
+  /// Device-local: check for app updates on startup (at most every 12 h).
+  final bool autoCheckUpdates;
+  /// Device-local: ISO time of the last automatic update check; '' = never.
+  final String lastUpdateCheck;
 
   const AppSettings({
     this.themeMode = 'light',
@@ -989,6 +993,8 @@ class AppSettings {
     this.ttsSpeed = 1.0,
     this.ttsVoice = '',
     this.ttsAutoPlayReview = false,
+    this.autoCheckUpdates = true,
+    this.lastUpdateCheck = '',
   });
 
   /// Built-in modes with saved prompt overrides applied, then custom modes.
@@ -1091,6 +1097,8 @@ class AppSettings {
     double? ttsSpeed,
     String? ttsVoice,
     bool? ttsAutoPlayReview,
+    bool? autoCheckUpdates,
+    String? lastUpdateCheck,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -1160,6 +1168,8 @@ class AppSettings {
     ttsSpeed: ttsSpeed ?? this.ttsSpeed,
     ttsVoice: ttsVoice ?? this.ttsVoice,
     ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
+    autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
+    lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1186,6 +1196,8 @@ class AppSettings {
     'ttsSpeed': ttsSpeed,
     'ttsVoice': ttsVoice,
     'ttsAutoPlayReview': ttsAutoPlayReview,
+    'autoCheckUpdates': autoCheckUpdates,
+    'lastUpdateCheck': lastUpdateCheck,
     'captureEnabled': captureEnabled,
     'captureHotkey': captureHotkey,
     'captureClipboardHotkey': captureClipboardHotkey,
@@ -1342,6 +1354,8 @@ class AppSettings {
       pbAutoSync: pbAutoSync,
       pbSyncSettings: pbSyncSettings,
       pbLastSyncAt: pbLastSyncAt,
+      autoCheckUpdates: autoCheckUpdates,
+      lastUpdateCheck: lastUpdateCheck,
     );
   }
 
@@ -1388,6 +1402,8 @@ class AppSettings {
       ttsSpeed: ((m['ttsSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 1.5).toDouble(),
       ttsVoice: m['ttsVoice'] as String? ?? '',
       ttsAutoPlayReview: m['ttsAutoPlayReview'] as bool? ?? false,
+      autoCheckUpdates: m['autoCheckUpdates'] as bool? ?? true,
+      lastUpdateCheck: m['lastUpdateCheck'] as String? ?? '',
       captureEnabled: m['captureEnabled'] as bool? ?? true,
       captureHotkey: m['captureHotkey'] as String? ?? 'Alt+Q',
       captureClipboardHotkey: m['captureClipboardHotkey'] as String? ?? 'Alt+Shift+Q',

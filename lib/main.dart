@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lingox/app/app.dart';
@@ -27,6 +29,9 @@ Future<void> main() async {
   void applyTts() => TtsService.instance.configure(controller.settings);
   applyTts();
   controller.addListener(applyTts);
+
+  // Startup update check: 5 s after launch, silent, at most every 12 h.
+  Timer(const Duration(seconds: 5), () => controller.checkForUpdatesOnStartup());
 
   runApp(LingoXApp(controller: controller));
 }
