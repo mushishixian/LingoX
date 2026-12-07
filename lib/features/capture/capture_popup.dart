@@ -563,12 +563,23 @@ class _CapturePopupState extends State<CapturePopup> {
   Widget _dictBody(LxColors lx, FTypography typo, DictLookup lookup) {
     final muted = typo.sm.copyWith(color: lx.textMuted);
     final entry = lookup.entry;
+    final extras = entry.extras;
+    final isNoun = entry.senses.any(
+      (s) => s.pos == 'n.' || s.pos.startsWith('n.'),
+    );
     final details = widget.settings.captureShowDetails;
     final senses = details ? entry.senses : entry.senses.take(3).toList();
     final pos = typo.xs.copyWith(
       color: lx.textMuted,
       fontStyle: FontStyle.italic,
     );
+    final hasAnyPill =
+        entry.tags.isNotEmpty ||
+        entry.collins > 0 ||
+        entry.oxford3000 ||
+        (isNoun && extras != null && extras.countability.isNotEmpty) ||
+        (extras != null &&
+            (extras.cefr.isNotEmpty || extras.variantWord.isNotEmpty));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -595,15 +606,38 @@ class _CapturePopupState extends State<CapturePopup> {
             ),
           ],
         ),
-        if (details &&
-            (entry.tags.isNotEmpty ||
-                entry.collins > 0 ||
-                entry.oxford3000)) ...[
+        if (details && hasAnyPill) ...[
           const SizedBox(height: 8),
           Wrap(
             spacing: 6,
             runSpacing: 6,
             children: [
+              if (isNoun && extras?.countability == 'U')
+                _pill(
+                  lx,
+                  typo,
+                  'n. 不可数 [U]',
+                  fg: lx.danger,
+                  bg: lx.dangerSoft,
+                  border: lx.danger.withValues(alpha: 0.3),
+                ),
+              if (isNoun && extras?.countability == 'CU')
+                _pill(lx, typo, 'n. 可数/不可数 [C/U]'),
+              if (extras != null && extras.cefr.isNotEmpty)
+                _pill(
+                  lx,
+                  typo,
+                  'CEFR ${extras.cefr}',
+                  fg: lx.accent,
+                  bg: lx.accentSoft,
+                  border: lx.accent.withValues(alpha: 0.25),
+                ),
+              if (extras != null && extras.variantWord.isNotEmpty)
+                _pill(
+                  lx,
+                  typo,
+                  '${extras.variantType == 'US' ? '美式' : '英式'} ${extras.variantWord}',
+                ),
               for (final tag in entry.tags) _pill(lx, typo, tag),
               if (entry.collins > 0)
                 _pill(lx, typo, '柯林斯 ${'★' * entry.collins.clamp(1, 5)}'),
@@ -631,8 +665,112 @@ class _CapturePopupState extends State<CapturePopup> {
               ],
             ),
           ),
+        if (details && entry.forms.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            entry.forms.entries.map((e) => '${e.key} ${e.value}').join(' · '),
+            style: typo.xs.copyWith(color: lx.textMuted),
+          ),
+        ],
+        if (extras != null && extras.confusables.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            '易混淆：${extras.confusables.take(3).map((c) => c.hint.isEmpty ? c.word : '${c.word} (${c.hint})').join(' · ')}',
+            style: typo.xs.copyWith(color: lx.warning),
+          ),
+        ],
+        if (details && extras != null) ...[
+          if (extras.collocations.isNotEmpty)
+            _dictMetaRow(
+              lx,
+              typo,
+              '搭配',
+              extras.collocations.join(' · '),
+              valueColor: lx.text,
+            ),
+          if (extras.synonyms.isNotEmpty)
+            _dictMetaRow(lx, typo, '近义', extras.synonyms.join(', ')),
+          if (extras.antonyms.isNotEmpty)
+            _dictMetaRow(lx, typo, '反义', extras.antonyms.join(', ')),
+          if (extras.family.isNotEmpty)
+            _dictMetaRow(lx, typo, '词族', extras.family.join(' · ')),
+          if (_result == null || _result!.exampleEn.trim().isEmpty) ...[
+            if (extras.example != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: lx.surfaceMuted,
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _speakableLine(
+                      extras.example!.en,
+                      typo.xs.copyWith(color: lx.text),
+                      'dict:ex:${entry.word}',
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      extras.example!.zh,
+                      style: typo.xs.copyWith(color: lx.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (extras.phrasalExample.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                decoration: BoxDecoration(
+                  color: lx.surfaceMuted,
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
+                ),
+                child: _speakableLine(
+                  extras.phrasalExample,
+                  typo.xs.copyWith(color: lx.text),
+                  'dict:ex:${entry.word}',
+                ),
+              ),
+            ],
+          ],
+        ],
         _aiExtras(lx, typo),
       ],
+    );
+  }
+
+  Widget _dictMetaRow(
+    LxColors lx,
+    FTypography typo,
+    String label,
+    String value, {
+    Color? valueColor,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 34,
+            child: Text(
+              label,
+              style: typo.xs.copyWith(
+                color: lx.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: typo.xs.copyWith(color: valueColor ?? lx.textMuted),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -651,14 +789,22 @@ class _CapturePopupState extends State<CapturePopup> {
     );
   }
 
-  Widget _pill(LxColors lx, FTypography typo, String label) {
+  Widget _pill(
+    LxColors lx,
+    FTypography typo,
+    String label, {
+    Color? fg,
+    Color? bg,
+    Color? border,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(
-        border: Border.all(color: lx.border),
+        color: bg,
+        border: Border.all(color: border ?? lx.border),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text(label, style: typo.xs.copyWith(color: lx.textMuted)),
+      child: Text(label, style: typo.xs.copyWith(color: fg ?? lx.textMuted)),
     );
   }
 

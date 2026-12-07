@@ -94,13 +94,31 @@ CaptureCardDraft captureCardDraftFromDict(
   CaptureTranslation? ai,
 }) {
   final entry = d.entry;
-  final example = ai == null ? null : _exampleQuote(ai);
+  final extras = entry.extras;
+  final isNoun = entry.senses.any(
+    (s) => s.pos == 'n.' || s.pos.startsWith('n.'),
+  );
+  final countabilityLine = extras == null || !isNoun
+      ? null
+      : (extras.countability == 'U'
+          ? 'n. 不可数 [U]'
+          : (extras.countability == 'CU' ? 'n. 可数/不可数 [C/U]' : null));
+  final confusablesLine = extras == null || extras.confusables.isEmpty
+      ? null
+      : '易混淆：${extras.confusables.take(3).map((c) => c.hint.isEmpty ? c.word : '${c.word} (${c.hint})').join(' · ')}';
+  final aiExample = ai == null ? null : _exampleQuote(ai);
+  final offlineExample = aiExample == null && extras?.example != null
+      ? '> ${extras!.example!.en}\n> ${extras.example!.zh}'
+      : null;
+  final example = aiExample ?? offlineExample;
   final note = ai == null || ai.note.trim().isEmpty ? null : ai.note.trim();
   return CaptureCardDraft(
     front: entry.word,
     back: _joinBlocks([
       _phoneticLine(entry.phonetic),
+      countabilityLine,
       _dictSensesList(entry.senses),
+      confusablesLine,
       example,
       note,
     ]),

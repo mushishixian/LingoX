@@ -699,4 +699,33 @@ void _dictTests() {
     expect(find.text('AI 详解'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('dictionary extras render in CapturePopup when details are on', (
+    tester,
+  ) async {
+    final dict = OfflineDictionary.fromStrings(
+      "effect\teffect\ti'fekt\tn. 结果, 影响\tzk gk\t\t5\t1\t300\n",
+      '',
+      extrasTsv:
+          'effect\tCU\tA2\t\taffect:influence\thave an effect|positive effect\tresult|outcome\tcause|origin\t\tThe storm had a serious effect.||这场暴风雪产生了严重影响。\t\n',
+    );
+    await _pump(
+      tester,
+      size: _window,
+      settings: _configured(details: true),
+      aiClient: AiClient(),
+      requests: <http.Request>[],
+      initialText: 'effect',
+      dictionary: Future.value(dict),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('n. 可数/不可数 [C/U]'), findsOneWidget);
+    expect(find.text('CEFR A2'), findsOneWidget);
+    expect(find.textContaining('易混淆：affect (influence)'), findsOneWidget);
+    expect(find.text('have an effect · positive effect'), findsOneWidget);
+    expect(find.text('The storm had a serious effect.'), findsOneWidget);
+    expect(find.text('这场暴风雪产生了严重影响。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
