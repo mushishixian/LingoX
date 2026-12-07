@@ -55,6 +55,9 @@ class _CardReviewViewState extends State<CardReviewView> {
   ReviewQueue? _queue;
   StudyCard? _current;
   bool _revealed = false;
+  // Set when a new card is shown; the spelling field takes focus once it is
+  // built and this view is the visible, unobscured route.
+  bool _typeFocusPending = false;
   DateTime _shownAt = DateTime.now();
   String? _typedText;
   int _extraNew = 0;
@@ -125,10 +128,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     final text = _speechFor(card, revealed: revealed);
     if (text == null) return false;
     unawaited(
-      TtsService.instance.speak(
-        text,
-        id: _speakId(card, revealed: revealed),
-      ),
+      TtsService.instance.speak(text, id: _speakId(card, revealed: revealed)),
     );
     return true;
   }
@@ -203,6 +203,7 @@ class _CardReviewViewState extends State<CardReviewView> {
       _revealed = false;
       _typedText = null;
       _typeCtrl.clear();
+      _typeFocusPending = true;
       _shownAt = now;
       // Leaving the previous card (answer, undo, next) ends its speech.
       _stopReviewSpeech();
@@ -239,6 +240,7 @@ class _CardReviewViewState extends State<CardReviewView> {
   void _reveal() {
     final card = _current;
     if (card == null || _revealed) return;
+    _typeFocusPending = false;
     setState(() {
       _typedText =
           _typingEnabled(card, _settings) && _typeCtrl.text.trim().isNotEmpty
@@ -250,6 +252,25 @@ class _CardReviewViewState extends State<CardReviewView> {
     if (_controller.settings.ttsAutoPlayReview) {
       _speakSide(card, revealed: true);
     }
+  }
+
+  /// Gives the spelling field focus once it is built, if this view is the
+  /// visible tab and no dialog or sheet is covering it. Called from build so
+  /// that a tab switch (which rebuilds through TickerMode) retries it.
+  void _scheduleTypeFocus(BuildContext context) {
+    if (!_typeFocusPending || !_canTakeFocus(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_typeFocusPending || _revealed) return;
+      if (!_canTakeFocus(context)) return;
+      _typeFocusPending = false;
+      _typeFocus.requestFocus();
+    });
+  }
+
+  static bool _canTakeFocus(BuildContext context) {
+    final tickerOn = TickerMode.valuesOf(context).enabled;
+    final route = ModalRoute.of(context);
+    return tickerOn && (route == null || route.isCurrent);
   }
 
   String _newLogId(DateTime now) {
@@ -581,6 +602,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     final typography = context.theme.typography;
     final settings = _settings;
     final typing = !_revealed && _typingEnabled(card, settings);
+    if (typing) _scheduleTypeFocus(context);
     final bodyPad = compact ? 16.0 : 24.0;
 
     return Column(
@@ -611,13 +633,28 @@ class _CardReviewViewState extends State<CardReviewView> {
               ],
               if (typing) ...[
                 const SizedBox(height: LxSpace.lg),
-                FTextField(
-                  key: ValueKey('type-${card.id}'),
-                  control: FTextFieldControl.managed(controller: _typeCtrl),
-                  focusNode: _typeFocus,
-                  autofocus: !compact,
-                  label: const Text('输入拼写答案（可选）'),
-                  onSubmit: (_) => _reveal(),
+                // Enter on a hardware keyboard reveals directly; onSubmit covers
+                // the platform's keyboard action (phone "done").
+                Focus(
+                  canRequestFocus: false,
+                  skipTraversal: true,
+                  onKeyEvent: (_, event) {
+                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                    final key = event.logicalKey;
+                    if (key != LogicalKeyboardKey.enter &&
+                        key != LogicalKeyboardKey.numpadEnter) {
+                      return KeyEventResult.ignored;
+                    }
+                    _reveal();
+                    return KeyEventResult.handled;
+                  },
+                  child: FTextField(
+                    key: ValueKey('type-${card.id}'),
+                    control: FTextFieldControl.managed(controller: _typeCtrl),
+                    focusNode: _typeFocus,
+                    label: const Text('输入拼写答案（可选）'),
+                    onSubmit: (_) => _reveal(),
+                  ),
                 ),
               ],
               if (_revealed) ...[

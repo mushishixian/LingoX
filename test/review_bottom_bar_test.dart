@@ -11,6 +11,8 @@ Future<AppController> _pump(
   WidgetTester tester, {
   required Size size,
   required String back,
+  String? typing,
+  int tab = LxTabs.review,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -29,8 +31,9 @@ Future<AppController> _pump(
     category: WritingIssueCategory.grammar,
     front: 'front of the card',
     back: back,
+    typingAnswer: typing,
   );
-  controller.setTab(LxTabs.review);
+  controller.setTab(tab);
 
   await tester.pumpWidget(LingoXApp(controller: controller));
   await tester.pumpAndSettle();
@@ -126,5 +129,66 @@ void main() {
       _reviewRect(tester, find.textContaining('Line 299')).bottom,
       lessThanOrEqualTo(_textRect(tester, CardRating.good.labelZh).top),
     );
+  });
+
+  testWidgets(
+    'typing field is focused on show and not while another tab is up',
+    (WidgetTester tester) async {
+      // The review tab is offstage while another tab is shown; look inside it
+      // anyway.
+      bool fieldFocused() => tester
+          .widget<EditableText>(
+            find.descendant(
+              of: find.byType(CardReviewView, skipOffstage: false),
+              matching: find.byType(EditableText, skipOffstage: false),
+            ),
+          )
+          .focusNode
+          .hasFocus;
+
+      final controller = await _pump(
+        tester,
+        size: const Size(1280, 800),
+        back: 'short back',
+        typing: 'Typed Answer',
+        tab: LxTabs.chat,
+      );
+      expect(fieldFocused(), isFalse);
+
+      controller.setTab(LxTabs.review);
+      await tester.pumpAndSettle();
+      expect(fieldFocused(), isTrue);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('phone: keyboard inset keeps 显示答案 on screen, no overflow', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      size: const Size(390, 844),
+      back: 'short back',
+      typing: 'Typed Answer',
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+
+    final fieldFocused = tester
+        .widget<EditableText>(
+          find.descendant(
+            of: find.byType(CardReviewView),
+            matching: find.byType(EditableText),
+          ),
+        )
+        .focusNode
+        .hasFocus;
+    expect(fieldFocused, isTrue);
+
+    final revealRect = tester.getRect(find.text('显示答案'));
+    expect(revealRect.bottom, lessThanOrEqualTo(844 - 300));
+    expect(revealRect.top, greaterThanOrEqualTo(0));
+    expect(tester.takeException(), isNull);
   });
 }

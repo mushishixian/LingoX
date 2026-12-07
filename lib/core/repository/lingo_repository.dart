@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
-import 'package:lingox/core/storage/kv_store.dart';
+import 'package:lingox/core/storage/local_store.dart';
 
 /// Abstract storage repository backed by Rust + SQLite in production.
 abstract class LingoRepository {
@@ -146,33 +146,17 @@ abstract class LingoRepository {
 /// In-memory fallback repository so the UI runs out-of-the-box before
 /// `flutter_rust_bridge_codegen generate` is executed.
 class LocalFallbackRepository implements LingoRepository {
-  static const _kSettingsKey = 'lingox_settings_v1';
-  static const _kSessionsKey = 'lingox_sessions_v1';
-  static const _kMessagesKey = 'lingox_messages_v1';
-  static const _kTranslationsKey = 'lingox_translations_v1';
-  static const _kGeneratedPromptsKey = 'lingox_translation_prompts_v1';
   static const _kGeneratedPromptsLimit = 300;
-  static const _kAiQueriesKey = 'lingox_ai_queries_v1';
-  static const _kVocabKey = 'lingox_vocab_v1';
-  static const _kCardsKey = 'lingox_cards_v1';
-  static const _kNextIdKey = 'lingox_next_id_v1';
-  static const _kAnkiDeletionsKey = 'lingox_anki_deletions_v1';
-  static const _kSyncMetaKey = 'lingox_sync_meta_v1';
   static const _kAiQueryLimit = 300;
 
-  /// Default instance: state is persisted through the kv store (~/.lingox).
-  LocalFallbackRepository() : _persist = true;
+  /// Persists every change to [store] (SQLite in the app). Without a store the
+  /// state lives in memory only, as in tests.
+  LocalFallbackRepository({LocalStore? store}) : _store = store;
 
-  /// Keeps all state in memory only. Never reads or writes ~/.lingox.
-  LocalFallbackRepository.inMemory() : _persist = false;
+  /// Keeps all state in memory only. Never reads or writes any file.
+  LocalFallbackRepository.inMemory() : _store = null;
 
-  final bool _persist;
-
-  String? _readKv(String key) => _persist ? readKv(key) : null;
-
-  void _writeKv(String key, String value) {
-    if (_persist) writeKv(key, value);
-  }
+  final LocalStore? _store;
 
   int _nextId = 100;
   final List<ChatSession> _sessions = [];
@@ -253,190 +237,138 @@ class LocalFallbackRepository implements LingoRepository {
     return remoteIso.compareTo(localIso) > 0;
   }
 
-  void _saveGeneratedPrompts() {
-    _writeKv(
-      _kGeneratedPromptsKey,
-      jsonEncode([for (final p in _generatedPrompts) p.toJson()]),
-    );
-  }
+  LocalSnapshot _snapshot() => LocalSnapshot(
+    settings: _settings.toJson(),
+    nextId: _nextId,
+    collections: {
+      LocalCollection.sessions: [for (final s in _sessions) s.toJson()],
+      LocalCollection.messages: [for (final m in _messages) m.toJson()],
+      LocalCollection.translations: [
+        for (final r in _translations) r.toJson(),
+      ],
+      LocalCollection.translationPrompts: [
+        for (final p in _generatedPrompts) p.toJson(),
+      ],
+      LocalCollection.aiQueries: [for (final r in _aiQueries) r.toJson()],
+      LocalCollection.vocab: [for (final w in _words) w.toJson()],
+      LocalCollection.cards: [for (final c in _cards) c.toJson()],
+    },
+    ankiDeletions: _ankiDeletions,
+    deviceId: _ensureDeviceId(),
+    lastRemoteCursor: _lastRemoteCursor,
+    entityKeys: _entityKeys,
+    entityUpdatedAt: _entityUpdatedAt,
+    tombstones: _tombstones,
+    syncedVersions: _syncedVersions,
+  );
 
-  void _saveAiQueries() {
-    _writeKv(
-      _kAiQueriesKey,
-      jsonEncode([for (final r in _aiQueries) r.toJson()]),
-    );
-  }
-
+  /// Persists the whole state. The store writes only what changed since the
+  /// last save, so every mutation can call this.
   void _saveAll() {
-    _writeKv(_kNextIdKey, _nextId.toString());
-    _writeKv(_kSettingsKey, jsonEncode(_settings.toJson()));
-    _writeKv(
-      _kSessionsKey,
-      jsonEncode([for (final s in _sessions) s.toJson()]),
-    );
-    _writeKv(
-      _kMessagesKey,
-      jsonEncode([for (final m in _messages) m.toJson()]),
-    );
-    _writeKv(
-      _kTranslationsKey,
-      jsonEncode([for (final r in _translations) r.toJson()]),
-    );
-    _writeKv(_kVocabKey, jsonEncode([for (final w in _words) w.toJson()]));
-    _writeKv(_kCardsKey, jsonEncode([for (final c in _cards) c.toJson()]));
-    _writeKv(_kAnkiDeletionsKey, jsonEncode(_ankiDeletions));
-    _writeKv(
-      _kSyncMetaKey,
-      jsonEncode({
-        'deviceId': _ensureDeviceId(),
-        'lastRemoteCursor': _lastRemoteCursor,
-        'entityKeys': _entityKeys,
-        'entityUpdatedAt': _entityUpdatedAt,
-        'tombstones': _tombstones,
-        'syncedVersions': _syncedVersions,
-      }),
-    );
+    final store = _store;
+    if (store == null) return;
+    store.saveSnapshot(_snapshot());
   }
 
-  @override
-  Future<void> init() async {
-    final savedNextId = int.tryParse(_readKv(_kNextIdKey) ?? '');
+  /// Re-reads all state from the store, e.g. after an import replaced it.
+  /// Clears the in-memory state first so nothing from before survives.
+  Future<void> reloadFromStorage() async {
+    _nextId = 100;
+    _sessions.clear();
+    _messages.clear();
+    _translations.clear();
+    _generatedPrompts.clear();
+    _aiQueries.clear();
+    _words.clear();
+    _cards.clear();
+    _reviewedTodayIds.clear();
+    _ankiDeletions.clear();
+    _settings = const AppSettings();
+    _deviceId = '';
+    _lastRemoteCursor = '';
+    _entityKeys.clear();
+    _entityUpdatedAt.clear();
+    _tombstones.clear();
+    _syncedVersions.clear();
+    await init();
+  }
+
+  /// Loads the persisted state into memory. A collection the store does not
+  /// hold is left as it is.
+  void _applySnapshot(LocalSnapshot snap) {
+    final savedNextId = snap.nextId;
     if (savedNextId != null && savedNextId > _nextId) {
       _nextId = savedNextId;
     }
 
-    final rawSettings = _readKv(_kSettingsKey);
-    if (rawSettings != null && rawSettings.isNotEmpty) {
+    final rawSettings = snap.settings;
+    if (rawSettings != null) {
       try {
-        _settings = AppSettings.fromJson(
-          jsonDecode(rawSettings) as Map<String, dynamic>,
-        );
+        _settings = AppSettings.fromJson(rawSettings);
       } catch (_) {}
     }
 
-    final rawSessions = _readKv(_kSessionsKey);
-    if (rawSessions != null && rawSessions.isNotEmpty) {
+    // A collection that fails to parse is left as it was.
+    void loadRows<T>(
+      String collection,
+      T Function(Map<String, dynamic>) fromJson,
+      List<T> target, {
+      int? limit,
+    }) {
+      if (!snap.collections.containsKey(collection)) return;
       try {
-        final list = jsonDecode(rawSessions) as List;
-        _sessions
+        final parsed = [
+          for (final r in snap.collections[collection]!) fromJson(r),
+        ];
+        target
           ..clear()
-          ..addAll(
-            list.map((e) => ChatSession.fromJson(e as Map<String, dynamic>)),
-          );
+          ..addAll(limit == null ? parsed : parsed.take(limit));
       } catch (_) {}
     }
 
-    final rawMessages = _readKv(_kMessagesKey);
-    if (rawMessages != null && rawMessages.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawMessages) as List;
-        _messages
-          ..clear()
-          ..addAll(
-            list.map((e) => ChatMessage.fromJson(e as Map<String, dynamic>)),
-          );
-      } catch (_) {}
-    }
+    loadRows(LocalCollection.sessions, ChatSession.fromJson, _sessions);
+    loadRows(LocalCollection.messages, ChatMessage.fromJson, _messages);
+    loadRows(
+      LocalCollection.translations,
+      TranslationRecord.fromJson,
+      _translations,
+    );
+    loadRows(
+      LocalCollection.translationPrompts,
+      TranslationPrompt.fromJson,
+      _generatedPrompts,
+      limit: _kGeneratedPromptsLimit,
+    );
+    loadRows(LocalCollection.aiQueries, AiQueryRecord.fromJson, _aiQueries);
+    loadRows(LocalCollection.vocab, VocabWord.fromJson, _words);
+    loadRows(LocalCollection.cards, StudyCard.fromJson, _cards);
 
-    final rawTranslations = _readKv(_kTranslationsKey);
-    if (rawTranslations != null && rawTranslations.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawTranslations) as List;
-        _translations
-          ..clear()
-          ..addAll(
-            list.map(
-              (e) => TranslationRecord.fromJson(e as Map<String, dynamic>),
-            ),
-          );
-      } catch (_) {}
-    }
+    _ankiDeletions
+      ..clear()
+      ..addAll(snap.ankiDeletions);
 
-    final rawGeneratedPrompts = _readKv(_kGeneratedPromptsKey);
-    if (rawGeneratedPrompts != null && rawGeneratedPrompts.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawGeneratedPrompts) as List;
-        _generatedPrompts
-          ..clear()
-          ..addAll(
-            list
-                .whereType<Map<String, dynamic>>()
-                .map(TranslationPrompt.fromJson)
-                .take(_kGeneratedPromptsLimit),
-          );
-      } catch (_) {}
-    }
+    _deviceId = snap.deviceId;
+    _lastRemoteCursor = snap.lastRemoteCursor;
+    _entityKeys
+      ..clear()
+      ..addAll(snap.entityKeys);
+    _entityUpdatedAt
+      ..clear()
+      ..addAll(snap.entityUpdatedAt);
+    _tombstones
+      ..clear()
+      ..addAll(snap.tombstones);
+    _syncedVersions
+      ..clear()
+      ..addAll(snap.syncedVersions);
+  }
 
-    final rawAiQueries = _readKv(_kAiQueriesKey);
-    if (rawAiQueries != null && rawAiQueries.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawAiQueries) as List;
-        _aiQueries
-          ..clear()
-          ..addAll(
-            list.map(
-              (e) => AiQueryRecord.fromJson(e as Map<String, dynamic>),
-            ),
-          );
-      } catch (_) {}
-    }
 
-    final rawVocab = _readKv(_kVocabKey);
-    if (rawVocab != null && rawVocab.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawVocab) as List;
-        _words
-          ..clear()
-          ..addAll(
-            list.map((e) => VocabWord.fromJson(e as Map<String, dynamic>)),
-          );
-      } catch (_) {}
-    }
-
-    final rawCards = _readKv(_kCardsKey);
-    if (rawCards != null && rawCards.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawCards) as List;
-        _cards
-          ..clear()
-          ..addAll(
-            list.map((e) => StudyCard.fromJson(e as Map<String, dynamic>)),
-          );
-      } catch (_) {}
-    }
-
-    final rawAnkiDeletions = _readKv(_kAnkiDeletionsKey);
-    if (rawAnkiDeletions != null && rawAnkiDeletions.isNotEmpty) {
-      try {
-        final list = jsonDecode(rawAnkiDeletions) as List;
-        _ankiDeletions
-          ..clear()
-          ..addAll(list.map((e) => (e as num).toInt()));
-      } catch (_) {}
-    }
-
-    final rawSyncMeta = _readKv(_kSyncMetaKey);
-    if (rawSyncMeta != null && rawSyncMeta.isNotEmpty) {
-      try {
-        final meta = jsonDecode(rawSyncMeta) as Map<String, dynamic>;
-        _deviceId = meta['deviceId'] as String? ?? '';
-        _lastRemoteCursor = meta['lastRemoteCursor'] as String? ?? '';
-        void loadMap(String k, Map<String, String> target) {
-          target.clear();
-          final raw = meta[k];
-          if (raw is Map) {
-            for (final e in raw.entries) {
-              target[e.key.toString()] = e.value.toString();
-            }
-          }
-        }
-
-        loadMap('entityKeys', _entityKeys);
-        loadMap('entityUpdatedAt', _entityUpdatedAt);
-        loadMap('tombstones', _tombstones);
-        loadMap('syncedVersions', _syncedVersions);
-      } catch (_) {}
-    }
+  @override
+  Future<void> init() async {
+    final store = _store;
+    // Without a store there is nothing to load: the state stays as it is.
+    if (store != null) _applySnapshot(store.loadSnapshot());
     _ensureDeviceId();
 
     if (_words.isEmpty) {
@@ -711,13 +643,13 @@ class LocalFallbackRepository implements LingoRepository {
         _generatedPrompts.length,
       );
     }
-    _saveGeneratedPrompts();
+    _saveAll();
   }
 
   @override
   Future<void> deleteGeneratedPrompt(String id) async {
     _generatedPrompts.removeWhere((p) => p.id == id);
-    _saveGeneratedPrompts();
+    _saveAll();
   }
 
   @override
@@ -735,20 +667,20 @@ class LocalFallbackRepository implements LingoRepository {
     if (_aiQueries.length > _kAiQueryLimit) {
       _aiQueries.removeRange(_kAiQueryLimit, _aiQueries.length);
     }
-    _saveAiQueries();
+    _saveAll();
     return record;
   }
 
   @override
   Future<void> deleteAiQuery(int id) async {
     _aiQueries.removeWhere((r) => r.id == id);
-    _saveAiQueries();
+    _saveAll();
   }
 
   @override
   Future<void> clearAiQueries() async {
     _aiQueries.clear();
-    _saveAiQueries();
+    _saveAll();
   }
 
   @override

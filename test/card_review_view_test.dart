@@ -32,6 +32,7 @@ class _SpeechTts extends TtsService {
   @override
   Future<List<TtsVoice>> voices({String? languagePrefix}) async => const [];
 }
+
 const _desktop = Size(1280, 800);
 
 Future<AppController> _controllerWith(
@@ -240,10 +241,7 @@ void main() {
       tester,
     ) async {
       final controller = await _controllerWith([
-        {
-          'front': '一段很长的问题 ' * 12,
-          'back': '这是答案的说明，' * 30,
-        },
+        {'front': '一段很长的问题 ' * 12, 'back': '这是答案的说明，' * 30},
       ]);
       await _pump(tester, controller, size: size);
       expect(tester.takeException(), isNull);
@@ -261,8 +259,9 @@ void main() {
       {'front': 'interval front', 'back': 'interval back'},
     ]);
     final expected = formatSrsInterval(
-      FsrsScheduler(FsrsConfig.fromSettings(controller.settings))
-          .previewIntervals(null, DateTime.now())[CardRating.good]!,
+      FsrsScheduler(
+        FsrsConfig.fromSettings(controller.settings),
+      ).previewIntervals(null, DateTime.now())[CardRating.good]!,
     );
 
     await _pump(tester, controller);
@@ -338,19 +337,18 @@ void main() {
       expect(tts.spoken, ['hello there']);
     });
 
-    testWidgets('auto-play on speaks the front on show and the answer on reveal',
-        (tester) async {
-      final controller = await _controllerWith(
-        [
+    testWidgets(
+      'auto-play on speaks the front on show and the answer on reveal',
+      (tester) async {
+        final controller = await _controllerWith([
           {'front': 'hello', 'back': 'the answer'},
-        ],
-        settings: const AppSettings(ttsAutoPlayReview: true),
-      );
-      await _pump(tester, controller);
-      expect(tts.spoken, ['hello']);
-      await _reveal(tester);
-      expect(tts.spoken, ['hello', 'the answer']);
-    });
+        ], settings: const AppSettings(ttsAutoPlayReview: true));
+        await _pump(tester, controller);
+        expect(tts.spoken, ['hello']);
+        await _reveal(tester);
+        expect(tts.spoken, ['hello', 'the answer']);
+      },
+    );
 
     testWidgets('auto-play off speaks nothing on show or reveal', (
       tester,
@@ -378,6 +376,114 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pumpAndSettle();
       expect(tts.spoken, ['hello', 'the answer']);
+    });
+  });
+
+  group('typing field focus', () {
+    bool fieldFocused(WidgetTester tester) => tester
+        .widget<EditableText>(find.byType(EditableText))
+        .focusNode
+        .hasFocus;
+
+    testWidgets('a typing card focuses the field on show', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+      ]);
+      await _pump(tester, controller);
+      expect(find.byType(EditableText), findsOneWidget);
+      expect(fieldFocused(tester), isTrue);
+    });
+
+    testWidgets('Enter reveals, then rating keys work without a click', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+        {'front': 'second front', 'back': 'second back'},
+      ]);
+      await _pump(tester, controller);
+
+      await tester.enterText(find.byType(EditableText), 'helo');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(_revealButton(), findsNothing);
+      expect(find.byType(EditableText), findsNothing);
+      expect(find.textContaining('拼写有误'), findsOneWidget);
+      expect(find.text('back'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.pumpAndSettle();
+      expect(find.text('second front'), findsOneWidget);
+      final cards = await controller.repository.listStudyCards();
+      final first = cards.firstWhere((c) => c.front == 'spell me');
+      expect(first.reviewLogs.single.rating, CardRating.good);
+    });
+
+    testWidgets('typed R does not speak while the field has focus', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+      ]);
+      await _pump(tester, controller);
+      final tts = _SpeechTts();
+      final original = TtsService.instance;
+      TtsService.instance = tts;
+      addTearDown(() => TtsService.instance = original);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      expect(tts.spoken, isEmpty);
+      expect(fieldFocused(tester), isTrue);
+    });
+
+    testWidgets('rating moves to the next typing card and focuses it empty', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'first typing', 'back': 'b1', 'typing': 'One'},
+        {'front': 'second typing', 'back': 'b2', 'typing': 'Two'},
+      ]);
+      await _pump(tester, controller);
+      await tester.enterText(find.byType(EditableText), 'One');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+      await tester.pumpAndSettle();
+
+      expect(find.text('second typing'), findsOneWidget);
+      expect(fieldFocused(tester), isTrue);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        isEmpty,
+      );
+    });
+
+    testWidgets('undo to a typing card focuses its field', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'first typing', 'back': 'b1', 'typing': 'One'},
+        {'front': 'second front', 'back': 'b2'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+      await _rate(tester, '良好');
+      expect(find.text('second front'), findsOneWidget);
+      expect(find.byType(EditableText), findsNothing);
+
+      await tester.tap(find.byIcon(FIcons.undo2));
+      await tester.pumpAndSettle();
+      expect(find.text('first typing'), findsOneWidget);
+      expect(fieldFocused(tester), isTrue);
+    });
+
+    testWidgets('a card without typing leaves no field focused', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'plain front', 'back': 'plain back'},
+      ]);
+      await _pump(tester, controller);
+      expect(find.byType(EditableText), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

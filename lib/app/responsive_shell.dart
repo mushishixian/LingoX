@@ -70,6 +70,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   void initState() {
     super.initState();
     controller.update.addListener(_onUpdateChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showStorageWarning());
     _pages = [
       AiChatPage(controller: controller),
       TranslationPage(controller: controller),
@@ -88,6 +89,19 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       _ => 'glass',
     };
     controller.updateSettings(controller.settings.copyWith(themeMode: next));
+  }
+
+  /// Shows the one-time warning when the local data could not move to SQLite.
+  void _showStorageWarning() {
+    final lxContext = _lxContext;
+    if (lxContext == null || !mounted) return;
+    final warning = controller.takeStorageWarning();
+    if (warning == null) return;
+    showFToast(
+      context: lxContext,
+      title: Text(warning),
+      duration: const Duration(seconds: 10),
+    );
   }
 
   /// Shows the startup update prompt (a toast with a 查看 action) once per

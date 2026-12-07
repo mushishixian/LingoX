@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
+import 'package:lingox/core/storage/local_data.dart';
+import 'package:lingox/core/storage/local_state_format.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
@@ -17,12 +19,14 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/font_options.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
 import 'package:lingox/core/ui/speak_button.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/core/update/update_service.dart';
 import 'package:lingox/core/update/update_sheet.dart';
 
 part 'anki_settings_section.dart';
 part 'pocketbase_settings_section.dart';
+part 'local_data_settings_section.dart';
 
 class _AiPreset {
   final String label;
@@ -680,7 +684,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _aboutTab => _appInfo == null ? '' : 'v${_appInfo!.version}',
       _captureTab =>
         '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
-      _ => '本地 SQLite 模式',
+      _ => '本机文件',
     };
     return Text(
       text,
@@ -2303,39 +2307,9 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  List<Widget> _storageCards(BuildContext context) {
-    final lx = LxColors.of(context);
-    return [
-      _FormCard(
-        title: '本地 SQLite 存储状态',
-        description:
-            '当前使用本地持久化存储（Rust Core + SQLite 架构已就绪），可在“云同步”标签页启用 PocketBase 跨设备同步。',
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: lx.accentSoft,
-                  borderRadius: BorderRadius.circular(LxRadius.md),
-                ),
-                child: Icon(FIcons.database, size: 18, color: lx.accent),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '本地 SQLite 模式',
-                  style: _ts(context, size: 14, weight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ];
-  }
+  List<Widget> _storageCards(BuildContext context) => [
+    _LocalDataSection(controller: widget.controller),
+  ];
 }
 
 /// Text style helper: forui small typography (keeps the CJK fallback).

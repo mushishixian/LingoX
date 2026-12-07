@@ -7,7 +7,7 @@ import 'package:lingox/core/state/app_controller.dart';
 
 void main() {
   testWidgets('LingoXApp renders navigation shell', (WidgetTester tester) async {
-    final controller = AppController(repository: LocalFallbackRepository());
+    final controller = AppController(repository: LocalFallbackRepository.inMemory());
     await controller.initialize();
 
     await tester.pumpWidget(LingoXApp(controller: controller));
@@ -25,7 +25,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final controller = AppController(repository: LocalFallbackRepository());
+    final controller = AppController(repository: LocalFallbackRepository.inMemory());
     await controller.initialize();
 
     await tester.pumpWidget(LingoXApp(controller: controller));
@@ -55,7 +55,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final controller = AppController(repository: LocalFallbackRepository());
+    final controller = AppController(repository: LocalFallbackRepository.inMemory());
     await controller.initialize();
     controller.setTab(LxTabs.settings);
 
@@ -86,7 +86,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final controller = AppController(repository: LocalFallbackRepository());
+    final controller = AppController(repository: LocalFallbackRepository.inMemory());
     await controller.initialize();
 
     await tester.pumpWidget(LingoXApp(controller: controller));
@@ -108,7 +108,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
-    final controller = AppController(repository: LocalFallbackRepository());
+    final controller = AppController(repository: LocalFallbackRepository.inMemory());
     await controller.initialize();
     controller.setTab(LxTabs.settings);
 
@@ -126,6 +126,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.settings.uiScale, 0.85);
 
+    await tester.ensureVisible(find.text('Blue 学院蓝'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Blue 学院蓝'));
     await tester.pumpAndSettle();
     expect(controller.settings.themeColor, 'blue');

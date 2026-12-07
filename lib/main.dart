@@ -6,18 +6,20 @@ import 'package:lingox/app/app.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
-import 'package:lingox/core/storage/kv_store.dart';
+import 'package:lingox/core/storage/local_storage.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
 import 'package:lingox/features/capture/capture_android_app.dart';
 import 'package:lingox/features/capture/capture_window_app.dart';
 
 Future<void> main() async {
   LxBinding.ensureInitialized();
-  await initKvStore();
+  await initLocalStorage();
 
   // Swap with RustBridgeRepository() after running `flutter_rust_bridge_codegen generate`.
-  final repository = LocalFallbackRepository();
-  final controller = AppController(repository: repository);
+  final opened = openLocalStorage();
+  final repository = LocalFallbackRepository(store: opened.store);
+  final controller = AppController(repository: repository)
+    ..storageWarning = opened.warning;
   await controller.initialize();
 
   void applySmoothScroll() => LxSmoothScroll.enabled =

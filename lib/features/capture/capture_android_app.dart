@@ -14,7 +14,7 @@ import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
-import 'package:lingox/core/storage/kv_store.dart';
+import 'package:lingox/core/storage/local_storage.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -24,15 +24,16 @@ import 'package:lingox/features/capture/capture_popup.dart';
 
 /// Entry point of CaptureActivity's Flutter engine (`captureMain` in lib/main.dart).
 ///
-/// This engine is separate from the main app's. It must never write the kv
-/// store or use the repository: the main app rewrites the whole kv file on
-/// save. It only reads settings, and saves cards to the capture inbox.
+/// This engine is separate from the main app's. It must never write the local
+/// database or use the repository. It only reads settings (read-only, which
+/// SQLite allows next to the main app's writes), and saves cards to the
+/// capture inbox.
 Future<void> runCaptureApp() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Load the dictionary in the background so the first lookup is instant.
   unawaited(OfflineDictionary.instance());
-  await initKvStore();
-  final settings = _readSettings();
+  await initLocalStorage();
+  final settings = await _readSettings();
   TtsService.instance.configure(settings);
 
   const channel = MethodChannel('lingox/capture_android');
@@ -61,13 +62,9 @@ Future<void> runCaptureApp() async {
   );
 }
 
-/// Same key as LingoRepository's `_kSettingsKey`. The repository is not
-/// created here, so the key is repeated.
-const _settingsKey = 'lingox_settings_v1';
-
-AppSettings _readSettings() {
+Future<AppSettings> _readSettings() async {
   try {
-    final raw = readKv(_settingsKey);
+    final raw = await readStoredSettingsJson();
     if (raw == null || raw.isEmpty) return const AppSettings();
     return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   } catch (_) {
