@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -14,6 +15,7 @@ import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/cards/card_details.dart';
 
 /// Opens the card editor as a full-screen page. Returns the saved card, or
 /// null when the user leaves without saving.
@@ -287,6 +289,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
   /// Latest stored state of the card; null while creating a new one.
   StudyCard? _card;
   late WritingIssueCategory _category;
+  /// Chosen card kind; null = not chosen (a stored card keeps its null kind).
+  String? _kind;
   late final TextEditingController _frontCtrl;
   late final TextEditingController _backCtrl;
   late final TextEditingController _typingCtrl;
@@ -310,6 +314,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final e = widget.existing;
     _card = e;
     _category = e?.category ?? WritingIssueCategory.grammar;
+    _kind = e?.kind;
     _frontCtrl = TextEditingController(text: e?.front ?? '');
     _backCtrl = TextEditingController(text: e?.back ?? '');
     _typingCtrl = TextEditingController(text: e?.typingAnswer ?? '');
@@ -337,8 +342,14 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     super.dispose();
   }
 
+  /// The kind shown as selected: the chosen one, else the stored or inferred
+  /// kind of the card (for a new card, from the front text).
+  String get _shownKind =>
+      _kind ?? _card?.effectiveKind ?? textCardKind(_frontCtrl.text);
+
   String _snapshot() => [
     _category.name,
+    _kind ?? '',
     _frontCtrl.text,
     _backCtrl.text,
     _typingCtrl.text,
@@ -429,6 +440,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           suggestionText: suggestion,
           tags: tags,
           ankiNoteId: ankiId,
+          kind: _kind,
         );
       } else {
         final clash = await repo.findStudyCardByFront(front);
@@ -448,6 +460,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
             tags: tags,
             ankiNoteId: ankiId,
             clearAnkiNoteId: ankiOn && ankiId == null,
+            kind: _kind,
             ankiSyncStatus: !ankiOn
                 ? current.ankiSyncStatus
                 : ankiId == null
@@ -616,6 +629,18 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         ],
       ),
       const SizedBox(height: 24),
+      const LxSectionTitle('类型'),
+      LxChipBar(
+        children: [
+          for (final kind in kCardKinds)
+            LxChip(
+              label: cardKindLabel(kind),
+              selected: _shownKind == kind,
+              onTap: () => setState(() => _kind = kind),
+            ),
+        ],
+      ),
+      const SizedBox(height: 24),
       const LxSectionTitle('正面与背面'),
       if (compact) ...[
         LxSegmented<bool>(
@@ -693,6 +718,16 @@ class _CardEditorPageState extends State<_CardEditorPage> {
       const SizedBox(height: 24),
       const LxSectionTitle('标签'),
       _tagSection(compact),
+      if (card != null) ...[
+        const SizedBox(height: 24),
+        const LxSectionTitle('详情'),
+        CardDetailsPanel(
+          rows: cardDetailRows(
+            card,
+            ankiOn: widget.controller.settings.ankiEnabled,
+          ),
+        ),
+      ],
       const SizedBox(height: 16),
       _advancedSection(compact, card),
       if (card != null) ...[
@@ -960,34 +995,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
           ],
-          if (card != null) ...[
-            const SizedBox(height: 12),
-            _infoRow('来源', card.sourceLabel),
-            _infoRow('创建时间', _formatTime(card.createdAt)),
-            _infoRow('更新时间', _formatTime(card.updatedAt)),
-          ],
         ],
       ],
-    );
-  }
-
-  Widget _infoRow(String label, String value) {
-    final lx = LxColors.of(context);
-    final typo = context.theme.typography;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 88,
-            child: Text(label, style: typo.sm.copyWith(color: lx.textMuted)),
-          ),
-          Expanded(
-            child: Text(value, style: typo.sm.copyWith(color: lx.text)),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1061,13 +1070,5 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final days = dueDay.difference(today).inDays;
     if (days <= 0) return '今天';
     return '$days 天后';
-  }
-
-  static String _formatTime(String iso) {
-    final d = DateTime.tryParse(iso)?.toLocal();
-    if (d == null) return iso;
-    String two(int v) => v.toString().padLeft(2, '0');
-    return '${d.year}-${two(d.month)}-${two(d.day)} '
-        '${two(d.hour)}:${two(d.minute)}';
   }
 }

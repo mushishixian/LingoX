@@ -22,12 +22,14 @@ class _ReviewPageState extends State<ReviewPage> {
   bool _loading = true;
   int _lastDataVersion = 0;
   int _lastCardsVersion = 0;
+  String _seenScope = 'all';
 
   @override
   void initState() {
     super.initState();
     _lastDataVersion = widget.controller.dataVersion;
     _lastCardsVersion = widget.controller.cardsVersion;
+    _seenScope = widget.controller.settings.reviewScope;
     widget.controller.addListener(_onControllerChanged);
     _loadCards();
   }
@@ -39,6 +41,11 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   void _onControllerChanged() {
+    final scope = widget.controller.settings.reviewScope;
+    if (scope != _seenScope) {
+      _seenScope = scope;
+      setState(() {});
+    }
     final v = widget.controller.dataVersion;
     final cv = widget.controller.cardsVersion;
     if (v != _lastDataVersion || cv != _lastCardsVersion) {
@@ -57,13 +64,41 @@ class _ReviewPageState extends State<ReviewPage> {
     });
   }
 
+  /// Device-local scope picker (全部 / 单词 / 短语 / 句子 / 其他). Changing it
+  /// only filters the session; schedules are not touched.
+  Future<void> _pickScope(Map<String, int> counts) {
+    final current = widget.controller.settings.reviewScope;
+    return showLxSheet<void>(
+      context,
+      title: '复习范围',
+      builder: (sheetContext) => Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final scope in kReviewScopes)
+            LxChip(
+              label: reviewScopeLabel(scope),
+              count: counts[scope],
+              selected: current == scope,
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                widget.controller.updateSettings(
+                  widget.controller.settings.copyWith(reviewScope: scope),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final queue = ReviewQueue.build(
-      _cards,
-      widget.controller.settings,
-      DateTime.now(),
-    );
+    final settings = widget.controller.settings;
+    final scope = settings.reviewScope;
+    final now = DateTime.now();
+    final queue = ReviewQueue.build(_cards, settings, now, scope: scope);
+    final counts = reviewScopeDueCounts(_cards, settings, now);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -71,6 +106,15 @@ class _ReviewPageState extends State<ReviewPage> {
         LxPageHeader(
           title: '卡片复习',
           subtitle: '今日待学 ${queue.remaining} · 已答 ${queue.answersToday}',
+          actions: [
+            LxChip(
+              label: reviewScopeLabel(scope),
+              icon: FIcons.listFilter,
+              count: counts[scope],
+              selected: scope != 'all',
+              onTap: () => _pickScope(counts),
+            ),
+          ],
         ),
         Expanded(
           child: _loading

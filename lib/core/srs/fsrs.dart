@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/srs/easy_days.dart';
 
 /// FSRS-6 default parameters (same as py-fsrs 6 / Anki).
 const List<double> kFsrsDefaultParams = [
@@ -86,6 +87,13 @@ List<Duration> parseLearningSteps(String text) {
   return steps;
 }
 
+/// The review time logged for one answer: [elapsed] capped at
+/// [maxAnswerSeconds] (Anki's maximum answer seconds, 5-3600), never negative.
+int capAnswerDurationMs(Duration elapsed, int maxAnswerSeconds) {
+  final maxMs = maxAnswerSeconds.clamp(5, 3600) * 1000;
+  return elapsed.inMilliseconds.clamp(0, maxMs).toInt();
+}
+
 /// Short Chinese label for an interval: `<1分`, `10分`, `3小时`, `5天`,
 /// `2.3月`, `1.5年`.
 String formatSrsInterval(Duration d) {
@@ -113,6 +121,9 @@ class FsrsConfig {
   final List<Duration> relearningSteps;
   final bool enableFuzzing;
 
+  /// Easy Days levels, Mon..Sun (see easy_days.dart).
+  final List<EasyDayLoad> easyDays;
+
   const FsrsConfig({
     this.params = kFsrsDefaultParams,
     this.desiredRetention = 0.9,
@@ -120,6 +131,15 @@ class FsrsConfig {
     this.learningSteps = const [Duration(minutes: 1), Duration(minutes: 10)],
     this.relearningSteps = const [Duration(minutes: 10)],
     this.enableFuzzing = true,
+    this.easyDays = const [
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+      EasyDayLoad.normal,
+    ],
   });
 
   /// Reads the review settings; invalid values fall back to the defaults.
@@ -150,6 +170,7 @@ class FsrsConfig {
         Duration(minutes: 10),
       ]),
       enableFuzzing: s.srsFuzz,
+      easyDays: parseEasyDays(s.srsEasyDays),
     );
   }
 }
@@ -174,13 +195,17 @@ class FsrsReviewResult {
 /// FSRS-6 scheduler. A port of py-fsrs 6 (`fsrs.Scheduler.review_card`),
 /// plus reps / lapses counting.
 class FsrsScheduler {
-  FsrsScheduler(this.config, {math.Random? random})
+  FsrsScheduler(this.config, {math.Random? random, this.dayLoad})
     : _random = random ?? math.Random(),
       _decay = -config.params[20],
       _factor = math.pow(0.9, 1 / -config.params[20]).toDouble() - 1;
 
   final FsrsConfig config;
   final math.Random _random;
+
+  /// Cards already due per day; when set, review intervals of 3+ days land on
+  /// a day chosen by the Easy Days load balancer instead of plain fuzz.
+  final DayLoad? dayLoad;
   final double _decay;
   final double _factor;
 
@@ -287,8 +312,8 @@ class FsrsScheduler {
         }
     }
 
-    if (fuzz && config.enableFuzzing && state == CardSrsState.review) {
-      interval = _fuzz(interval);
+    if (fuzz && state == CardSrsState.review) {
+      interval = _placeReview(interval, now);
     }
 
     final lapse =
@@ -306,6 +331,26 @@ class FsrsScheduler {
       ),
       interval: interval,
       elapsedDays: daysSince == null ? 0 : math.max(0, daysSince),
+    );
+  }
+
+  /// The review-state card [s] with its due date recomputed from its stability
+  /// with this config's retention (no fuzz). Null for cards not in review.
+  CardSchedule? rescheduled(CardSchedule s) {
+    final stability = s.stability;
+    final last = s.lastReview;
+    if (s.state != CardSrsState.review || stability == null || last == null) {
+      return null;
+    }
+    return CardSchedule(
+      state: s.state,
+      step: s.step,
+      stability: stability,
+      difficulty: s.difficulty,
+      due: last.add(Duration(days: _nextInterval(stability))),
+      lastReview: last,
+      reps: s.reps,
+      lapses: s.lapses,
     );
   }
 
@@ -384,22 +429,58 @@ class FsrsScheduler {
                 easyBonus);
   }
 
-  Duration _fuzz(Duration interval) {
+  /// Review interval after fuzz and the Easy Days balancer.
+  Duration _placeReview(Duration interval, DateTime now) {
+    final load = dayLoad;
     final days = interval.inDays;
-    if (days < 2.5) return interval;
+    if (load == null || days < 3) {
+      return config.enableFuzzing ? _fuzz(interval) : interval;
+    }
+    final (minDays, maxDays) = config.enableFuzzing
+        ? _fuzzRange(days)
+        : _plainRange(days);
+    final picked = pickEasyDueDays(
+      now: now,
+      minDays: minDays,
+      maxDays: maxDays,
+      easyDays: config.easyDays,
+      load: load,
+      random: _random,
+    );
+    return Duration(days: picked ?? days);
+  }
+
+  /// Fuzz window of an interval of [days] (at least 2.5 days).
+  (int, int) _fuzzRange(int days) {
+    final d = days.toDouble();
     var delta = 1.0;
     for (final (start, end, factor) in const [
       (2.5, 7.0, 0.15),
       (7.0, 20.0, 0.1),
       (20.0, double.infinity, 0.05),
     ]) {
-      delta += factor * math.max(math.min(days.toDouble(), end) - start, 0.0);
+      delta += factor * math.max(math.min(d, end) - start, 0.0);
     }
-    var minIvl = _roundHalfEven(days - delta);
-    var maxIvl = _roundHalfEven(days + delta);
+    var minIvl = _roundHalfEven(d - delta);
+    var maxIvl = _roundHalfEven(d + delta);
     minIvl = math.max(2, minIvl);
     maxIvl = math.min(maxIvl, config.maximumInterval);
     minIvl = math.min(minIvl, maxIvl);
+    return (minIvl, maxIvl);
+  }
+
+  /// Window used when fuzz is off: plus or minus 5%, at least 1 day.
+  (int, int) _plainRange(int days) {
+    final delta = math.max(1, _roundHalfEven(days * 0.05));
+    final minIvl = math.max(1, days - delta);
+    final maxIvl = math.max(minIvl, math.min(days + delta, config.maximumInterval));
+    return (minIvl, maxIvl);
+  }
+
+  Duration _fuzz(Duration interval) {
+    final days = interval.inDays;
+    if (days < 2.5) return interval;
+    final (minIvl, maxIvl) = _fuzzRange(days);
     final fuzzed = (_random.nextDouble() * (maxIvl - minIvl + 1) + minIvl)
         .floor();
     return Duration(days: math.min(fuzzed, config.maximumInterval));

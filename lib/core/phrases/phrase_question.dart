@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:lingox/core/phrases/phrase_models.dart';
+import 'package:lingox/core/phrases/phrase_similar.dart';
 import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/practice/practice_question.dart';
@@ -95,6 +96,9 @@ PhraseQuestion _choice(PhraseItem item, int n, List<PhraseItem> catalog) {
     type: quiz.type,
     item: item,
     answer: quiz.answer,
+    // The data's own options. Swapping in particles that form other real
+    // phrasal verbs would often make a second option fit the sentence ("get
+    // out early"); those phrases are shown after answering (相似短语).
     options: quiz.options,
     sentence: quiz.sentence,
     explanation: quiz.explanationZh,
@@ -131,11 +135,14 @@ PracticeTrueFalse _trueFalse(PhraseItem item, int n, List<PhraseItem> catalog) {
   final isTrue = (n ~/ 4).isEven;
   // Only meaning statements: a sentence with a swapped particle is often
   // still good English with another phrasal verb ("get out early"), so
-  // marking it 错 would teach something wrong.
+  // marking it 错 would teach something wrong. The wrong meaning is that of
+  // a similar phrase (see similarPhrases), else of any other phrase.
   final others = _otherMeanings(item, catalog);
-  final wrongMeaning = others.isEmpty
+  final similar = similarPhrases(item, catalog);
+  final wrongPool = similar.isEmpty ? others : similar;
+  final wrongMeaning = wrongPool.isEmpty
       ? item.meaningForQuiz
-      : others[(n ~/ 4) % others.length].meaningForQuiz;
+      : wrongPool[(n ~/ 4) % wrongPool.length].meaningForQuiz;
   final truth = isTrue || others.isEmpty;
   return PracticeTrueFalse(
     context: phraseContext(item),
@@ -172,40 +179,41 @@ PracticeInput _input(PhraseItem item, int n) {
   );
 }
 
-/// Up to [kPhraseMeaningDistractors] other phrases for a meaning question:
-/// the item's `related` phrases first, then phrases of the same level and
-/// kind, then any others. Chosen with [seed], so one question always gets the
-/// same distractors.
+/// Up to [kPhraseMeaningDistractors] phrases similar to [target] for a
+/// meaning question (see [similarTiers]): each tier in turn, shuffled with
+/// [seed] so the choice varies between questions but one question always
+/// gets the same distractors. Phrases of the catalog fill in when the similar
+/// ones run out.
 List<String> phraseDistractors(
   PhraseItem target,
   List<PhraseItem> catalog, {
   required int seed,
 }) {
   final rnd = math.Random(seed);
-  final byId = {for (final i in catalog) i.id: i};
   final out = <String>[];
+  final seen = {target.phrase};
   void add(String phrase) {
-    if (phrase != target.phrase &&
-        !out.contains(phrase) &&
-        out.length < kPhraseMeaningDistractors) {
+    if (out.length < kPhraseMeaningDistractors && seen.add(phrase)) {
       out.add(phrase);
     }
   }
 
+  // The related phrases come first, in their data order (text-only ones
+  // too); then each tier in turn, shuffled.
+  final byId = {for (final i in catalog) i.id: i};
   for (final r in target.related) {
     add(byId[r]?.phrase ?? r);
   }
-  bool others(PhraseItem i) => i.id != target.id;
-  final sameLevel = [
-    for (final i in catalog)
-      if (others(i) && i.level == target.level && i.kind == target.kind) i,
-  ]..shuffle(rnd);
-  for (final i in sameLevel) {
-    add(i.phrase);
+  for (final (index, tier) in similarTiers(target, catalog).indexed) {
+    final list = [...tier];
+    if (index > 0) list.shuffle(rnd);
+    for (final i in list) {
+      add(i.phrase);
+    }
   }
   final rest = [
     for (final i in catalog)
-      if (others(i)) i,
+      if (i.id != target.id) i,
   ]..shuffle(rnd);
   for (final i in rest) {
     add(i.phrase);

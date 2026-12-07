@@ -191,7 +191,11 @@ void main() {
       ];
       final q = ReviewQueue.build(
         cards,
-        const AppSettings(srsNewPerDay: 3, srsReviewsPerDay: 3),
+        const AppSettings(
+          srsNewPerDay: 3,
+          srsReviewsPerDay: 3,
+          srsNewIgnoreReviewLimit: true,
+        ),
         now,
       );
       expect(q.newDoneToday, 1);

@@ -61,13 +61,13 @@ void main() {
     // Daily limits save through the card's save button.
     await tester.enterText(_fieldNamed('每日新卡'), '30');
     await tester.enterText(_fieldNamed('每日复习上限'), '300');
-    await _tapText(tester, '保存复习量');
+    await _tapText(tester, '保存每日上限');
     expect(controller.settings.srsNewPerDay, 30);
     expect(controller.settings.srsReviewsPerDay, 300);
 
     // Invalid learning steps are rejected and the old value is kept.
     await tester.enterText(_fieldNamed('学习步长'), '10x');
-    await _tapText(tester, '保存 FSRS 设置');
+    await _tapText(tester, '保存学习步骤');
     expect(controller.settings.srsLearningSteps, '1m 10m');
     expect(tester.takeException(), isNull);
 
@@ -107,7 +107,7 @@ void main() {
 
     expect(find.text('卡片复习'), findsOneWidget);
     await _tapText(tester, '卡片复习');
-    expect(find.text('每日复习量'), findsOneWidget);
+    expect(find.text('每日上限'), findsOneWidget);
     expect(find.text('FSRS 算法'), findsOneWidget);
     expect(find.text('与 Anki 的关系'), findsOneWidget);
     expect(tester.takeException(), isNull);

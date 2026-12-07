@@ -41,6 +41,10 @@ class CaptureService extends ChangeNotifier {
 
   /// Mode of the open popup ('translate' | 'query'); null when closed.
   String? _openMode;
+
+  /// Where the text in the open translate popup was taken from; saved with
+  /// the card. Empty when unknown (input or clipboard).
+  ({String app, String title}) _popupOrigin = (app: '', title: '');
   bool _capturing = false;
   Map<String, bool> _hotkeyStatus = const {};
 
@@ -169,8 +173,12 @@ class CaptureService extends ChangeNotifier {
   }
 
   /// Shows the popup in translate mode with [text] ('' = input mode).
-  Future<void> open({String text = ''}) async {
+  Future<void> open({
+    String text = '',
+    ({String app, String title}) origin = (app: '', title: ''),
+  }) async {
     _openMode = 'translate';
+    _popupOrigin = origin;
     _setOpen(true);
     await CaptureChannel.showPopup(
       text: text,
@@ -186,6 +194,7 @@ class CaptureService extends ChangeNotifier {
   /// Shows the popup in AI查询 (query) mode, centred on the monitor.
   Future<void> openQuery() async {
     _openMode = 'query';
+    _popupOrigin = (app: '', title: '');
     _setOpen(true);
     await CaptureChannel.showPopup(
       text: '',
@@ -211,14 +220,24 @@ class CaptureService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> saveCard(CaptureCardDraft d) async {
+  Future<void> saveCard(
+    CaptureCardDraft d, {
+    ({String app, String title}) origin = (app: '', title: ''),
+  }) async {
+    // Cards from the AI查询 popup come through here too; they keep their own
+    // source and origin, not the app the text was captured from.
+    final fromQuery = d.source == 'query';
     await controller.repository.addStudyCard(
-      source: 'capture',
-      sourceLabel: '划词翻译',
+      source: d.source,
+      sourceLabel: fromQuery ? 'AI查询' : '划词翻译',
       category: d.category,
       front: d.front,
       back: d.back,
       typingAnswer: d.typingAnswer,
+      kind: d.kind,
+      originApp: fromQuery ? 'LingoX' : origin.app,
+      originTitle: fromQuery ? 'AI查询' : origin.title,
+      originContext: d.originContext,
     );
     controller.notifyCardsChanged();
   }
@@ -226,7 +245,10 @@ class CaptureService extends ChangeNotifier {
   Future<void> _saveCardFromPopup(String draftJson) async {
     final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
     try {
-      await saveCard(CaptureCardDraft.fromJson(decoded));
+      await saveCard(
+        CaptureCardDraft.fromJson(decoded),
+        origin: _popupOrigin,
+      );
     } on DuplicateStudyCardException catch (error) {
       throw PlatformException(
         code: 'DUPLICATE',
@@ -302,8 +324,29 @@ class CaptureService extends ChangeNotifier {
     debugPrint(
       '[capture] hotkey=selection method=${sel.method} chars=${text.length}',
     );
-    await open(text: text.trim());
+    await open(text: text.trim(), origin: _originOf(sel));
   }
+
+  /// Origin of a native capture: the source app and window title, or the
+  /// LingoX page the selection was read from.
+  ({String app, String title}) _originOf(CaptureSelection sel) {
+    if (sel.method == 'own') {
+      return (app: 'LingoX', title: _lingoxPageLabel());
+    }
+    return (
+      app: captureOriginAppLabel(sel.app),
+      title: sel.title.trim(),
+    );
+  }
+
+  String _lingoxPageLabel() => switch (controller.currentTab) {
+    LxTabs.chat => 'AI对话',
+    LxTabs.translation => '英语练习',
+    LxTabs.query => 'AI查询',
+    LxTabs.cards => '卡片整理',
+    LxTabs.review => '卡片复习',
+    _ => '设置',
+  };
 
   /// A double-click in another app: capture the word it selected and open
   /// the popup with it (replacing an open popup's text). Ignored while a
@@ -322,7 +365,7 @@ class CaptureService extends ChangeNotifier {
       );
       // Not a word (or a whole paragraph): no popup, and never input mode.
       if (text.isEmpty || text.runes.length > 60) return;
-      await open(text: text);
+      await open(text: text, origin: _originOf(sel));
     } finally {
       _capturing = false;
     }

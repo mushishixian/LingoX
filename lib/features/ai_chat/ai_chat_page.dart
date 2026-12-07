@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -836,6 +837,10 @@ class _AiChatPageState extends State<AiChatPage> {
                     back: contextSentence.trim().isEmpty
                         ? m
                         : '$m\n\n> ${contextSentence.trim()}',
+                    kind: textCardKind(w),
+                    originApp: 'LingoX',
+                    originTitle: _activeSession?.title ?? _selectedScenario,
+                    originContext: contextSentence.trim(),
                   );
                 } on DuplicateStudyCardException {
                   if (context.mounted) {
@@ -1090,6 +1095,14 @@ class _AiChatPageState extends State<AiChatPage> {
         originalText: issue.original,
         suggestionText: issue.suggestion,
         tags: ['AI对话', _selectedScenario, issue.category.name],
+        kind: inferCardKindFrom(
+          source: 'chat',
+          category: issue.category,
+          front: qa.question,
+        ),
+        originApp: 'LingoX',
+        originTitle: _activeSession?.title ?? _selectedScenario,
+        originContext: issue.original,
       );
     } on DuplicateStudyCardException {
       if (!mounted) return;
@@ -1142,6 +1155,14 @@ class _AiChatPageState extends State<AiChatPage> {
           originalText: issue.original,
           suggestionText: issue.suggestion,
           tags: ['AI对话', _selectedScenario, issue.category.name],
+          kind: inferCardKindFrom(
+            source: 'chat',
+            category: issue.category,
+            front: qa.question,
+          ),
+          originApp: 'LingoX',
+          originTitle: _activeSession?.title ?? _selectedScenario,
+          originContext: issue.original,
         );
         added++;
       } on DuplicateStudyCardException {

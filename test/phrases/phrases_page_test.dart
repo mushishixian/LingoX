@@ -177,7 +177,7 @@ void main() {
     await tester.tap(find.text('up'));
     await _settle(tester);
     expect(find.text('回答正确'), findsOneWidget);
-    expect(find.text('放弃'), findsOneWidget, reason: 'the detail panel');
+    expect(find.text('放弃'), findsWidgets, reason: 'the detail panel and the similar list');
     expect(find.textContaining('熟悉度：未学 →'), findsOneWidget);
 
     await tester.tap(find.text('下一题'));
@@ -272,4 +272,55 @@ void main() {
       },
     );
   }
+
+  testWidgets('similar phrases: listed with meanings only after an answer', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(tester, c);
+
+    // Before the answer the feedback (and so the list) is not shown.
+    expect(find.text('相似短语'), findsNothing);
+
+    // The first question is give ___ up/in/out/away: 'in' is wrong.
+    await tester.tap(find.text('in'));
+    await _settle(tester);
+    expect(find.text('相似短语'), findsOneWidget);
+    expect(find.text('你的选择'), findsOneWidget);
+    expect(find.text('正确'), findsOneWidget);
+    expect(_label('give up'), findsWidgets);
+    expect(_label('give in'), findsWidgets);
+    expect(find.text('屈服，让步'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    // The row adds a card, and then shows it is added.
+    final row = find.byKey(const ValueKey('similar-give-up'));
+    await tester.ensureVisible(row);
+    await _settle(tester);
+    await tester.tap(
+      find.descendant(of: row, matching: find.byType(LxIconAction)),
+    );
+    await _settle(tester);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(FIcons.check)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('detail page: 相似短语 opens the similar phrase', (tester) async {
+    final c = await _controller();
+    await _pump(tester, c);
+    await tester.tap(_tab('短语'));
+    await _settle(tester);
+    await tester.tap(_label('look after'));
+    await _settle(tester);
+
+    expect(find.text('相似短语'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('similar-open-look-for')));
+    await _settle(tester);
+    expect(find.text('寻找'), findsWidgets);
+    expect(find.text('加入卡片'), findsWidgets, reason: 'the page is pushed over the browse list');
+    expect(tester.takeException(), isNull);
+  });
 }

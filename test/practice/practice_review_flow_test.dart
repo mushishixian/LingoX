@@ -361,6 +361,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('phone: an input question does not take the focus on show', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(
+      tester,
+      c,
+      [_sentenceGroup],
+      progress: {
+        'affect-effect-test': _due('affect-effect-test', stability: 10, correct: 0),
+      },
+    );
+    await _settle(tester);
+    final field = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('practice-typed-0')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(field.focusNode.hasFocus, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop: an input question takes the focus on show', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(
+      tester,
+      c,
+      [_sentenceGroup],
+      size: _desktop,
+      progress: {
+        'affect-effect-test': _due('affect-effect-test', stability: 10, correct: 0),
+      },
+    );
+    await _settle(tester);
+    final field = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('practice-typed-0')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(field.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('phone: tapping the input question focuses it', (tester) async {
+    final c = await _controller();
+    await _pump(
+      tester,
+      c,
+      [_sentenceGroup],
+      progress: {
+        'affect-effect-test': _due('affect-effect-test', stability: 10, correct: 0),
+      },
+    );
+    await _settle(tester);
+    final field = find.descendant(
+      of: find.byKey(const ValueKey('practice-typed-0')),
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(field);
+    await _settle(tester);
+    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+  });
+
   testWidgets('phone with the keyboard open: the input and its button stay above it', (
     tester,
   ) async {

@@ -51,6 +51,7 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
     required this.save,
     required this.addCard,
     required this.loadCardIds,
+    this.extraFeedback,
   });
 
   final AppController controller;
@@ -95,6 +96,17 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
 
   /// The item ids that already have a study card.
   final Future<Set<String>> Function() loadCardIds;
+
+  /// Optional extra feedback after an answer (never before), shown between
+  /// the record panel and the detail panel: for example 短语's similar
+  /// phrases. [chosen] is the option picked (or the typed text).
+  final Widget Function(
+    BuildContext context,
+    T item,
+    Q question,
+    String? chosen,
+  )?
+  extraFeedback;
 
   @override
   State<PracticeReviewView<T, Q>> createState() =>
@@ -309,14 +321,21 @@ class _PracticeReviewViewState<
   /// Gives the focus to the question once it is built: the first input of a
   /// typed question, else the key handler (numbers, Enter, Space, 对/错 keys).
   /// It never takes the focus from a text field, a tab or a dialog.
+  ///
+  /// Touch (compact) layouts: a new typed question does not take the focus,
+  /// because that would open the keyboard; the user taps the field. A field
+  /// that still has the focus when the question appears keeps it.
   void _focusKeys() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_canTakeFocus()) return;
+      final touch = LxScope.of(context).compact;
       final ownField = _fieldFocus.any((f) => f.hasFocus);
       if (_typingOpen) {
         if (ownField || _typingElsewhere()) return;
-        _fieldFocus.first.requestFocus();
-        return;
+        if (!touch) {
+          _fieldFocus.first.requestFocus();
+          return;
+        }
       }
       // A field of this review that is now disabled gives the keys the focus.
       if (_keyFocus.hasFocus || (!ownField && _typingElsewhere())) return;
@@ -1026,6 +1045,10 @@ class _PracticeReviewViewState<
               save: widget.save,
               onSaved: _onManualSaved,
             ),
+          ],
+          if (widget.extraFeedback case final extra?) ...[
+            const SizedBox(height: LxSpace.lg),
+            extra(context, item.item, question, _promptChosen(question)),
           ],
           const SizedBox(height: LxSpace.lg),
           widget.detailBuilder(context, item.item),

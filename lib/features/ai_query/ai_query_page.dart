@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -475,6 +476,14 @@ class _AiQueryPageState extends State<AiQueryPage> {
         ].where((part) => part.isNotEmpty).join('\n\n'),
         originalText: record.question,
         tags: ['AI查询', record.modeName],
+        kind: inferCardKindFrom(
+          source: 'query',
+          category: defaultCategoryForAiQueryMode(record.modeId),
+          front: front,
+        ),
+        originApp: 'LingoX',
+        originTitle: 'AI查询',
+        originContext: record.question,
       );
     } on DuplicateStudyCardException {
       await _persistRecord(record.copyWith(wholeAdded: true));
@@ -510,6 +519,14 @@ class _AiQueryPageState extends State<AiQueryPage> {
           typingAnswer: card.typingAnswer,
           originalText: record.question,
           tags: ['AI查询', record.modeName, card.category.name],
+          kind: inferCardKindFrom(
+            source: 'query',
+            category: card.category,
+            front: entry.value.front,
+          ),
+          originApp: 'LingoX',
+          originTitle: 'AI查询',
+          originContext: record.question,
         );
         newCount++;
       } on DuplicateStudyCardException {

@@ -10,6 +10,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/features/ai_query/ai_query_page.dart';
 
 const List<String> _aiMnemonics = [
   '【词根词缀】a- 表示离开，band 表示约束，放弃即离开约束。',
@@ -269,7 +270,7 @@ void main() {
 
           expect(find.text('助记'), findsOneWidget);
           expect(find.text('AI'), findsNWidgets(5));
-          expect(find.text('墨墨'), findsNothing);
+          expect(_momoPill, findsNothing);
           for (final item in _aiMnemonics) {
             expect(find.text(item), findsOneWidget);
           }
@@ -304,7 +305,7 @@ void main() {
             ),
             isTrue,
           );
-          expect(find.text('墨墨'), findsNWidgets(2));
+          expect(_momoPill, findsNWidgets(2));
           expect(find.text('AI'), findsNWidgets(5));
           expect(find.text(_momoNotes[0]), findsOneWidget);
           expect(find.text(_momoNotes[1]), findsOneWidget);
@@ -324,7 +325,7 @@ void main() {
         (c) async {
           await _submitWord(tester);
 
-          expect(find.text('墨墨'), findsNothing);
+          expect(_momoPill, findsNothing);
           expect(find.text('AI'), findsNWidgets(5));
           expect(find.text('AI 查询失败'), findsNothing);
           expect(find.text('请检查 AI 配置或网络'), findsNothing);
@@ -357,3 +358,8 @@ void main() {
     );
   });
 }
+
+/// The 墨墨 source pills in the query page (the desktop sidebar has its own
+/// 墨墨 status label, which isn't a mnemonic).
+Finder get _momoPill =>
+    find.descendant(of: find.byType(AiQueryPage), matching: find.text('墨墨'));

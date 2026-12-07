@@ -171,6 +171,13 @@ void main() {
       back: 'short back',
       typing: 'Typed Answer',
     );
+    // On phone the field doesn't take focus by itself: the user taps it,
+    // and the keyboard opens.
+    final field = find.descendant(
+      of: find.byType(CardReviewView),
+      matching: find.byType(EditableText),
+    );
+    await tester.tap(field);
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     addTearDown(tester.view.resetViewInsets);
     await tester.pumpAndSettle();

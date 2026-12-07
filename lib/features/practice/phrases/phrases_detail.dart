@@ -5,6 +5,69 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
+/// The 相似短语 list on the detail page: each phrase is tappable (onOpen).
+class PhraseSimilarSection extends StatelessWidget {
+  const PhraseSimilarSection({
+    super.key,
+    required this.items,
+    required this.onOpen,
+  });
+
+  final List<PhraseItem> items;
+  final ValueChanged<PhraseItem> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LxSectionTitle('相似短语'),
+        for (final item in items)
+          GestureDetector(
+            key: ValueKey('similar-open-${item.id}'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onOpen(item),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.phrase,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.sm.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: lx.accent,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: LxSpace.sm),
+                    Expanded(
+                      child: Text(
+                        item.meaningZh.isNotEmpty
+                            ? item.meaningZh
+                            : item.meaningEn,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.xs.copyWith(color: lx.textMuted),
+                      ),
+                    ),
+                    Icon(FIcons.chevronRight, size: 16, color: lx.textSubtle),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// Everything about one phrase: meanings, senses, examples (with 朗读), forms,
 /// synonyms and the related phrases. Used after an answer and on the detail
 /// page.

@@ -20,14 +20,24 @@ class CaptureSelection {
     required this.x,
     required this.y,
     this.method = 'none',
+    this.app = '',
+    this.title = '',
   });
 
   final String text;
   final int x;
   final int y;
 
-  /// How the text was got: 'uia', 'clipboard' or 'none'.
+  /// How the text was got: 'uia', 'clipboard', 'own' or 'none'.
   final String method;
+
+  /// Source window's app (process exe name without .exe, e.g. 'msedge');
+  /// 'LingoX' for LingoX's own windows; '' when unknown or an older native
+  /// build that does not send it.
+  final String app;
+
+  /// Source window title (for a browser, the page title); '' when unknown.
+  final String title;
 }
 
 const int _modAlt = 0x1;
@@ -444,6 +454,8 @@ abstract final class CaptureChannel {
       x: reply['x'] as int? ?? 0,
       y: reply['y'] as int? ?? 0,
       method: reply['method'] as String? ?? 'none',
+      app: reply['app'] as String? ?? '',
+      title: reply['title'] as String? ?? '',
     );
   }
 

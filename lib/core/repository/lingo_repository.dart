@@ -109,6 +109,11 @@ abstract class LingoRepository {
     String suggestionText = '',
     List<String> tags = const [],
     int? ankiNoteId,
+    String? kind,
+    String originApp = '',
+    String originTitle = '',
+    String originContext = '',
+    String originUrl = '',
   });
   Future<StudyCard> updateStudyCard(StudyCard card);
   Future<void> deleteStudyCard(int id, {bool deleteInAnki = true});
@@ -136,6 +141,10 @@ abstract class LingoRepository {
 
   /// Forgets the FSRS state so the card is new again (its logs are kept).
   Future<StudyCard?> resetCardSchedule(int cardId);
+
+  /// Replaces the schedules of many cards at once (reschedule on settings
+  /// change). Returns how many cards were found and changed.
+  Future<int> applyCardSchedules(Map<int, CardSchedule> schedules);
 
   // Anki sync bookkeeping
   /// Anki note ids of deleted cards that still have to be removed from Anki.
@@ -970,6 +979,11 @@ class LocalFallbackRepository implements LingoRepository {
     String suggestionText = '',
     List<String> tags = const [],
     int? ankiNoteId,
+    String? kind,
+    String originApp = '',
+    String originTitle = '',
+    String originContext = '',
+    String originUrl = '',
   }) async {
     final existing = _findCardByFront(front);
     if (existing != null) throw DuplicateStudyCardException(existing);
@@ -989,6 +1003,11 @@ class LocalFallbackRepository implements LingoRepository {
       ankiSyncStatus: ankiNoteId != null ? 'synced' : 'pending',
       createdAt: now,
       updatedAt: now,
+      kind: kind,
+      originApp: originApp,
+      originTitle: originTitle,
+      originContext: originContext,
+      originUrl: originUrl,
     );
     _cards.insert(0, card);
     final key = _newSyncKey('sc');
@@ -1158,6 +1177,28 @@ class LocalFallbackRepository implements LingoRepository {
   @override
   Future<StudyCard?> resetCardSchedule(int cardId) async =>
       _setCardReview(cardId, (card) => card.copyWith(clearSrs: true));
+
+  @override
+  Future<int> applyCardSchedules(Map<int, CardSchedule> schedules) async {
+    var changed = 0;
+    for (final entry in schedules.entries) {
+      final idx = _cards.indexWhere((c) => c.id == entry.key);
+      if (idx == -1) continue;
+      _cards[idx] = _cards[idx].copyWith(srs: entry.value);
+      final key = _ensureEntityKey(
+        SyncEntityType.studyCard,
+        entry.key,
+        fallback: _newSyncKey('sc'),
+      );
+      _entityUpdatedAt[_composite(SyncEntityType.studyCard, key)] = _nowIso();
+      changed++;
+    }
+    if (changed > 0) {
+      _saveAll();
+      _notifyMutation();
+    }
+    return changed;
+  }
 
   @override
   Future<List<int>> listPendingAnkiDeletions() async =>
@@ -1582,6 +1623,12 @@ class LocalFallbackRepository implements LingoRepository {
                         : existing.ankiSyncStatus),
               createdAt: remote.createdAt,
               updatedAt: remote.updatedAt,
+              kind: remote.kind,
+              originApp: remote.originApp,
+              originTitle: remote.originTitle,
+              originContext: remote.originContext,
+              originUrl: remote.originUrl,
+              suspended: remote.suspended,
               srs: remote.srs,
               reviewLogs: _mergeReviewLogs(
                 existing?.reviewLogs,

@@ -66,5 +66,7 @@ PracticeCardDraft phraseCardDraft(PhraseItem item) {
     back: lines.join('\n'),
     typingAnswer: answer,
     tags: [phraseCardTag, '$phraseTagPrefix${item.id}'],
+    kind: 'phrase',
+    originContext: item.phrase,
   );
 }

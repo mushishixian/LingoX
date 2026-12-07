@@ -8,6 +8,7 @@ import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/practice/practice_question.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/practice/phrases/phrase_similar_panel.dart';
 import 'package:lingox/features/practice/phrases/phrases_detail.dart';
 import 'package:lingox/features/practice/shared/practice_review.dart';
 import 'package:lingox/features/practice/shared/practice_widgets.dart';
@@ -63,6 +64,16 @@ class PhrasesReviewView extends StatelessWidget {
       save: repo.savePhraseProgress,
       addCard: (item) => addPhraseCard(repo, item),
       loadCardIds: () => phraseCardItemIds(repo),
+      extraFeedback: (context, item, question, chosen) =>
+          question is PhraseQuestion
+          ? PhraseSimilarPanel(
+              controller: controller,
+              catalog: items,
+              item: item,
+              question: question,
+              chosen: chosen,
+            )
+          : const SizedBox.shrink(),
     );
   }
 

@@ -13,7 +13,10 @@ import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/anki_lingox_model.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
+import 'package:lingox/core/srs/easy_days.dart';
 import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/fsrs_optimizer.dart';
+import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/font_options.dart';
@@ -68,6 +71,11 @@ const _aiPresets = [
   ),
 ];
 
+/// Starts a parameter optimization; widget tests replace it with a fake.
+@visibleForTesting
+FsrsOptimizerJob Function(FsrsOptimizeRequest) fsrsOptimizerStarter =
+    startFsrsOptimizer;
+
 class SettingsPage extends StatefulWidget {
   final AppController controller;
 
@@ -96,11 +104,20 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _srsStepsCtrl;
   late final TextEditingController _srsRelearnStepsCtrl;
   late final TextEditingController _srsParamsCtrl;
+  late final TextEditingController _srsIgnoreBeforeCtrl;
+  late final TextEditingController _srsLearnAheadCtrl;
+  late final TextEditingController _srsLeechCtrl;
+  late final TextEditingController _srsMaxAnswerCtrl;
+  late final TextEditingController _srsAutoShowCtrl;
+  late final TextEditingController _srsAutoAnswerCtrl;
 
   /// Last stored review values pushed into the controllers above, per key.
   /// Only fields whose stored value changed are refreshed, so unsaved typing
   /// in other fields survives a save or an external (cloud sync) update.
   final Map<String, String> _srsSynced = {};
+
+  /// Whether the 高级 (timer, auto advance, easy days) cards are expanded.
+  bool _srsAdvancedOpen = false;
 
   bool _obscureKey = true;
   bool _obscureMaiMemoToken = true;
@@ -156,6 +173,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _srsStepsCtrl = TextEditingController();
     _srsRelearnStepsCtrl = TextEditingController();
     _srsParamsCtrl = TextEditingController();
+    _srsIgnoreBeforeCtrl = TextEditingController();
+    _srsLearnAheadCtrl = TextEditingController();
+    _srsLeechCtrl = TextEditingController();
+    _srsMaxAnswerCtrl = TextEditingController();
+    _srsAutoShowCtrl = TextEditingController();
+    _srsAutoAnswerCtrl = TextEditingController();
     _refreshSrsFields(s);
     widget.controller.addBackHandler(_handleBack);
     widget.controller.addListener(_onControllerChanged);
@@ -189,7 +212,16 @@ class _SettingsPageState extends State<SettingsPage> {
     'steps': s.srsLearningSteps,
     'relearn': s.srsRelearningSteps,
     'params': s.srsParams,
+    'ignoreBefore': s.srsOptimizeIgnoreBefore,
+    'learnAhead': '${s.srsLearnAheadMinutes}',
+    'leech': '${s.srsLeechThreshold}',
+    'maxAnswer': '${s.srsMaxAnswerSeconds}',
+    'autoShow': _secondsText(s.srsAutoShowAnswerSeconds),
+    'autoAnswer': _secondsText(s.srsAutoAnswerSeconds),
   };
+
+  static String _secondsText(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : '$v';
 
   void _refreshSrsFields(AppSettings s) {
     final controllers = {
@@ -211,6 +243,12 @@ class _SettingsPageState extends State<SettingsPage> {
       'steps': _srsStepsCtrl,
       'relearn': _srsRelearnStepsCtrl,
       'params': _srsParamsCtrl,
+      'ignoreBefore': _srsIgnoreBeforeCtrl,
+      'learnAhead': _srsLearnAheadCtrl,
+      'leech': _srsLeechCtrl,
+      'maxAnswer': _srsMaxAnswerCtrl,
+      'autoShow': _srsAutoShowCtrl,
+      'autoAnswer': _srsAutoAnswerCtrl,
     };
     _srsValuesOf(s).forEach((key, text) {
       if (_srsSynced[key] == text) return;
@@ -243,6 +281,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _srsStepsCtrl.dispose();
     _srsRelearnStepsCtrl.dispose();
     _srsParamsCtrl.dispose();
+    _srsIgnoreBeforeCtrl.dispose();
+    _srsLearnAheadCtrl.dispose();
+    _srsLeechCtrl.dispose();
+    _srsMaxAnswerCtrl.dispose();
+    _srsAutoShowCtrl.dispose();
+    _srsAutoAnswerCtrl.dispose();
     _profileNameCtrl.dispose();
     _baseUrlCtrl.dispose();
     _apiKeyCtrl.dispose();
@@ -478,15 +522,6 @@ class _SettingsPageState extends State<SettingsPage> {
       _reviewError('最大间隔需在 1–36500 天之间');
       return;
     }
-    final steps = _srsStepsCtrl.text.trim();
-    final relearnSteps = _srsRelearnStepsCtrl.text.trim();
-    try {
-      parseLearningSteps(steps);
-      parseLearningSteps(relearnSteps);
-    } on FormatException catch (e) {
-      _reviewError(e.message);
-      return;
-    }
     var params = '';
     try {
       final parsed = parseFsrsParams(_srsParamsCtrl.text);
@@ -495,20 +530,377 @@ class _SettingsPageState extends State<SettingsPage> {
       _reviewError(e.message);
       return;
     }
-    await _saveSettings(
+    final ignoreBefore = _srsIgnoreBeforeCtrl.text.trim();
+    if (!_isOptionalIsoDate(ignoreBefore)) {
+      _reviewError('忽略日期需为 YYYY-MM-DD 格式');
+      return;
+    }
+    await _saveFsrsChange(
       s.copyWith(
         srsDesiredRetention: retention,
         srsMaxIntervalDays: maxInterval,
+        srsParams: params,
+        srsOptimizeIgnoreBefore: ignoreBefore,
+      ),
+    );
+  }
+
+  /// Saves FSRS settings. With "reschedule on change" on, a new retention or
+  /// new params first asks to recompute the due date of every review card.
+  Future<void> _saveFsrsChange(
+    AppSettings next, {
+    bool showToast = true,
+  }) async {
+    final current = widget.controller.settings;
+    final changed =
+        next.srsDesiredRetention != current.srsDesiredRetention ||
+        next.srsParams != current.srsParams;
+    if (!changed || !next.srsRescheduleOnChange) {
+      await _saveSettings(next, showToast: showToast);
+      return;
+    }
+    final cards = await widget.controller.repository.listStudyCards();
+    if (!mounted) return;
+    final plan = reschedulePlan(cards, FsrsConfig.fromSettings(next));
+    if (plan.isEmpty) {
+      await _saveSettings(next, showToast: showToast);
+      return;
+    }
+    final ok = await showLxSheet<bool>(
+      context,
+      title: '重新计算到期时间？',
+      builder: (sheetContext) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '将按新设置重新计算 ${plan.length} 张卡片的到期时间',
+            style: _ts(
+              sheetContext,
+              size: 14,
+              color: LxColors.of(sheetContext).textMuted,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FButton(
+            onPress: () => Navigator.of(sheetContext).pop(true),
+            child: const Text('重新计算'),
+          ),
+          const SizedBox(height: 8),
+          FButton(
+            variant: FButtonVariant.ghost,
+            onPress: () => Navigator.of(sheetContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _saveSettings(next, showToast: false);
+    await widget.controller.repository.applyCardSchedules(plan);
+    widget.controller.notifyCardsChanged();
+    if (!mounted) return;
+    showFToast(
+      context: context,
+      title: const Text('设置已保存'),
+      description: Text('已重新计算 ${plan.length} 张卡片的到期时间'),
+    );
+  }
+
+  Future<void> _saveLearningSteps() async {
+    final s = widget.controller.settings;
+    final steps = _srsStepsCtrl.text.trim();
+    final relearnSteps = _srsRelearnStepsCtrl.text.trim();
+    final learnAhead = int.tryParse(_srsLearnAheadCtrl.text.trim());
+    try {
+      parseLearningSteps(steps);
+      parseLearningSteps(relearnSteps);
+    } on FormatException catch (e) {
+      _reviewError(e.message);
+      return;
+    }
+    if (learnAhead == null || learnAhead < 0 || learnAhead > 1440) {
+      _reviewError('学习提前时间需在 0–1440 分钟之间');
+      return;
+    }
+    await _saveSettings(
+      s.copyWith(
         srsLearningSteps: steps,
         srsRelearningSteps: relearnSteps,
-        srsParams: params,
+        srsLearnAheadMinutes: learnAhead,
+      ),
+    );
+  }
+
+  Future<void> _saveLeech() async {
+    final threshold = int.tryParse(_srsLeechCtrl.text.trim());
+    if (threshold == null || threshold < 0 || threshold > 999) {
+      _reviewError('难记阈值需在 0–999 之间（0 为关闭）');
+      return;
+    }
+    await _saveSettings(
+      widget.controller.settings.copyWith(srsLeechThreshold: threshold),
+    );
+  }
+
+  Future<void> _saveTimer() async {
+    final seconds = int.tryParse(_srsMaxAnswerCtrl.text.trim());
+    if (seconds == null || seconds < 5 || seconds > 3600) {
+      _reviewError('单题最长计时需在 5–3600 秒之间');
+      return;
+    }
+    await _saveSettings(
+      widget.controller.settings.copyWith(srsMaxAnswerSeconds: seconds),
+    );
+  }
+
+  Future<void> _saveAutoAdvance() async {
+    final show = double.tryParse(_srsAutoShowCtrl.text.trim());
+    final answer = double.tryParse(_srsAutoAnswerCtrl.text.trim());
+    if (show == null || show < 0 || show > 600) {
+      _reviewError('自动显示答案的秒数需在 0–600 之间（0 为关闭）');
+      return;
+    }
+    if (answer == null || answer < 0 || answer > 600) {
+      _reviewError('自动作答的秒数需在 0–600 之间（0 为关闭）');
+      return;
+    }
+    await _saveSettings(
+      widget.controller.settings.copyWith(
+        srsAutoShowAnswerSeconds: show,
+        srsAutoAnswerSeconds: answer,
+      ),
+    );
+  }
+
+  void _setEasyDay(int index, EasyDayLoad load) {
+    final s = widget.controller.settings;
+    final days = parseEasyDays(s.srsEasyDays);
+    days[index] = load;
+    _saveSettings(
+      s.copyWith(srsEasyDays: formatEasyDays(days)),
+      showToast: false,
+    );
+  }
+
+  static final _isoDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+  /// Empty, or a valid `YYYY-MM-DD` date.
+  bool _isOptionalIsoDate(String text) =>
+      text.isEmpty ||
+      (_isoDate.hasMatch(text) && DateTime.tryParse(text) != null);
+
+  /// The cards' review logs as optimizer input (plain data).
+  List<List<FsrsReviewRecord>> _fsrsReviewHistory(List<StudyCard> cards) => [
+    for (final card in cards)
+      [for (final log in card.reviewLogs) FsrsReviewRecord.fromLog(log)],
+  ];
+
+  /// Optimize: runs in a background isolate with a progress sheet (cancelable),
+  /// then shows the before/after numbers. Apply goes through [_saveFsrsChange].
+  Future<void> _optimizeFsrs() async {
+    final ignoreBefore = _srsIgnoreBeforeCtrl.text.trim();
+    if (!_isOptionalIsoDate(ignoreBefore)) {
+      _reviewError('忽略日期需为 YYYY-MM-DD 格式');
+      return;
+    }
+    final s = widget.controller.settings;
+    final cards = await widget.controller.repository.listStudyCards();
+    if (!mounted) return;
+    final job = fsrsOptimizerStarter(
+      FsrsOptimizeRequest(
+        cards: _fsrsReviewHistory(cards),
+        currentParams: FsrsConfig.fromSettings(s).params,
+        dayStartHour: s.srsDayStartHour,
+        ignoreBefore: ignoreBefore.isEmpty ? null : ignoreBefore,
+      ),
+    );
+    final progress = ValueNotifier<(int, int)?>(null);
+    final progressSub = job.progress.listen((e) => progress.value = e);
+    Object? error;
+    // Registered before the sheet, so it runs before the sheet closes itself.
+    job.result.then<void>((_) {}, onError: (Object e) => error = e);
+    final result = await showLxSheet<FsrsOptimizeResult>(
+      context,
+      title: '优化参数',
+      builder: (_) => _FsrsOptimizeProgress(
+        progress: progress,
+        result: job.result,
+        onCancel: job.cancel,
+      ),
+    );
+    await progressSub.cancel();
+    progress.dispose();
+    if (!mounted) return;
+    if (result == null) {
+      if (error != null) {
+        showFToast(
+          context: context,
+          title: const Text('参数优化失败'),
+          description: Text('$error'),
+        );
+      } else {
+        // Dismissed by the user: stop the run in the background.
+        job.cancel();
+      }
+      return;
+    }
+    await _showOptimizeResult(result);
+  }
+
+  Future<void> _showOptimizeResult(FsrsOptimizeResult r) async {
+    if (r.cancelled) {
+      showFToast(context: context, title: const Text('已取消优化'));
+      return;
+    }
+    if (r.mode == FsrsOptimizeMode.refused) {
+      await showLxSheet<void>(
+        context,
+        title: '无法优化',
+        builder: (ctx) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '复习记录不足（需要至少 $kFsrsOptimizeMinItems 次跨天复习）',
+              style: _ts(ctx, size: 14, color: LxColors.of(ctx).textMuted),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '当前可用 ${r.itemCount} 次跨天复习，来自 ${r.cardCount} 张卡片',
+              style: _ts(ctx, size: 14, color: LxColors.of(ctx).textMuted),
+            ),
+            const SizedBox(height: 16),
+            FButton(
+              onPress: () => Navigator.of(ctx).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final before = r.before!;
+    final after = r.after!;
+    final apply = await showLxSheet<bool>(
+      context,
+      title: '优化结果',
+      builder: (ctx) {
+        final muted = LxColors.of(ctx).textMuted;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _resultRow(
+              ctx,
+              '模式',
+              r.mode == FsrsOptimizeMode.full
+                  ? '完整训练（21 个参数）'
+                  : '仅预训练（w0–w3）',
+            ),
+            _resultRow(ctx, '复习次数', '${r.itemCount}'),
+            _resultRow(
+              ctx,
+              '卡片',
+              '${r.cardCount} 张（跳过 ${r.skippedCards} 张，首次记录不是新卡）',
+            ),
+            _resultRow(
+              ctx,
+              '对数损失',
+              '${before.logLoss.toStringAsFixed(4)} → '
+                  '${after.logLoss.toStringAsFixed(4)}',
+            ),
+            _resultRow(
+              ctx,
+              'RMSE',
+              '${before.rmse.toStringAsFixed(4)} → '
+                  '${after.rmse.toStringAsFixed(4)}',
+            ),
+            const SizedBox(height: 8),
+            Text(
+              r.improved ? '新参数降低了对数损失' : '新参数没有降低对数损失，保留当前参数',
+              style: _ts(ctx, size: 14, color: muted),
+            ),
+            const SizedBox(height: 16),
+            FButton(
+              onPress: r.improved ? () => Navigator.of(ctx).pop(true) : null,
+              child: const Text('应用'),
+            ),
+            const SizedBox(height: 8),
+            FButton(
+              variant: FButtonVariant.ghost,
+              onPress: () => Navigator.of(ctx).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
+    if (apply != true || !mounted) return;
+    await _saveFsrsChange(
+      widget.controller.settings.copyWith(
+        srsParams: r.params.map((v) => '$v').join(', '),
+      ),
+    );
+  }
+
+  Widget _resultRow(BuildContext context, String label, String value) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 72,
+              child: Text(
+                label,
+                style: _ts(
+                  context,
+                  size: 14,
+                  color: LxColors.of(context).textMuted,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(value, style: _ts(context, size: 14)),
+            ),
+          ],
+        ),
+      );
+
+  /// Evaluate: log loss and RMSE of the current parameters on the history.
+  Future<void> _evaluateFsrs() async {
+    final ignoreBefore = _srsIgnoreBeforeCtrl.text.trim();
+    if (!_isOptionalIsoDate(ignoreBefore)) {
+      _reviewError('忽略日期需为 YYYY-MM-DD 格式');
+      return;
+    }
+    final s = widget.controller.settings;
+    final cards = await widget.controller.repository.listStudyCards();
+    if (!mounted) return;
+    final e = evaluateFsrsParams(
+      _fsrsReviewHistory(cards),
+      FsrsConfig.fromSettings(s).params,
+      dayStartHour: s.srsDayStartHour,
+      ignoreBefore: ignoreBefore.isEmpty ? null : ignoreBefore,
+    );
+    showFToast(
+      context: context,
+      title: const Text('当前参数评估'),
+      description: Text(
+        e.itemCount == 0
+            ? '没有可用的跨天复习记录'
+            : '对数损失 ${e.logLoss.toStringAsFixed(4)}，'
+                  'RMSE ${e.rmse.toStringAsFixed(4)}'
+                  '（基于 ${e.itemCount} 次复习）',
       ),
     );
   }
 
   Future<void> _resetFsrsParams() async {
     _srsParamsCtrl.clear();
-    await _saveSettings(widget.controller.settings.copyWith(srsParams: ''));
+    await _saveFsrsChange(
+      widget.controller.settings.copyWith(srsParams: ''),
+    );
   }
 
   AppSettings _buildMaiMemoSettings() => widget.controller.settings.copyWith(
@@ -1677,17 +2069,20 @@ class _SettingsPageState extends State<SettingsPage> {
           );
 
     const retentionOptions = [0.80, 0.85, 0.90, 0.95];
+    const weekdayLabels = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    final easyDays = parseEasyDays(settings.srsEasyDays);
 
     return [
       _FormCard(
-        title: '每日复习量',
-        description: '每天最多学多少新卡、复习多少旧卡',
+        title: '每日上限',
+        description: '每天最多学多少新卡、复习多少张旧卡',
         children: [
           pair(
             FTextField(
               control: FTextFieldControl.managed(controller: _srsNewPerDayCtrl),
               label: _fieldLabel(context, '每日新卡'),
               hint: '0–9999',
+              description: _help(context, '每天最多新学的卡片数'),
               keyboardType: TextInputType.number,
             ),
             FTextField(
@@ -1696,9 +2091,158 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               label: _fieldLabel(context, '每日复习上限'),
               hint: '0–9999',
+              description: _help(context, '每天最多复习的旧卡片数'),
               keyboardType: TextInputType.number,
             ),
           ),
+          FSwitch(
+            label: const Text('新卡不计入复习上限'),
+            description: _help(context, '关闭时，新卡与复习共用「每日复习上限」，与 Anki 相同'),
+            value: settings.srsNewIgnoreReviewLimit,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(srsNewIgnoreReviewLimit: v),
+              showToast: false,
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _srsDayStartCtrl),
+            label: _fieldLabel(context, '新一天开始于'),
+            hint: '0–23 点',
+            description: _help(context, '凌晨的学习仍算作前一天，默认 4 点'),
+            keyboardType: TextInputType.number,
+          ),
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveReviewLimits,
+              child: const Text('保存每日上限'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '学习步骤',
+        description: '新卡和遗忘后的重新学习，按步长依次出现',
+        children: [
+          pair(
+            FTextField(
+              control: FTextFieldControl.managed(controller: _srsStepsCtrl),
+              label: _fieldLabel(context, '学习步长'),
+              hint: '1m 10m',
+              description: _help(context, '新卡依次经过的间隔，1m 10m 即 1 分钟、再 10 分钟后毕业'),
+            ),
+            FTextField(
+              control: FTextFieldControl.managed(
+                controller: _srsRelearnStepsCtrl,
+              ),
+              label: _fieldLabel(context, '重新学习步长'),
+              hint: '10m',
+              description: _help(context, '遗忘后重新学习的间隔'),
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _srsLearnAheadCtrl),
+            label: _fieldLabel(context, '学习提前时间（分钟）'),
+            hint: '0–1440',
+            description: _help(
+              context,
+              '没有其他卡片时，这么多分钟内到期的学习卡会提前显示，而不是显示「完成」',
+            ),
+            keyboardType: TextInputType.number,
+          ),
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveLearningSteps,
+              child: const Text('保存学习步骤'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '遗忘',
+        description: '卡片多次遗忘时的处理，与 Anki 的「难记卡」相同',
+        children: [
+          FTextField(
+            control: FTextFieldControl.managed(controller: _srsLeechCtrl),
+            label: _fieldLabel(context, '难记阈值（次）'),
+            hint: '0 为关闭',
+            description: _help(
+              context,
+              '遗忘次数达到此值即为难记卡，之后每隔半个阈值再判定一次',
+            ),
+            keyboardType: TextInputType.number,
+          ),
+          _Labeled(
+            label: '难记卡处理',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('tag', '加「难记」标签'),
+                LxSegment('suspend', '暂停'),
+              ],
+              value: settings.srsLeechAction,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(srsLeechAction: v),
+                showToast: false,
+              ),
+              expand: compact,
+            ),
+          ),
+          _help(context, '暂停的卡片不再出现在复习中，可在卡片列表里恢复'),
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveLeech,
+              child: const Text('保存遗忘设置'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: '显示顺序',
+        description: '决定复习时卡片出现的先后；学习中和已到期的学习卡始终优先',
+        children: [
+          _Labeled(
+            label: '新卡与复习',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('mixed', '混合'),
+                LxSegment('newFirst', '新卡优先'),
+                LxSegment('reviewsFirst', '复习优先'),
+              ],
+              value: settings.srsNewReviewMix,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(srsNewReviewMix: v),
+                showToast: false,
+              ),
+              expand: compact,
+            ),
+          ),
+          _help(context, '混合：新卡穿插在复习之间，尽量均匀分布'),
+          _Labeled(
+            label: '复习排序',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('due', '到期'),
+                LxSegment('random', '随机'),
+                LxSegment('retrievability', '记忆率低'),
+                LxSegment('difficulty', '难度高'),
+              ],
+              value: settings.srsReviewSort,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(srsReviewSort: v),
+                showToast: false,
+              ),
+              expand: compact,
+            ),
+          ),
+          _help(context, '记忆率低：先复习最可能忘记的卡片；难度高：先复习最难的卡片'),
           _Labeled(
             label: '新卡顺序',
             child: LxSegmented<String>(
@@ -1715,21 +2259,7 @@ class _SettingsPageState extends State<SettingsPage> {
               expand: compact,
             ),
           ),
-          FTextField(
-            control: FTextFieldControl.managed(controller: _srsDayStartCtrl),
-            label: _fieldLabel(context, '新一天开始于'),
-            hint: '0–23 点',
-            keyboardType: TextInputType.number,
-          ),
-          _ActionRow(
-            secondary: const [],
-            primary: FButton(
-              size: FButtonSizeVariant.sm,
-              mainAxisSize: MainAxisSize.min,
-              onPress: _saveReviewLimits,
-              child: const Text('保存复习量'),
-            ),
-          ),
+          _help(context, '决定先学哪些新卡'),
         ],
       ),
       _FormCard(
@@ -1744,7 +2274,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   LxChip(
                     label: v.toStringAsFixed(2),
                     selected: (settings.srsDesiredRetention - v).abs() < 0.001,
-                    onTap: () => _saveSettings(
+                    onTap: () => _saveFsrsChange(
                       settings.copyWith(srsDesiredRetention: v),
                       showToast: false,
                     ),
@@ -1752,12 +2282,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          _help(context, '越高复习越频繁；推荐 0.90'),
+          _help(context, '越高复习越频繁；一般 0.85–0.95，推荐 0.90'),
           pair(
             FTextField(
               control: FTextFieldControl.managed(controller: _srsRetentionCtrl),
               label: _fieldLabel(context, '自定义保留率'),
               hint: '0.70–0.99',
+              description: _help(context, '留空则使用上面的选择'),
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -1768,21 +2299,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               label: _fieldLabel(context, '最大间隔（天）'),
               hint: '1–36500',
+              description: _help(context, '单张卡片的最长复习间隔'),
               keyboardType: TextInputType.number,
-            ),
-          ),
-          pair(
-            FTextField(
-              control: FTextFieldControl.managed(controller: _srsStepsCtrl),
-              label: _fieldLabel(context, '学习步长'),
-              hint: '1m 10m',
-            ),
-            FTextField(
-              control: FTextFieldControl.managed(
-                controller: _srsRelearnStepsCtrl,
-              ),
-              label: _fieldLabel(context, '重新学习步长'),
-              hint: '10m',
             ),
           ),
           FSwitch(
@@ -1791,6 +2309,26 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.srsFuzz,
             onChange: (v) =>
                 _saveSettings(settings.copyWith(srsFuzz: v), showToast: false),
+          ),
+          FSwitch(
+            label: const Text('修改设置时重新计算到期时间'),
+            description: _help(
+              context,
+              '修改保留率或参数时，按新设置重新计算所有复习卡的到期时间；稳定度与难度保持不变',
+            ),
+            value: settings.srsRescheduleOnChange,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(srsRescheduleOnChange: v),
+              showToast: false,
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(
+              controller: _srsIgnoreBeforeCtrl,
+            ),
+            label: _fieldLabel(context, '忽略此日期之前的复习'),
+            hint: 'YYYY-MM-DD',
+            description: _help(context, '可选；优化时不使用此日期之前的复习记录'),
           ),
           FTextField.multiline(
             control: FTextFieldControl.managed(controller: _srsParamsCtrl),
@@ -1804,6 +2342,24 @@ class _SettingsPageState extends State<SettingsPage> {
             minLines: 3,
             maxLines: 4,
             hint: '留空使用默认参数',
+          ),
+          _help(context, '根据你的复习记录计算个人参数；建议每月优化一次'),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.ghost,
+                onPress: _evaluateFsrs,
+                child: const Text('评估'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _optimizeFsrs,
+              child: const Text('优化参数'),
+            ),
           ),
           _ActionRow(
             secondary: [
@@ -1855,6 +2411,155 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      _FormCard(
+        title: '高级',
+        description: '计时器、自动前进和轻松日，较少用到',
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.outline,
+              onPress: () =>
+                  setState(() => _srsAdvancedOpen = !_srsAdvancedOpen),
+              child: Text(_srsAdvancedOpen ? '收起高级设置' : '展开高级设置'),
+            ),
+          ),
+        ],
+      ),
+      if (_srsAdvancedOpen) ...[
+        _FormCard(
+          title: '计时器',
+          description: '记录每张卡片的答题时间，与 Anki 的计时器相同',
+          children: [
+            FTextField(
+              control: FTextFieldControl.managed(controller: _srsMaxAnswerCtrl),
+              label: _fieldLabel(context, '单题最长计时（秒）'),
+              hint: '5–3600',
+              description: _help(context, '超过此时间的部分不计入记录，默认 60 秒'),
+              keyboardType: TextInputType.number,
+            ),
+            FSwitch(
+              label: const Text('显示计时'),
+              description: _help(context, '在卡片上方显示本题已用的时间'),
+              value: settings.srsShowTimer,
+              onChange: (v) => _saveSettings(
+                settings.copyWith(srsShowTimer: v),
+                showToast: false,
+              ),
+            ),
+            _ActionRow(
+              secondary: const [],
+              primary: FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                onPress: _saveTimer,
+                child: const Text('保存计时设置'),
+              ),
+            ),
+          ],
+        ),
+        _FormCard(
+          title: '自动前进',
+          description: '按时自动显示答案并自动作答，默认关闭',
+          children: [
+            pair(
+              FTextField(
+                control: FTextFieldControl.managed(
+                  controller: _srsAutoShowCtrl,
+                ),
+                label: _fieldLabel(context, '自动显示答案（秒）'),
+                hint: '0 为关闭',
+                description: _help(context, '输入了拼写答案时不会自动显示'),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+              FTextField(
+                control: FTextFieldControl.managed(
+                  controller: _srsAutoAnswerCtrl,
+                ),
+                label: _fieldLabel(context, '自动作答（秒）'),
+                hint: '0 为关闭',
+                description: _help(context, '答案显示这么久后自动作答'),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+            ),
+            _Labeled(
+              label: '自动作答的按钮',
+              child: LxSegmented<String>(
+                segments: const [
+                  LxSegment('again', '重来'),
+                  LxSegment('hard', '困难'),
+                  LxSegment('good', '良好'),
+                ],
+                value: settings.srsAutoAnswerAction,
+                onChanged: (v) => _saveSettings(
+                  settings.copyWith(srsAutoAnswerAction: v),
+                  showToast: false,
+                ),
+                expand: compact,
+              ),
+            ),
+            _help(context, 'Anki 默认是「埋藏」，LingoX 暂无该功能，因此默认使用「重来」'),
+            _ActionRow(
+              secondary: const [],
+              primary: FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                onPress: _saveAutoAdvance,
+                child: const Text('保存自动前进'),
+              ),
+            ),
+          ],
+        ),
+        _FormCard(
+          title: '轻松日',
+          description: '按星期减少某些天的到期量',
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var i = 0; i < 7; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            weekdayLabels[i],
+                            style: _ts(context, size: 13, weight: FontWeight.w600),
+                          ),
+                        ),
+                        Expanded(
+                          child: LxSegmented<String>(
+                            segments: const [
+                              LxSegment('normal', '正常'),
+                              LxSegment('reduced', '减少'),
+                              LxSegment('minimum', '最少'),
+                            ],
+                            value: easyDays[i].name,
+                            onChanged: (v) =>
+                                _setEasyDay(i, EasyDayLoad.fromName(v)),
+                            expand: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+            _help(
+              context,
+              '减少约为正常的一半，最少尽量不安排复习；间隔 3 天以上的卡片会避开这些日子',
+            ),
+          ],
+        ),
+      ],
       if (settings.ankiEnabled)
         _FormCard(
           title: '与 Anki 的关系',
@@ -2859,6 +3564,74 @@ class _Labeled extends StatelessWidget {
 
 /// Action buttons: phone stacks secondary buttons in a row above a full-width
 /// 48 px primary; desktop right-aligns everything in one wrap.
+/// Progress sheet of a running optimization, with a cancel button. Closes
+/// itself with the result when [result] completes.
+class _FsrsOptimizeProgress extends StatefulWidget {
+  final ValueListenable<(int, int)?> progress;
+  final Future<FsrsOptimizeResult> result;
+  final VoidCallback onCancel;
+
+  const _FsrsOptimizeProgress({
+    required this.progress,
+    required this.result,
+    required this.onCancel,
+  });
+
+  @override
+  State<_FsrsOptimizeProgress> createState() => _FsrsOptimizeProgressState();
+}
+
+class _FsrsOptimizeProgressState extends State<_FsrsOptimizeProgress> {
+  @override
+  void initState() {
+    super.initState();
+    widget.result.then<void>(
+      (r) {
+        if (mounted) Navigator.of(context).pop(r);
+      },
+      onError: (Object _) {
+        if (mounted) Navigator.of(context).pop();
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final progress = widget.progress;
+    final onCancel = widget.onCancel;
+    final muted = LxColors.of(context).textMuted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ValueListenableBuilder<(int, int)?>(
+          valueListenable: progress,
+          builder: (context, p, _) {
+            final value = p == null ? null : (p.$1 - 1) / p.$2;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  p == null ? '正在准备复习记录…' : '训练中：第 ${p.$1}/${p.$2} 轮',
+                  style: _ts(context, size: 14, color: muted),
+                ),
+                const SizedBox(height: 12),
+                FDeterminateProgress(value: value ?? 0),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 16),
+        FButton(
+          variant: FButtonVariant.ghost,
+          onPress: onCancel,
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
+}
+
 class _ActionRow extends StatelessWidget {
   final List<Widget> secondary;
   final Widget primary;

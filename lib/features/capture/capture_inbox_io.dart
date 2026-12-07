@@ -96,6 +96,7 @@ Future<int> importCaptureInbox(
         front: draft.front,
         back: draft.back,
         typingAnswer: draft.typingAnswer,
+        kind: draft.kind,
       );
     } on DuplicateStudyCardException {
       continue; // already a card; drop the entry silently

@@ -8,11 +8,20 @@ class PracticeCardDraft {
   final String typingAnswer;
   final List<String> tags;
 
+  /// Card kind (see `kCardKinds`), set by the module that builds the draft.
+  final String kind;
+
+  /// The item the card is about (a phrase, a group title, a verb), shown as
+  /// the card's origin context.
+  final String originContext;
+
   const PracticeCardDraft({
     required this.front,
     required this.back,
     required this.typingAnswer,
     required this.tags,
+    required this.kind,
+    this.originContext = '',
   });
 }
 
@@ -48,6 +57,10 @@ Future<PracticeCardResult> addPracticeCard(
       back: draft.back,
       typingAnswer: draft.typingAnswer,
       tags: draft.tags,
+      kind: draft.kind,
+      originApp: 'LingoX',
+      originTitle: sourceLabel,
+      originContext: draft.originContext,
     );
     return PracticeCardResult.added;
   } on DuplicateStudyCardException {

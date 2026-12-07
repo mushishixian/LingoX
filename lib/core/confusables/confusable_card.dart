@@ -73,6 +73,8 @@ ConfusableCardDraft confusableCardDraft(ConfusableGroup group) {
     back: lines.join('\n'),
     typingAnswer: q.answer,
     tags: [_cardTag, '$_groupTagPrefix${group.id}'],
+    kind: 'confusable',
+    originContext: group.title,
   );
 }
 

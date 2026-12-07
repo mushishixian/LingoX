@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -376,10 +377,14 @@ class _QueryPopupState extends State<QueryPopup> {
       record.answer,
       if (record.mnemonics.isNotEmpty) _mnemonicsText(record.mnemonics),
     ].where((p) => p.trim().isNotEmpty).join('\n\n');
+    final category = defaultCategoryForAiQueryMode(record.modeId);
     final draft = CaptureCardDraft(
       front: front,
       back: back,
-      category: defaultCategoryForAiQueryMode(record.modeId),
+      category: category,
+      kind: inferCardKindFrom(source: 'query', category: category, front: front),
+      source: 'query',
+      originContext: record.question,
     );
     if (!await _saveDraft(draft)) return;
     if (!mounted) return;
@@ -393,6 +398,13 @@ class _QueryPopupState extends State<QueryPopup> {
       back: card.answer,
       typingAnswer: card.typingAnswer,
       category: card.category,
+      kind: inferCardKindFrom(
+        source: 'query',
+        category: card.category,
+        front: card.question,
+      ),
+      source: 'query',
+      originContext: _record?.question ?? '',
     );
     if (!await _saveDraft(draft)) return;
     if (!mounted) return;

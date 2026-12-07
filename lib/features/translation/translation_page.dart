@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -1407,6 +1408,14 @@ class _TranslationPageState extends State<TranslationPage> {
         originalText: issue.original,
         suggestionText: issue.suggestion,
         tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+        kind: inferCardKindFrom(
+          source: 'translation',
+          category: issue.category,
+          front: qa.question,
+        ),
+        originApp: 'LingoX',
+        originTitle: '翻译练习',
+        originContext: sourceText,
       );
     } on DuplicateStudyCardException {
       added = false;

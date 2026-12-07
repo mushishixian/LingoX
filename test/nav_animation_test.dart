@@ -15,9 +15,8 @@ Iterable<double> _ancestorScales(WidgetTester tester, Finder icon) sync* {
   }
 }
 
-Finder _navIcon(IconData icon) => find.byWidgetPredicate(
-  (widget) => widget is Icon && widget.icon == icon,
-);
+Finder _navIcon(IconData icon) =>
+    find.byWidgetPredicate((widget) => widget is Icon && widget.icon == icon);
 
 void main() {
   testWidgets('phone nav: pill slides under the tapped tab and the icon pops', (
@@ -71,9 +70,7 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(
-      tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
 
     final controller = AppController(
       repository: LocalFallbackRepository.inMemory(),
@@ -152,8 +149,10 @@ void main() {
     final chatTile = _tileRect(tester, 'AI对话');
     _expectRectNear(tester.getRect(highlight), chatTile);
     expect(
-      tester.getSize(find.byKey(const ValueKey('desktop-nav-indicator'))).height,
-      18,
+      tester
+          .getSize(find.byKey(const ValueKey('desktop-nav-indicator')))
+          .height,
+      16,
     );
 
     // Upper tile.
@@ -223,9 +222,7 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(
-      tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
 
     final controller = AppController(
       repository: LocalFallbackRepository.inMemory(),
@@ -283,10 +280,12 @@ void main() {
     expect(mid.top, lessThan(toTile.top));
     // Tiles paint no hover colour of their own.
     for (final label in ['AI对话', '英语练习', 'AI查询', '卡片整理']) {
-      final tile = find.ancestor(
-        of: find.text(label).first,
-        matching: find.byType(GestureDetector),
-      ).first;
+      final tile = find
+          .ancestor(
+            of: find.text(label).first,
+            matching: find.byType(GestureDetector),
+          )
+          .first;
       final container = tester.widget<Container>(
         find.descendant(of: tile, matching: find.byType(Container)).first,
       );
@@ -319,10 +318,12 @@ void main() {
 
 /// Global rect of the nav tile whose label is [label] (its tap target).
 Rect _tileRect(WidgetTester tester, String label) => tester.getRect(
-  find.ancestor(
-    of: find.text(label).first,
-    matching: find.byType(GestureDetector),
-  ).first,
+  find
+      .ancestor(
+        of: find.text(label).first,
+        matching: find.byType(GestureDetector),
+      )
+      .first,
 );
 
 double _hoverOpacity(WidgetTester tester) => tester

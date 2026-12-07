@@ -1,3 +1,4 @@
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/card_srs.dart';
 
 export 'package:lingox/core/models/card_srs.dart';
@@ -246,6 +247,16 @@ class StudyCard {
   final CardSchedule? srs;
   /// Most recent answers (oldest first, capped by the repository).
   final List<CardReviewLog> reviewLogs;
+  /// Suspended cards are kept out of the review queue (Anki's suspend).
+  final bool suspended;
+  /// Card kind (see [kCardKinds]); null = not chosen, use [effectiveKind].
+  final String? kind;
+  /// Where the card came from. All optional; '' = unknown.
+  final String originApp;
+  final String originTitle;
+  /// The sentence or paragraph around the captured text, when known.
+  final String originContext;
+  final String originUrl;
 
   const StudyCard({
     required this.id,
@@ -264,7 +275,17 @@ class StudyCard {
     required this.updatedAt,
     this.srs,
     this.reviewLogs = const [],
+    this.suspended = false,
+    this.kind,
+    this.originApp = '',
+    this.originTitle = '',
+    this.originContext = '',
+    this.originUrl = '',
   });
+
+  /// [kind] when set, else the kind inferred from the source, category and
+  /// front (see [inferCardKind]). Stored cards are not rewritten.
+  String get effectiveKind => kind ?? inferCardKind(this);
 
   StudyCard copyWith({
     String? source,
@@ -284,6 +305,12 @@ class StudyCard {
     CardSchedule? srs,
     bool clearSrs = false,
     List<CardReviewLog>? reviewLogs,
+    bool? suspended,
+    String? kind,
+    String? originApp,
+    String? originTitle,
+    String? originContext,
+    String? originUrl,
   }) => StudyCard(
     id: id,
     source: source ?? this.source,
@@ -303,6 +330,12 @@ class StudyCard {
     updatedAt: updatedAt ?? this.updatedAt,
     srs: clearSrs ? null : (srs ?? this.srs),
     reviewLogs: reviewLogs ?? this.reviewLogs,
+    suspended: suspended ?? this.suspended,
+    kind: kind ?? this.kind,
+    originApp: originApp ?? this.originApp,
+    originTitle: originTitle ?? this.originTitle,
+    originContext: originContext ?? this.originContext,
+    originUrl: originUrl ?? this.originUrl,
   );
 
   Map<String, dynamic> toJson() => {
@@ -322,6 +355,12 @@ class StudyCard {
     'updatedAt': updatedAt,
     'srs': srs?.toJson(),
     'reviewLogs': [for (final l in reviewLogs) l.toJson()],
+    'suspended': suspended,
+    'kind': kind,
+    'originApp': originApp,
+    'originTitle': originTitle,
+    'originContext': originContext,
+    'originUrl': originUrl,
   };
 
   factory StudyCard.fromJson(Map<String, dynamic> m) => StudyCard(
@@ -342,6 +381,15 @@ class StudyCard {
     srs: m['srs'] is Map
         ? CardSchedule.fromJson(Map<String, dynamic>.from(m['srs'] as Map))
         : null,
+    suspended: m['suspended'] as bool? ?? false,
+    // Cards saved before these fields existed have none of them.
+    kind: m['kind'] is String && kCardKinds.contains(m['kind'])
+        ? m['kind'] as String
+        : null,
+    originApp: m['originApp'] as String? ?? '',
+    originTitle: m['originTitle'] as String? ?? '',
+    originContext: m['originContext'] as String? ?? '',
+    originUrl: m['originUrl'] as String? ?? '',
     reviewLogs: [
       for (final l in (m['reviewLogs'] as List?) ?? const [])
         if (l is Map) CardReviewLog.fromJson(Map<String, dynamic>.from(l)),
@@ -851,6 +899,9 @@ class AppSettings {
   final String fontFamily;
   /// Device-local: ease mouse-wheel scrolling over a few frames (desktop only).
   final bool smoothScroll;
+  /// Device-local: which cards the 卡片复习 session shows ('all' | 'word' |
+  /// 'phrase' | 'sentence' | 'other'); see [ReviewQueue.build].
+  final String reviewScope;
   /// Device-local selection translation ("划词翻译") settings. The hotkeys
   /// below are synced; they are registered on Windows only (lib/features/capture).
   final bool captureEnabled;
@@ -877,6 +928,8 @@ class AppSettings {
   final String srsRelearningSteps;
   final bool srsFuzz;
   final String srsParams;
+  /// Start of the review history used by Optimize (YYYY-MM-DD, '' = none).
+  final String srsOptimizeIgnoreBefore;
   final int srsDayStartHour;
   /// Confusable groups introduced per day: 5 | 10 | 20 | 30 (see
   /// kConfusableNewPerDayOptions in lib/core/confusables/confusable_queue.dart).
@@ -895,6 +948,28 @@ final String irregularQuizKind;
   final String srsNewOrder;
   final bool srsShowIntervals;
   final bool srsTypeAnswer;
+  /// Anki deck options (see lib/core/srs/review_queue.dart, fsrs.dart).
+  /// srsNewIgnoreReviewLimit: new cards do not count against srsReviewsPerDay.
+  /// srsNewReviewMix: 'mixed' | 'newFirst' | 'reviewsFirst'.
+  /// srsReviewSort: 'due' | 'random' | 'retrievability' | 'difficulty'.
+  /// srsLeechThreshold: lapses before a card is a leech (0 = off);
+  /// srsLeechAction: 'tag' | 'suspend'. srsMaxAnswerSeconds caps the logged
+  /// review time. srsAutoShowAnswerSeconds / srsAutoAnswerSeconds: 0 = off.
+  /// srsAutoAnswerAction: 'again' | 'hard' | 'good'. srsEasyDays: seven
+  /// comma-separated 'normal' | 'reduced' | 'minimum' values, Mon..Sun.
+  final bool srsNewIgnoreReviewLimit;
+  final String srsNewReviewMix;
+  final String srsReviewSort;
+  final int srsLearnAheadMinutes;
+  final int srsLeechThreshold;
+  final String srsLeechAction;
+  final bool srsRescheduleOnChange;
+  final int srsMaxAnswerSeconds;
+  final bool srsShowTimer;
+  final double srsAutoShowAnswerSeconds;
+  final double srsAutoAnswerSeconds;
+  final String srsAutoAnswerAction;
+  final String srsEasyDays;
   /// Selection translation settings, synced. captureTarget: 'auto' |
   /// 'zh' | 'en'.
   final String captureTarget;
@@ -961,6 +1036,7 @@ final String irregularQuizKind;
     this.uiScale = 1.0,
     this.fontFamily = '',
     this.smoothScroll = false,
+    this.reviewScope = 'all',
     this.captureEnabled = true,
     this.captureHotkey = 'Alt+Q',
     this.captureClipboardHotkey = 'Alt+Shift+Q',
@@ -979,6 +1055,7 @@ final String irregularQuizKind;
     this.srsRelearningSteps = '10m',
     this.srsFuzz = true,
     this.srsParams = '',
+    this.srsOptimizeIgnoreBefore = '',
     this.srsDayStartHour = 4,
     this.confusableNewPerDay = 10,
     this.phraseNewPerDay = 10,
@@ -989,6 +1066,19 @@ this.irregularQuizKind = 'auto',
     this.srsNewOrder = 'oldest',
     this.srsShowIntervals = true,
     this.srsTypeAnswer = true,
+    this.srsNewIgnoreReviewLimit = false,
+    this.srsNewReviewMix = 'mixed',
+    this.srsReviewSort = 'due',
+    this.srsLearnAheadMinutes = 20,
+    this.srsLeechThreshold = 8,
+    this.srsLeechAction = 'tag',
+    this.srsRescheduleOnChange = false,
+    this.srsMaxAnswerSeconds = 60,
+    this.srsShowTimer = false,
+    this.srsAutoShowAnswerSeconds = 0,
+    this.srsAutoAnswerSeconds = 0,
+    this.srsAutoAnswerAction = 'again',
+    this.srsEasyDays = 'normal,normal,normal,normal,normal,normal,normal',
     this.captureTarget = 'auto',
     this.captureShowDetails = true,
     this.captureAutoCopy = false,
@@ -1071,6 +1161,7 @@ this.irregularQuizKind = 'auto',
     double? uiScale,
     String? fontFamily,
     bool? smoothScroll,
+    String? reviewScope,
     bool? captureEnabled,
     String? captureHotkey,
     String? captureClipboardHotkey,
@@ -1089,6 +1180,7 @@ this.irregularQuizKind = 'auto',
     String? srsRelearningSteps,
     bool? srsFuzz,
     String? srsParams,
+    String? srsOptimizeIgnoreBefore,
     int? srsDayStartHour,
     int? confusableNewPerDay,
     int? phraseNewPerDay,
@@ -1099,6 +1191,19 @@ String? irregularQuizKind,
     String? srsNewOrder,
     bool? srsShowIntervals,
     bool? srsTypeAnswer,
+    bool? srsNewIgnoreReviewLimit,
+    String? srsNewReviewMix,
+    String? srsReviewSort,
+    int? srsLearnAheadMinutes,
+    int? srsLeechThreshold,
+    String? srsLeechAction,
+    bool? srsRescheduleOnChange,
+    int? srsMaxAnswerSeconds,
+    bool? srsShowTimer,
+    double? srsAutoShowAnswerSeconds,
+    double? srsAutoAnswerSeconds,
+    String? srsAutoAnswerAction,
+    String? srsEasyDays,
     String? captureTarget,
     bool? captureShowDetails,
     bool? captureAutoCopy,
@@ -1147,6 +1252,7 @@ String? irregularQuizKind,
     uiScale: uiScale ?? this.uiScale,
     fontFamily: fontFamily ?? this.fontFamily,
     smoothScroll: smoothScroll ?? this.smoothScroll,
+    reviewScope: reviewScope ?? this.reviewScope,
     captureEnabled: captureEnabled ?? this.captureEnabled,
     captureHotkey: captureHotkey ?? this.captureHotkey,
     captureClipboardHotkey: captureClipboardHotkey ?? this.captureClipboardHotkey,
@@ -1165,6 +1271,7 @@ String? irregularQuizKind,
     srsRelearningSteps: srsRelearningSteps ?? this.srsRelearningSteps,
     srsFuzz: srsFuzz ?? this.srsFuzz,
     srsParams: srsParams ?? this.srsParams,
+    srsOptimizeIgnoreBefore: srsOptimizeIgnoreBefore ?? this.srsOptimizeIgnoreBefore,
     srsDayStartHour: srsDayStartHour ?? this.srsDayStartHour,
     confusableNewPerDay: confusableNewPerDay ?? this.confusableNewPerDay,
     phraseNewPerDay: phraseNewPerDay ?? this.phraseNewPerDay,
@@ -1175,6 +1282,19 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     srsNewOrder: srsNewOrder ?? this.srsNewOrder,
     srsShowIntervals: srsShowIntervals ?? this.srsShowIntervals,
     srsTypeAnswer: srsTypeAnswer ?? this.srsTypeAnswer,
+    srsNewIgnoreReviewLimit: srsNewIgnoreReviewLimit ?? this.srsNewIgnoreReviewLimit,
+    srsNewReviewMix: srsNewReviewMix ?? this.srsNewReviewMix,
+    srsReviewSort: srsReviewSort ?? this.srsReviewSort,
+    srsLearnAheadMinutes: srsLearnAheadMinutes ?? this.srsLearnAheadMinutes,
+    srsLeechThreshold: srsLeechThreshold ?? this.srsLeechThreshold,
+    srsLeechAction: srsLeechAction ?? this.srsLeechAction,
+    srsRescheduleOnChange: srsRescheduleOnChange ?? this.srsRescheduleOnChange,
+    srsMaxAnswerSeconds: srsMaxAnswerSeconds ?? this.srsMaxAnswerSeconds,
+    srsShowTimer: srsShowTimer ?? this.srsShowTimer,
+    srsAutoShowAnswerSeconds: srsAutoShowAnswerSeconds ?? this.srsAutoShowAnswerSeconds,
+    srsAutoAnswerSeconds: srsAutoAnswerSeconds ?? this.srsAutoAnswerSeconds,
+    srsAutoAnswerAction: srsAutoAnswerAction ?? this.srsAutoAnswerAction,
+    srsEasyDays: srsEasyDays ?? this.srsEasyDays,
     captureTarget: captureTarget ?? this.captureTarget,
     captureShowDetails: captureShowDetails ?? this.captureShowDetails,
     captureAutoCopy: captureAutoCopy ?? this.captureAutoCopy,
@@ -1225,6 +1345,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'uiScale': uiScale,
     'fontFamily': fontFamily,
     'smoothScroll': smoothScroll,
+    'reviewScope': reviewScope,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsVoice': ttsVoice,
@@ -1249,6 +1370,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'srsRelearningSteps': srsRelearningSteps,
     'srsFuzz': srsFuzz,
     'srsParams': srsParams,
+    'srsOptimizeIgnoreBefore': srsOptimizeIgnoreBefore,
     'srsDayStartHour': srsDayStartHour,
     'confusableNewPerDay': confusableNewPerDay,
     'phraseNewPerDay': phraseNewPerDay,
@@ -1259,6 +1381,19 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
+    'srsNewIgnoreReviewLimit': srsNewIgnoreReviewLimit,
+    'srsNewReviewMix': srsNewReviewMix,
+    'srsReviewSort': srsReviewSort,
+    'srsLearnAheadMinutes': srsLearnAheadMinutes,
+    'srsLeechThreshold': srsLeechThreshold,
+    'srsLeechAction': srsLeechAction,
+    'srsRescheduleOnChange': srsRescheduleOnChange,
+    'srsMaxAnswerSeconds': srsMaxAnswerSeconds,
+    'srsShowTimer': srsShowTimer,
+    'srsAutoShowAnswerSeconds': srsAutoShowAnswerSeconds,
+    'srsAutoAnswerSeconds': srsAutoAnswerSeconds,
+    'srsAutoAnswerAction': srsAutoAnswerAction,
+    'srsEasyDays': srsEasyDays,
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
@@ -1319,6 +1454,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'srsRelearningSteps': srsRelearningSteps,
     'srsFuzz': srsFuzz,
     'srsParams': srsParams,
+    'srsOptimizeIgnoreBefore': srsOptimizeIgnoreBefore,
     'srsDayStartHour': srsDayStartHour,
     'confusableNewPerDay': confusableNewPerDay,
     'phraseNewPerDay': phraseNewPerDay,
@@ -1329,6 +1465,19 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
+    'srsNewIgnoreReviewLimit': srsNewIgnoreReviewLimit,
+    'srsNewReviewMix': srsNewReviewMix,
+    'srsReviewSort': srsReviewSort,
+    'srsLearnAheadMinutes': srsLearnAheadMinutes,
+    'srsLeechThreshold': srsLeechThreshold,
+    'srsLeechAction': srsLeechAction,
+    'srsRescheduleOnChange': srsRescheduleOnChange,
+    'srsMaxAnswerSeconds': srsMaxAnswerSeconds,
+    'srsShowTimer': srsShowTimer,
+    'srsAutoShowAnswerSeconds': srsAutoShowAnswerSeconds,
+    'srsAutoAnswerSeconds': srsAutoAnswerSeconds,
+    'srsAutoAnswerAction': srsAutoAnswerAction,
+    'srsEasyDays': srsEasyDays,
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
@@ -1389,6 +1538,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       ankiConnectKey: ankiConnectKey,
       fontFamily: fontFamily,
       smoothScroll: smoothScroll,
+      reviewScope: reviewScope,
       ttsVoice: ttsVoice,
       captureEnabled: captureEnabled,
       captureRestoreClipboard: captureRestoreClipboard,
@@ -1447,6 +1597,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
       fontFamily: m['fontFamily'] as String? ?? '',
       smoothScroll: m['smoothScroll'] as bool? ?? false,
+      reviewScope: m['reviewScope'] as String? ?? 'all',
       ttsAccent: m['ttsAccent'] as String? ?? 'en-US',
       ttsSpeed: ((m['ttsSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 1.5).toDouble(),
       ttsVoice: m['ttsVoice'] as String? ?? '',
@@ -1471,6 +1622,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       srsRelearningSteps: m['srsRelearningSteps'] as String? ?? '10m',
       srsFuzz: m['srsFuzz'] as bool? ?? true,
       srsParams: m['srsParams'] as String? ?? '',
+      srsOptimizeIgnoreBefore: m['srsOptimizeIgnoreBefore'] as String? ?? '',
       srsDayStartHour: (m['srsDayStartHour'] as num?)?.toInt() ?? 4,
       confusableNewPerDay:
           const [5, 10, 20, 30].contains(
@@ -1511,6 +1663,19 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       srsNewOrder: m['srsNewOrder'] as String? ?? 'oldest',
       srsShowIntervals: m['srsShowIntervals'] as bool? ?? true,
       srsTypeAnswer: m['srsTypeAnswer'] as bool? ?? true,
+      srsNewIgnoreReviewLimit: m['srsNewIgnoreReviewLimit'] as bool? ?? false,
+      srsNewReviewMix: ['mixed', 'newFirst', 'reviewsFirst'].contains(m['srsNewReviewMix']) ? m['srsNewReviewMix'] as String : 'mixed',
+      srsReviewSort: ['due', 'random', 'retrievability', 'difficulty'].contains(m['srsReviewSort']) ? m['srsReviewSort'] as String : 'due',
+      srsLearnAheadMinutes: (m['srsLearnAheadMinutes'] as num?)?.toInt() ?? 20,
+      srsLeechThreshold: (m['srsLeechThreshold'] as num?)?.toInt() ?? 8,
+      srsLeechAction: ['tag', 'suspend'].contains(m['srsLeechAction']) ? m['srsLeechAction'] as String : 'tag',
+      srsRescheduleOnChange: m['srsRescheduleOnChange'] as bool? ?? false,
+      srsMaxAnswerSeconds: (m['srsMaxAnswerSeconds'] as num?)?.toInt() ?? 60,
+      srsShowTimer: m['srsShowTimer'] as bool? ?? false,
+      srsAutoShowAnswerSeconds: (m['srsAutoShowAnswerSeconds'] as num?)?.toDouble() ?? 0,
+      srsAutoAnswerSeconds: (m['srsAutoAnswerSeconds'] as num?)?.toDouble() ?? 0,
+      srsAutoAnswerAction: ['again', 'hard', 'good'].contains(m['srsAutoAnswerAction']) ? m['srsAutoAnswerAction'] as String : 'again',
+      srsEasyDays: m['srsEasyDays'] as String? ?? 'normal,normal,normal,normal,normal,normal,normal',
       captureTarget: m['captureTarget'] as String? ?? 'auto',
       captureShowDetails: m['captureShowDetails'] as bool? ?? true,
       captureAutoCopy: m['captureAutoCopy'] as bool? ?? false,

@@ -42,5 +42,7 @@ PracticeCardDraft irregularCardDraft(IrregularVerb verb) {
     back: lines.join('\n'),
     typingAnswer: '${verb.pastPrimary} ${verb.participlePrimary}',
     tags: [irregularCardTag, '$irregularTagPrefix${verb.id}'],
+    kind: 'irregular',
+    originContext: verb.base,
   );
 }

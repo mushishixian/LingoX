@@ -835,10 +835,29 @@ class _LxSegmentItem extends StatelessWidget {
 
 /// One metric in an [LxStatRow].
 class LxStatTile extends StatelessWidget {
+  /// Soft background of a selected tile: a tint of its own [tone]. Neutral
+  /// tiles (no tone) use the muted surface; other tones use the accent tint.
+  static Color _selectedTint(LxColors lx, Color? tone) {
+    if (tone == null) return lx.surfaceMuted;
+    if (tone == lx.success) return lx.successSoft;
+    if (tone == lx.warning) return lx.warningSoft;
+    if (tone == lx.danger) return lx.dangerSoft;
+    return lx.accentSoft;
+  }
+
   final String label;
   final String value;
   final IconData? icon;
   final Color? tone;
+
+  /// Makes the tile tappable (e.g. to filter a list by it).
+  final VoidCallback? onTap;
+
+  /// Draws the tile as the active filter.
+  final bool selected;
+
+  /// Smaller padding and value text, for a secondary row of tiles.
+  final bool dense;
 
   const LxStatTile({
     super.key,
@@ -846,13 +865,19 @@ class LxStatTile extends StatelessWidget {
     required this.value,
     this.icon,
     this.tone,
+    this.onTap,
+    this.selected = false,
+    this.dense = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: dense ? 8 : 14,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -866,12 +891,12 @@ class LxStatTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: _text(
               context,
-              size: 20,
+              size: dense ? 16 : 20,
               color: tone ?? lx.text,
               weight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 2),
+          SizedBox(height: dense ? 0 : 2),
           Text(
             label,
             maxLines: 1,
@@ -879,6 +904,17 @@ class LxStatTile extends StatelessWidget {
             style: _text(context, size: 12, color: lx.textMuted),
           ),
         ],
+      ),
+    );
+    if (onTap == null && !selected) return content;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ColoredBox(
+        color: selected
+            ? _selectedTint(lx, tone)
+            : _selectedTint(lx, tone).withValues(alpha: 0),
+        child: content,
       ),
     );
   }

@@ -229,6 +229,42 @@ bool WriteClipboardText(HWND owner, const std::wstring& text) {
   return ok;
 }
 
+// Executable name of the window's process without ".exe" (for example
+// "msedge" or "WeChat"); empty when it cannot be read.
+std::string ProcessNameOfWindow(HWND hwnd) {
+  if (!hwnd) return std::string();
+  DWORD pid = 0;
+  GetWindowThreadProcessId(hwnd, &pid);
+  if (!pid) return std::string();
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return std::string();
+  wchar_t path[32768];
+  DWORD size = sizeof(path) / sizeof(path[0]);
+  std::wstring name;
+  if (QueryFullProcessImageNameW(process, 0, path, &size) && size > 0) {
+    std::wstring full(path, size);
+    size_t slash = full.find_last_of(L"\\/");
+    name = slash == std::wstring::npos ? full : full.substr(slash + 1);
+    if (name.size() > 4 &&
+        _wcsicmp(name.c_str() + name.size() - 4, L".exe") == 0) {
+      name.resize(name.size() - 4);
+    }
+  }
+  CloseHandle(process);
+  return Utf8FromUtf16(name.c_str());
+}
+
+// Title of the window (for a browser, the page title); empty when none.
+std::string WindowTitleUtf8(HWND hwnd) {
+  if (!hwnd) return std::string();
+  int len = GetWindowTextLengthW(hwnd);
+  if (len <= 0) return std::string();
+  std::wstring title(static_cast<size_t>(len) + 1, L'\0');
+  int got = GetWindowTextW(hwnd, &title[0], len + 1);
+  title.resize(got > 0 ? static_cast<size_t>(got) : 0);
+  return Utf8FromUtf16(title.c_str());
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -530,7 +566,14 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
 
   POINT cursor = {0, 0};
   GetCursorPos(&cursor);
-  auto reply = [&cursor](const std::wstring& text, const char* method) {
+  // Where the text came from (card origin): app name and window title only.
+  // LingoX's own windows report "LingoX"; Dart adds the page name.
+  const std::string origin_app =
+      target_is_ours ? std::string("LingoX") : ProcessNameOfWindow(target_root);
+  const std::string origin_title = WindowTitleUtf8(
+      target_is_ours ? (target_root ? target_root : hwnd) : target_root);
+  auto reply = [&cursor, &origin_app, &origin_title](const std::wstring& text,
+                                                     const char* method) {
     EncodableMap reply_map;
     reply_map[EncodableValue("text")] =
         EncodableValue(Utf8FromUtf16(text.c_str()));
@@ -539,6 +582,8 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
     reply_map[EncodableValue("y")] =
         EncodableValue(static_cast<int32_t>(cursor.y));
     reply_map[EncodableValue("method")] = EncodableValue(std::string(method));
+    reply_map[EncodableValue("app")] = EncodableValue(origin_app);
+    reply_map[EncodableValue("title")] = EncodableValue(origin_title);
     return EncodableValue(reply_map);
   };
   if (target_is_ours) {

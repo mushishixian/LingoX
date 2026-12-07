@@ -7,7 +7,9 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/tts_service.dart';
+import 'package:lingox/core/srs/easy_days.dart';
 import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/leech.dart';
 import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -35,12 +37,19 @@ class _UndoStep {
   final CardSchedule? previous;
   final String logId;
 
-  const _UndoStep(this.cardId, this.previous, this.logId);
+  /// The card before a leech action (tag / suspend) this answer caused.
+  final StudyCard? leechBefore;
+
+  const _UndoStep(
+    this.cardId,
+    this.previous,
+    this.logId, {
+    this.leechBefore,
+  });
 }
 
 class _CardReviewViewState extends State<CardReviewView> {
   static const _maxUndo = 50;
-  static const _maxDurationMs = 60000;
   static const _extraNewStep = 10;
 
   final _random = math.Random();
@@ -64,6 +73,12 @@ class _CardReviewViewState extends State<CardReviewView> {
   int? _pinnedId;
   int? _lastId;
   Timer? _dueTimer;
+  // Once-a-second tick, only running while the elapsed label or auto advance
+  // needs it (see _syncTicker). _tick notifies the label; _autoMs counts the
+  // time the current card has been shown (or its answer) while active.
+  Timer? _ticker;
+  final _tick = ValueNotifier<int>(0);
+  int _autoMs = 0;
 
   int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
@@ -94,6 +109,8 @@ class _CardReviewViewState extends State<CardReviewView> {
   void dispose() {
     _controller.removeListener(_onControllerChanged);
     _dueTimer?.cancel();
+    _ticker?.cancel();
+    _tick.dispose();
     _typeCtrl.dispose();
     _typeFocus.dispose();
     _keyFocus.dispose();
@@ -168,8 +185,13 @@ class _CardReviewViewState extends State<CardReviewView> {
   /// next one after an answer or an undo.
   void _rebuild({bool advance = false}) {
     final now = DateTime.now();
-    final queue = ReviewQueue.build(_cards, _settings, now);
-    final list = [...queue.learning, ...queue.review, ...queue.fresh];
+    final queue = ReviewQueue.build(
+      _cards,
+      _settings,
+      now,
+      scope: _settings.reviewScope,
+    );
+    final list = queue.order;
 
     StudyCard? pick;
     if (_pinnedId != null) pick = _byId(list, _pinnedId!);
@@ -187,8 +209,11 @@ class _CardReviewViewState extends State<CardReviewView> {
     }
     _pinnedId = null;
     _queue = queue;
-    _setCurrent(pick, now);
+    // After an answer or undo the card is shown again from its question side,
+    // even when it is picked again (a learning card due soon).
+    _setCurrent(pick, now, force: advance);
     _scheduleDueTimer(queue, now);
+    _syncTicker();
   }
 
   static StudyCard? _byId(List<StudyCard> list, int id) {
@@ -198,13 +223,14 @@ class _CardReviewViewState extends State<CardReviewView> {
     return null;
   }
 
-  void _setCurrent(StudyCard? card, DateTime now) {
-    if (card?.id != _current?.id) {
+  void _setCurrent(StudyCard? card, DateTime now, {bool force = false}) {
+    if (force || card?.id != _current?.id) {
       _revealed = false;
       _typedText = null;
       _typeCtrl.clear();
       _typeFocusPending = true;
       _shownAt = now;
+      _autoMs = 0;
       // Leaving the previous card (answer, undo, next) ends its speech.
       _stopReviewSpeech();
       if (card != null && _controller.settings.ttsAutoPlayReview) {
@@ -248,6 +274,8 @@ class _CardReviewViewState extends State<CardReviewView> {
           : null;
       _revealed = true;
     });
+    _autoMs = 0;
+    _syncTicker();
     _keyFocus.requestFocus();
     if (_controller.settings.ttsAutoPlayReview) {
       _speakSide(card, revealed: true);
@@ -259,6 +287,13 @@ class _CardReviewViewState extends State<CardReviewView> {
   /// that a tab switch (which rebuilds through TickerMode) retries it.
   void _scheduleTypeFocus(BuildContext context) {
     if (!_typeFocusPending || !_canTakeFocus(context)) return;
+    // Touch layouts: a new card never opens the keyboard; the user taps the
+    // field. (Revealing a card removes the field, so a run of typed cards
+    // cannot keep the focus here.)
+    if (LxScope.of(context).compact) {
+      _typeFocusPending = false;
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_typeFocusPending || _revealed) return;
       if (!_canTakeFocus(context)) return;
@@ -286,13 +321,19 @@ class _CardReviewViewState extends State<CardReviewView> {
       final base = _controller.settings;
       final repo = _controller.repository;
       final now = DateTime.now();
-      final scheduler = FsrsScheduler(FsrsConfig.fromSettings(base));
+      final scheduler = FsrsScheduler(
+        FsrsConfig.fromSettings(base),
+        dayLoad: DayLoad.fromCards(
+          _cards.where((c) => c.id != card.id),
+          dayStartHour: base.srsDayStartHour,
+        ),
+      );
       final result = scheduler.review(card.srs, rating, now);
       final logId = _newLogId(now);
-      final durationMs = now
-          .difference(_shownAt)
-          .inMilliseconds
-          .clamp(0, _maxDurationMs);
+      final durationMs = capAnswerDurationMs(
+        now.difference(_shownAt),
+        base.srsMaxAnswerSeconds,
+      );
       final saved = await repo.saveCardReview(
         card.id,
         schedule: result.schedule,
@@ -307,11 +348,29 @@ class _CardReviewViewState extends State<CardReviewView> {
         ),
       );
       if (!mounted) return;
-      _undoStack.add(_UndoStep(card.id, card.srs, logId));
+      var current = saved;
+      StudyCard? leechBefore;
+      if (saved != null &&
+          becameLeech(
+            before: card.srs,
+            after: result.schedule,
+            threshold: base.srsLeechThreshold,
+          )) {
+        final leeched = applyLeechAction(saved, action: base.srsLeechAction);
+        if (!identical(leeched, saved)) {
+          leechBefore = saved;
+          current = await repo.updateStudyCard(leeched);
+          if (!mounted) return;
+          _showLeechToast(base.srsLeechAction);
+        }
+      }
+      _undoStack.add(
+        _UndoStep(card.id, card.srs, logId, leechBefore: leechBefore),
+      );
       if (_undoStack.length > _maxUndo) _undoStack.removeAt(0);
       _lastId = card.id;
       _pinnedId = null;
-      _replaceCard(card.id, saved);
+      _replaceCard(card.id, current);
       _controller.notifyCardsChanged();
       setState(() => _rebuild(advance: true));
     } finally {
@@ -324,11 +383,18 @@ class _CardReviewViewState extends State<CardReviewView> {
     _busy = true;
     try {
       final step = _undoStack.removeLast();
-      final saved = await _controller.repository.undoCardReview(
+      final repo = _controller.repository;
+      var saved = await repo.undoCardReview(
         step.cardId,
         previous: step.previous,
         logId: step.logId,
       );
+      final before = step.leechBefore;
+      if (saved != null && before != null) {
+        saved = await repo.updateStudyCard(
+          saved.copyWith(tags: before.tags, suspended: before.suspended),
+        );
+      }
       if (!mounted) return;
       _replaceCard(step.cardId, saved);
       _pinnedId = step.cardId;
@@ -338,6 +404,76 @@ class _CardReviewViewState extends State<CardReviewView> {
     } finally {
       _busy = false;
     }
+  }
+
+  void _showLeechToast(String action) {
+    if (context.findAncestorStateOfType<FToasterState>() == null) return;
+    showFToast(
+      context: context,
+      title: Text(
+        action == 'suspend' ? '这张卡片多次遗忘，已暂停' : '这张卡片多次遗忘，已标记为难记',
+      ),
+    );
+  }
+
+  /// Starts the once-a-second tick when the elapsed label or auto advance
+  /// needs it; stops it otherwise (so idle views keep no timers).
+  void _syncTicker() {
+    final s = _controller.settings;
+    final autoOn = _revealed
+        ? s.srsAutoAnswerSeconds > 0
+        : s.srsAutoShowAnswerSeconds > 0;
+    final needed = mounted && _current != null && (s.srsShowTimer || autoOn);
+    if (needed) {
+      _ticker ??= Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  /// Auto advance runs only while this view is on screen and no dialog,
+  /// sheet or other route covers it.
+  bool _autoActive() {
+    if (!mounted) return false;
+    final route = ModalRoute.of(context);
+    return TickerMode.valuesOf(context).enabled &&
+        (route == null || route.isCurrent);
+  }
+
+  void _onTick() {
+    if (!mounted) return;
+    _tick.value++;
+    final card = _current;
+    if (card == null || !_autoActive()) return;
+    _autoMs += 1000;
+    if (_busy) return;
+    final s = _controller.settings;
+    if (!_revealed) {
+      final after = s.srsAutoShowAnswerSeconds;
+      if (after <= 0 || _autoMs < after * 1000) return;
+      // A typed answer that is not submitted yet keeps the card hidden.
+      if (_typingEnabled(card, _settings) && _typeCtrl.text.trim().isNotEmpty) {
+        return;
+      }
+      _reveal();
+    } else {
+      final after = s.srsAutoAnswerSeconds;
+      if (after <= 0 || _autoMs < after * 1000) return;
+      _answer(_autoRating(s.srsAutoAnswerAction));
+    }
+  }
+
+  static CardRating _autoRating(String action) => switch (action) {
+    'hard' => CardRating.hard,
+    'good' => CardRating.good,
+    _ => CardRating.again,
+  };
+
+  static String _formatElapsed(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final sec = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$sec';
   }
 
   Future<void> _editCurrent(StudyCard card) async {
@@ -725,6 +861,20 @@ class _CardReviewViewState extends State<CardReviewView> {
             ],
           ),
         ),
+        if (_controller.settings.srsShowTimer)
+          ValueListenableBuilder<int>(
+            valueListenable: _tick,
+            builder: (context, _, _) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                _formatElapsed(DateTime.now().difference(_shownAt)),
+                style: context.theme.typography.xs.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: lx.textMuted,
+                ),
+              ),
+            ),
+          ),
         LxIconAction(
           icon: FIcons.undo2,
           tooltip: '撤销',

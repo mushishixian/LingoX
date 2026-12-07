@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
@@ -11,6 +12,8 @@ import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/card_familiarity.dart';
+import 'package:lingox/features/cards/card_badges.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
@@ -46,6 +49,8 @@ class _CardsPageState extends State<CardsPage> {
   String _sourceFilter =
       'all'; // 'all' | 'chat' | 'translation' | 'query' | 'capture' | 'manual'
   String _syncFilter = 'all'; // 'all' | 'pending' | 'synced' | 'dirty'
+  String _kindFilter = 'all'; // 'all' | a kind from kCardKinds
+  CardFamiliarity? _familiarityFilter; // null = all (总卡片 tile)
   bool _loading = true;
 
   // 墨墨 batch add (only used when 墨墨 is configured).
@@ -435,6 +440,11 @@ class _CardsPageState extends State<CardsPage> {
       if (_ankiOn && _syncFilter != 'all' && c.ankiSyncStatus != _syncFilter) {
         return false;
       }
+      if (_kindFilter != 'all' && c.effectiveKind != _kindFilter) return false;
+      if (_familiarityFilter != null &&
+          cardFamiliarity(c) != _familiarityFilter) {
+        return false;
+      }
       if (q.isEmpty) return true;
       return c.front.toLowerCase().contains(q) ||
           c.back.toLowerCase().contains(q) ||
@@ -482,8 +492,25 @@ class _CardsPageState extends State<CardsPage> {
     _ => '手动',
   };
 
+  /// Kind chips: 全部类型 plus only the kinds that some card has.
+  List<(String, String)> get _kindOptions => [
+    ('all', '全部类型'),
+    for (final k in kCardKinds)
+      if (_kindCount(k) > 0) (k, cardKindLabel(k)),
+  ];
+
+  int _kindCount(String key) => key == 'all'
+      ? _cards.length
+      : _cards.where((c) => c.effectiveKind == key).length;
+
   int get _activeFilterCount =>
-      (_sourceFilter != 'all' ? 1 : 0) + (_ankiOn && _syncFilter != 'all' ? 1 : 0);
+      (_sourceFilter != 'all' ? 1 : 0) +
+      (_kindFilter != 'all' ? 1 : 0) +
+      (_ankiOn && _syncFilter != 'all' ? 1 : 0) +
+      (_familiarityFilter != null ? 1 : 0);
+
+  int _familiarityCount(CardFamiliarity g) =>
+      _cards.where((c) => cardFamiliarity(c) == g).length;
 
   int _sourceCount(String key) => key == 'all'
       ? _cards.length
@@ -496,7 +523,9 @@ class _CardsPageState extends State<CardsPage> {
   void _clearFilters() {
     setState(() {
       _sourceFilter = 'all';
+      _kindFilter = 'all';
       _syncFilter = 'all';
+      _familiarityFilter = null;
       _searchCtrl.clear();
     });
   }
@@ -566,6 +595,15 @@ class _CardsPageState extends State<CardsPage> {
     await _loadCards();
   }
 
+  /// Puts a suspended card back into the review queue.
+  Future<void> _unsuspendCard(StudyCard card) async {
+    await widget.controller.repository.updateStudyCard(
+      card.copyWith(suspended: false),
+    );
+    widget.controller.notifyCardsChanged();
+    await _loadCards();
+  }
+
   Future<void> _openFilterSheet() {
     return showLxSheet<void>(
       context,
@@ -580,6 +618,18 @@ class _CardsPageState extends State<CardsPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const LxSectionTitle('类型'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: _filterChips(
+                  _kindOptions,
+                  selected: _kindFilter,
+                  countOf: _kindCount,
+                  onPick: (v) => update(() => _kindFilter = v),
+                ),
+              ),
+              const SizedBox(height: 16),
               const LxSectionTitle('来源'),
               Wrap(
                 spacing: 8,
@@ -614,7 +664,9 @@ class _CardsPageState extends State<CardsPage> {
                       ? null
                       : () => update(() {
                           _sourceFilter = 'all';
+                          _kindFilter = 'all';
                           _syncFilter = 'all';
+                          _familiarityFilter = null;
                         }),
                   child: const Text('重置'),
                 ),
@@ -903,16 +955,59 @@ class _CardsPageState extends State<CardsPage> {
     final lx = LxColors.of(context);
     final pendingCount = _syncCount('pending');
     final syncedCount = _syncCount('synced');
-    final stats = LxStatRow(
-      tiles: [
-        LxStatTile(label: '总卡片', value: '${_cards.length}'),
+    final stats = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LxStatRow(
+          tiles: [
+            LxStatTile(
+              label: '总卡片',
+              value: '${_cards.length}',
+              selected: _familiarityFilter == null,
+              onTap: () => setState(() => _familiarityFilter = null),
+            ),
+            for (final g in CardFamiliarity.values)
+              LxStatTile(
+                label: g.labelZh,
+                value: '${_familiarityCount(g)}',
+                tone: switch (g) {
+                  CardFamiliarity.unfamiliar => lx.danger,
+                  CardFamiliarity.learning => lx.accent,
+                  CardFamiliarity.mastered => lx.success,
+                },
+                selected: _familiarityFilter == g,
+                onTap: () => setState(
+                  () => _familiarityFilter = _familiarityFilter == g ? null : g,
+                ),
+              ),
+          ],
+        ),
         if (_ankiOn) ...[
-          LxStatTile(
-            label: '待同步',
-            value: '$pendingCount',
-            tone: pendingCount > 0 ? lx.warning : null,
+          const SizedBox(height: 8),
+          LxStatRow(
+            tiles: [
+              LxStatTile(
+                label: '待同步',
+                value: '$pendingCount',
+                dense: true,
+                tone: pendingCount > 0 ? lx.warning : null,
+                selected: _syncFilter == 'pending',
+                onTap: () => setState(
+                  () => _syncFilter = _syncFilter == 'pending' ? 'all' : 'pending',
+                ),
+              ),
+              LxStatTile(
+                label: '已同步',
+                value: '$syncedCount',
+                dense: true,
+                tone: lx.success,
+                selected: _syncFilter == 'synced',
+                onTap: () => setState(
+                  () => _syncFilter = _syncFilter == 'synced' ? 'all' : 'synced',
+                ),
+              ),
+            ],
           ),
-          LxStatTile(label: '已同步', value: '$syncedCount', tone: lx.success),
         ],
       ],
     );
@@ -952,6 +1047,14 @@ class _CardsPageState extends State<CardsPage> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             SizedBox(width: 320, child: _buildSearchField()),
+            LxChipBar(
+              children: _filterChips(
+                _kindOptions,
+                selected: _kindFilter,
+                countOf: _kindCount,
+                onPick: (v) => setState(() => _kindFilter = v),
+              ),
+            ),
             LxChipBar(
               children: _filterChips(
                 _sourceOptions,
@@ -1013,14 +1116,24 @@ class _CardsPageState extends State<CardsPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  card.category.labelZh,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: typography.xs.copyWith(
-                    color: lx.textSubtle,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  children: [
+                    CardKindBadge(kind: card.effectiveKind),
+                    const SizedBox(width: 6),
+                    cardFamiliarityBadgeFor(card),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        card.category.labelZh,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.xs.copyWith(
+                          color: lx.textSubtle,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Text(
@@ -1075,6 +1188,10 @@ class _CardsPageState extends State<CardsPage> {
                     ),
                     const SizedBox(width: 6),
                     _buildSrsTag(context, card),
+                    if (card.suspended) ...[
+                      const SizedBox(width: 6),
+                      _Tag(label: '暂停', fg: lx.warning, bg: lx.warningSoft),
+                    ],
                     if (_ankiOn) ...[
                       const SizedBox(width: 6),
                       Flexible(
@@ -1093,6 +1210,12 @@ class _CardsPageState extends State<CardsPage> {
                 tooltip: '编辑',
                 onPress: () => _showCardEditor(existing: card),
               ),
+              if (card.suspended)
+                LxIconAction(
+                  icon: FIcons.play,
+                  tooltip: '恢复',
+                  onPress: () => _unsuspendCard(card),
+                ),
               LxIconAction(
                 icon: FIcons.trash2,
                 tooltip: '删除',

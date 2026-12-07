@@ -205,7 +205,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Anki Note ID'), findsOneWidget);
     expect(find.text('创建时间'), findsOneWidget);
-    expect(find.text('更新时间'), findsOneWidget);
+    expect(find.text('修改时间'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

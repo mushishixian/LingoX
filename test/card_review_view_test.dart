@@ -475,6 +475,27 @@ void main() {
       expect(fieldFocused(tester), isTrue);
     });
 
+    testWidgets('phone: a typing card does not take the focus on show', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+      ]);
+      await _pump(tester, controller, size: _phone);
+      expect(find.byType(EditableText), findsOneWidget);
+      expect(fieldFocused(tester), isFalse);
+    });
+
+    testWidgets('phone: tapping the typing field focuses it', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
+      ]);
+      await _pump(tester, controller, size: _phone);
+      await tester.tap(find.byType(EditableText));
+      await tester.pump();
+      expect(fieldFocused(tester), isTrue);
+    });
+
     testWidgets('a card without typing leaves no field focused', (
       tester,
     ) async {

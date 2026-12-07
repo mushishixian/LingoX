@@ -1,4 +1,5 @@
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 
@@ -10,6 +11,9 @@ class CaptureCardDraft {
     required this.back,
     this.typingAnswer,
     required this.category,
+    this.kind,
+    this.source = 'capture',
+    this.originContext = '',
   });
 
   /// Markdown (rendered by LxMarkdown).
@@ -20,11 +24,23 @@ class CaptureCardDraft {
   final String? typingAnswer;
   final WritingIssueCategory category;
 
+  /// Card kind (see `kCardKinds`); null = inferred when saved.
+  final String? kind;
+
+  /// Saved as `source`: 'capture' (划词翻译) or 'query' (AI查询 popup).
+  final String source;
+
+  /// The text the card came from (the AI query), when known.
+  final String originContext;
+
   Map<String, dynamic> toJson() => {
     'front': front,
     'back': back,
     'typingAnswer': typingAnswer,
     'category': category.name,
+    'kind': kind,
+    'source': source,
+    'originContext': originContext,
   };
 
   factory CaptureCardDraft.fromJson(Map<String, dynamic> m) {
@@ -34,8 +50,32 @@ class CaptureCardDraft {
       back: m['back'] as String? ?? '',
       typingAnswer: (typing == null || typing.isEmpty) ? null : typing,
       category: WritingIssueCategory.fromString(m['category'] as String?),
+      kind: m['kind'] is String && kCardKinds.contains(m['kind'])
+          ? m['kind'] as String
+          : null,
+      source: m['source'] as String? ?? 'capture',
+      originContext: m['originContext'] as String? ?? '',
     );
   }
+}
+
+/// Display name of a source app from its exe name (without .exe). Unknown
+/// names are shown as they are.
+String captureOriginAppLabel(String exe) {
+  const names = {
+    'msedge': 'Microsoft Edge',
+    'chrome': 'Google Chrome',
+    'firefox': 'Firefox',
+    'WeChat': '微信',
+    'Weixin': '微信',
+    'QQ': 'QQ',
+    'WINWORD': 'Microsoft Word',
+    'POWERPNT': 'Microsoft PowerPoint',
+    'AcroRd32': 'Adobe Acrobat',
+    'Code': 'VS Code',
+    'Notepad': '记事本',
+  };
+  return names[exe] ?? exe;
 }
 
 /// Builds the card for a translation result.
@@ -53,6 +93,7 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
       front: t.source,
       back: translation,
       category: WritingIssueCategory.other,
+      kind: 'sentence',
     );
   }
 
@@ -69,6 +110,7 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
       back: _joinBlocks([translation, senses, example, note]),
       typingAnswer: typing,
       category: WritingIssueCategory.vocabulary,
+      kind: textCardKind(t.source),
     );
   }
 
@@ -83,6 +125,7 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
       note,
     ]),
     category: WritingIssueCategory.vocabulary,
+    kind: textCardKind(t.source),
   );
 }
 
@@ -123,6 +166,7 @@ CaptureCardDraft captureCardDraftFromDict(
       note,
     ]),
     category: WritingIssueCategory.vocabulary,
+    kind: textCardKind(entry.word),
   );
 }
 

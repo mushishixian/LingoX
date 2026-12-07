@@ -3,6 +3,7 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/phrases/phrase_card.dart';
 import 'package:lingox/core/phrases/phrase_catalog.dart';
 import 'package:lingox/core/phrases/phrase_models.dart';
+import 'package:lingox/core/phrases/phrase_similar.dart';
 import 'package:lingox/core/practice/practice_cards.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -47,6 +48,7 @@ class PhrasesBrowseView extends StatelessWidget {
         controller: controller,
         item: item,
         related: relatedPhrases(item, items),
+        catalog: items,
         progress: p,
         onProgress: onP,
         cardAdded: cardAdded,
@@ -151,6 +153,7 @@ class PhraseDetailPage extends StatefulWidget {
     required this.controller,
     required this.item,
     required this.related,
+    required this.catalog,
     required this.progress,
     required this.onProgress,
     this.cardAdded = false,
@@ -160,6 +163,9 @@ class PhraseDetailPage extends StatefulWidget {
   final AppController controller;
   final PhraseItem item;
   final List<PhraseItem> related;
+
+  /// The whole catalog, for the similar phrases (相似短语).
+  final List<PhraseItem> catalog;
   final PracticeProgress? progress;
   final ValueChanged<PracticeProgress> onProgress;
   final bool cardAdded;
@@ -189,6 +195,27 @@ class _PhraseDetailPageState extends State<PhraseDetailPage> {
     _saved(saved);
   }
 
+  /// Opens another phrase's page, with its own progress and card state.
+  Future<void> _openSimilar(PhraseItem other) async {
+    final progress = await _repo.listPhraseProgress();
+    final ids = await phraseCardItemIds(_repo);
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => PhraseDetailPage(
+          controller: widget.controller,
+          item: other,
+          related: relatedPhrases(other, widget.catalog),
+          catalog: widget.catalog,
+          progress: progress.where((p) => p.itemId == other.id).firstOrNull,
+          onProgress: widget.onProgress,
+          cardAdded: ids.contains(other.id),
+          onCardAdded: widget.onCardAdded,
+        ),
+      ),
+    );
+  }
+
   Future<void> _addCard() async {
     try {
       final result = await addPhraseCard(_repo, widget.item);
@@ -212,6 +239,7 @@ class _PhraseDetailPageState extends State<PhraseDetailPage> {
     final pad = compact ? 16.0 : 28.0;
     final item = widget.item;
     final starred = _progress?.starred ?? false;
+    final similar = similarPhrases(item, widget.catalog).take(8).toList();
 
     return ColoredBox(
       color: lx.canvas,
@@ -263,6 +291,16 @@ class _PhraseDetailPageState extends State<PhraseDetailPage> {
                               related: widget.related,
                             ),
                           ),
+                          if (similar.isNotEmpty) ...[
+                            const SizedBox(height: LxSpace.lg),
+                            LxCard(
+                              padding: const EdgeInsets.all(LxSpace.lg),
+                              child: PhraseSimilarSection(
+                                items: similar,
+                                onOpen: _openSimilar,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: LxSpace.xl),
                           FButton(
                             variant: FButtonVariant.outline,
