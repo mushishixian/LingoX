@@ -14,6 +14,10 @@ import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 
+/// A card already in the study cards, found by its front. [id] is null for a
+/// card that is still waiting in the Android inbox.
+typedef CaptureSavedCard = ({int? id, String front, String createdAt});
+
 /// The 划词翻译 popup body. It fills the space it is given: the header and
 /// action bar stay fixed and the result scrolls.
 class CapturePopup extends StatefulWidget {
@@ -24,6 +28,7 @@ class CapturePopup extends StatefulWidget {
     required this.initialText,
     required this.onClose,
     required this.onSaveCard,
+    this.onFindCard,
     this.onOpenInQuery,
     this.onPinChanged,
     this.onDragStart,
@@ -41,6 +46,9 @@ class CapturePopup extends StatefulWidget {
   final String initialText;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Looks up a card with the same front as the draft. Null skips the check.
+  final Future<CaptureSavedCard?> Function(String front)? onFindCard;
 
   /// Null hides 深入查询.
   final void Function(String text)? onOpenInQuery;
@@ -67,13 +75,17 @@ class _CapturePopupState extends State<CapturePopup> {
 
   /// Bumped by every request; a response from an older request is dropped.
   int _requestId = 0;
+
   /// The text of the current request, trimmed.
   String _requestText = '';
+
   /// Dictionary and AI-only states: the first lookup (or the AI call when
   /// there is no dictionary hit) is in flight.
   bool _loading = false;
+
   /// The AI call is in flight (shown under a dictionary hit).
   bool _aiLoading = false;
+
   /// The AI was asked for the current text, so 'AI 详解' is no longer offered.
   bool _aiAsked = false;
   bool _failed = false;
@@ -86,6 +98,11 @@ class _CapturePopupState extends State<CapturePopup> {
   bool _copied = false;
   bool _saving = false;
   bool _saved = false;
+
+  /// The draft's front is already a card: found by [onFindCard] or refused as
+  /// a duplicate on save. [_existing] gives the date when it is known.
+  bool _inCards = false;
+  CaptureSavedCard? _existing;
 
   @override
   void initState() {
@@ -132,7 +149,37 @@ class _CapturePopupState extends State<CapturePopup> {
     _copied = false;
     _saving = false;
     _saved = false;
+    _inCards = false;
+    _existing = null;
     _fetch(id, text);
+  }
+
+  /// The card the popup would save for the current result, or null.
+  CaptureCardDraft? get _draft {
+    final dict = _dict;
+    final result = _result;
+    if (dict != null) return captureCardDraftFromDict(dict, ai: result);
+    if (result != null) return captureCardDraft(result);
+    return null;
+  }
+
+  /// Checks whether the draft's front is already a card. A reply for an older
+  /// request ([id]) is dropped.
+  Future<void> _checkExisting(int id) async {
+    final find = widget.onFindCard;
+    final front = _draft?.front.trim() ?? '';
+    if (find == null || front.isEmpty) return;
+    CaptureSavedCard? card;
+    try {
+      card = await find(front);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || id != _requestId) return;
+    setState(() {
+      _existing = card;
+      _inCards = card != null || _inCards;
+    });
   }
 
   Future<CaptureTranslation?> _callAi(String text) async {
@@ -172,6 +219,7 @@ class _CapturePopupState extends State<CapturePopup> {
       _loading = false;
     });
     if (widget.settings.captureAutoCopy) _copy();
+    unawaited(_checkExisting(id));
   }
 
   /// Calls the AI for the current request and shows the result when it
@@ -192,6 +240,7 @@ class _CapturePopupState extends State<CapturePopup> {
       _unconfigured = result == null && !_aiReady;
     });
     if (result != null && widget.settings.captureAutoCopy) _copy();
+    if (result != null) unawaited(_checkExisting(id));
   }
 
   /// 'AI 详解' under a dictionary hit: offered once per text when AI is set up.
@@ -268,24 +317,23 @@ class _CapturePopupState extends State<CapturePopup> {
   }
 
   Future<void> _save() async {
-    final dict = _dict;
-    final result = _result;
-    if (_saving || _saved) return;
-    final CaptureCardDraft draft;
-    if (dict != null) {
-      draft = captureCardDraftFromDict(dict, ai: result);
-    } else if (result != null) {
-      draft = captureCardDraft(result);
-    } else {
-      return;
-    }
+    if (_saving || _saved || _inCards) return;
+    final draft = _draft;
+    if (draft == null) return;
     final id = _requestId;
     setState(() => _saving = true);
     try {
       await widget.onSaveCard(draft);
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
+      if (_isDuplicateError(e)) {
+        if (id == _requestId) {
+          setState(() => _inCards = true);
+          unawaited(_checkExisting(id));
+        }
+        return;
+      }
       showFToast(context: context, title: const Text('加入卡片失败'));
       return;
     }
@@ -294,6 +342,26 @@ class _CapturePopupState extends State<CapturePopup> {
       _saving = false;
       if (id == _requestId) _saved = true;
     });
+  }
+
+  /// The save was refused because the card already exists (the native relay
+  /// passes it back as a PlatformException with code 'DUPLICATE').
+  static bool _isDuplicateError(Object e) =>
+      e is PlatformException && e.code == 'DUPLICATE';
+
+  /// '今天', '昨天', or 'M月D日' (with the year when it is not this year), in
+  /// local time. Null when [createdAt] does not parse.
+  static String? _addedOn(String createdAt) {
+    final date = DateTime.tryParse(createdAt)?.toLocal();
+    if (date == null) return null;
+    final now = DateTime.now();
+    final day = DateTime(date.year, date.month, date.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return '今天';
+    if (diff == 1) return '昨天';
+    final md = '${date.month}月${date.day}日';
+    return date.year == now.year ? md : '${date.year}年$md';
   }
 
   /// Enter translates; Shift+Enter inserts a newline. Enter during IME
@@ -745,7 +813,13 @@ class _CapturePopupState extends State<CapturePopup> {
 
   Widget _actionBar() {
     final hasResult = _hasResult;
+    final inCards = _saved || _inCards;
+    final addedOn = _existing == null ? null : _addedOn(_existing!.createdAt);
+    final muted = context.theme.typography.xs.copyWith(
+      color: LxColors.of(context).textSubtle,
+    );
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         FButton(
           size: FButtonSizeVariant.sm,
@@ -758,12 +832,28 @@ class _CapturePopupState extends State<CapturePopup> {
         const SizedBox(width: 8),
         FButton(
           size: FButtonSizeVariant.sm,
-          variant: _saved ? FButtonVariant.outline : FButtonVariant.primary,
+          variant: inCards ? FButtonVariant.outline : FButtonVariant.primary,
           mainAxisSize: MainAxisSize.min,
-          prefix: Icon(_saved ? FIcons.check : FIcons.bookPlus),
-          onPress: (!hasResult || _saving || _saved) ? null : _save,
-          child: Text(_saved ? '已加入' : (_saving ? '加入中…' : '加入卡片')),
+          prefix: Icon(inCards ? FIcons.check : FIcons.bookPlus),
+          onPress: (!hasResult || _saving || inCards) ? null : _save,
+          child: Text(
+            _saved
+                ? '已加入'
+                : _inCards
+                ? '已在卡片中'
+                : (_saving ? '加入中…' : '加入卡片'),
+          ),
         ),
+        if (addedOn != null) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '已于 $addedOn 加入',
+              style: muted,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
         if (widget.onOpenInQuery != null) ...[
           const SizedBox(width: 8),
           FButton(

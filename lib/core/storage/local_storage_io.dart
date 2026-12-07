@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:sqlite3/sqlite3.dart' as raw;
 
 import 'local_state_format.dart';
 import 'local_store.dart';
@@ -385,6 +387,72 @@ Future<String?> readStoredSettingsJson() async {
   }
 }
 
+/// The Android capture inbox file, in the same folder as the database (see
+/// lib/features/capture/capture_inbox_io.dart, which writes it).
+const _captureInboxName = 'capture_inbox.json';
+
+/// A card with the same front as a 划词翻译 draft, for the Android popup's
+/// duplicate check. [id] is null for a card still waiting in the inbox.
+typedef StoredCardMatch = ({int? id, String front, String createdAt});
+
+/// Finds the card whose front matches [front] (see [studyCardFrontKey]). The
+/// cards table is read first, then the capture inbox, so a card the popup
+/// saved a moment ago counts too. Read only; null when there is none or
+/// nothing can be read.
+Future<StoredCardMatch?> findStoredCardByFront(String front) async {
+  final key = studyCardFrontKey(front);
+  if (key.isEmpty) return null;
+  final dir = localDataDirectory();
+  final dbPath = p.join(dir, kLocalDbFileName);
+  if (File(dbPath).existsSync()) {
+    try {
+      final db = raw.sqlite3.open(dbPath, mode: raw.OpenMode.readOnly);
+      try {
+        for (final row in db.select('SELECT json FROM cards')) {
+          final card = jsonDecode(row['json'] as String);
+          if (card is! Map) continue;
+          final cardFront = card['front'];
+          if (cardFront is! String || studyCardFrontKey(cardFront) != key) {
+            continue;
+          }
+          return (
+            id: (card['id'] as num?)?.toInt(),
+            front: cardFront,
+            createdAt: card['createdAt'] as String? ?? '',
+          );
+        }
+      } finally {
+        db.close();
+      }
+    } catch (e) {
+      debugPrint('[storage] cards unreadable from $dbPath: $e');
+    }
+  }
+  for (final name in [_captureInboxName, '$_captureInboxName.importing']) {
+    try {
+      final file = File(p.join(dir, name));
+      if (!file.existsSync()) continue;
+      final entries = jsonDecode(file.readAsStringSync());
+      if (entries is! List) continue;
+      for (final entry in entries) {
+        if (entry is! Map) continue;
+        final entryFront = entry['front'];
+        if (entryFront is! String || studyCardFrontKey(entryFront) != key) {
+          continue;
+        }
+        return (
+          id: null,
+          front: entryFront,
+          createdAt: entry['savedAt'] as String? ?? '',
+        );
+      }
+    } catch (_) {
+      // Unreadable inbox: nothing to match.
+    }
+  }
+  return null;
+}
+
 /// The export of all local data in the JSON backup format, so old and new
 /// backups are interchangeable.
 String exportLocalStateJson() {
@@ -448,9 +516,7 @@ void _pruneDatabaseBackups(String dir) {
           .toList()
         ..sort();
   if (backups.length <= kKeepDatabaseBackups) return;
-  for (final name in backups.take(
-    backups.length - kKeepDatabaseBackups,
-  )) {
+  for (final name in backups.take(backups.length - kKeepDatabaseBackups)) {
     try {
       File(p.join(dir, name)).deleteSync();
     } catch (e) {

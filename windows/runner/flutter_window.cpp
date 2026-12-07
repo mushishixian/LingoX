@@ -434,6 +434,12 @@ bool FlutterWindow::OnCreate() {
         invoke_main("onPopupSaveQuery", EncodableValue(record),
                     std::move(result));
       };
+  handlers.on_find_card =
+      [invoke_main](const std::string& front,
+                    std::unique_ptr<CapturePopupWindow::Result> result) {
+        invoke_main("onPopupFindCard", EncodableValue(front),
+                    std::move(result));
+      };
   handlers.on_open_in_query = [this](const std::string& text,
                                      std::optional<int64_t> record_id) {
     OpenInQuery(text, record_id);

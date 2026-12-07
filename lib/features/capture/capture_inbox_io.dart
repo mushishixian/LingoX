@@ -88,14 +88,18 @@ Future<int> importCaptureInbox(
       continue; // malformed entry
     }
     if (draft.front.trim().isEmpty) continue;
-    await repo.addStudyCard(
-      source: 'capture',
-      sourceLabel: '划词翻译',
-      category: draft.category,
-      front: draft.front,
-      back: draft.back,
-      typingAnswer: draft.typingAnswer,
-    );
+    try {
+      await repo.addStudyCard(
+        source: 'capture',
+        sourceLabel: '划词翻译',
+        category: draft.category,
+        front: draft.front,
+        back: draft.back,
+        typingAnswer: draft.typingAnswer,
+      );
+    } on DuplicateStudyCardException {
+      continue; // already a card; drop the entry silently
+    }
     count++;
   }
   return count;

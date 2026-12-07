@@ -124,36 +124,66 @@ String formatAccelerator({
 }
 
 final Map<LogicalKeyboardKey, String> _logicalKeyNames = {
-  LogicalKeyboardKey.keyA: 'A', LogicalKeyboardKey.keyB: 'B',
-  LogicalKeyboardKey.keyC: 'C', LogicalKeyboardKey.keyD: 'D',
-  LogicalKeyboardKey.keyE: 'E', LogicalKeyboardKey.keyF: 'F',
-  LogicalKeyboardKey.keyG: 'G', LogicalKeyboardKey.keyH: 'H',
-  LogicalKeyboardKey.keyI: 'I', LogicalKeyboardKey.keyJ: 'J',
-  LogicalKeyboardKey.keyK: 'K', LogicalKeyboardKey.keyL: 'L',
-  LogicalKeyboardKey.keyM: 'M', LogicalKeyboardKey.keyN: 'N',
-  LogicalKeyboardKey.keyO: 'O', LogicalKeyboardKey.keyP: 'P',
-  LogicalKeyboardKey.keyQ: 'Q', LogicalKeyboardKey.keyR: 'R',
-  LogicalKeyboardKey.keyS: 'S', LogicalKeyboardKey.keyT: 'T',
-  LogicalKeyboardKey.keyU: 'U', LogicalKeyboardKey.keyV: 'V',
-  LogicalKeyboardKey.keyW: 'W', LogicalKeyboardKey.keyX: 'X',
-  LogicalKeyboardKey.keyY: 'Y', LogicalKeyboardKey.keyZ: 'Z',
-  LogicalKeyboardKey.digit0: '0', LogicalKeyboardKey.digit1: '1',
-  LogicalKeyboardKey.digit2: '2', LogicalKeyboardKey.digit3: '3',
-  LogicalKeyboardKey.digit4: '4', LogicalKeyboardKey.digit5: '5',
-  LogicalKeyboardKey.digit6: '6', LogicalKeyboardKey.digit7: '7',
-  LogicalKeyboardKey.digit8: '8', LogicalKeyboardKey.digit9: '9',
-  LogicalKeyboardKey.f1: 'F1', LogicalKeyboardKey.f2: 'F2',
-  LogicalKeyboardKey.f3: 'F3', LogicalKeyboardKey.f4: 'F4',
-  LogicalKeyboardKey.f5: 'F5', LogicalKeyboardKey.f6: 'F6',
-  LogicalKeyboardKey.f7: 'F7', LogicalKeyboardKey.f8: 'F8',
-  LogicalKeyboardKey.f9: 'F9', LogicalKeyboardKey.f10: 'F10',
-  LogicalKeyboardKey.f11: 'F11', LogicalKeyboardKey.f12: 'F12',
-  LogicalKeyboardKey.f13: 'F13', LogicalKeyboardKey.f14: 'F14',
-  LogicalKeyboardKey.f15: 'F15', LogicalKeyboardKey.f16: 'F16',
-  LogicalKeyboardKey.f17: 'F17', LogicalKeyboardKey.f18: 'F18',
-  LogicalKeyboardKey.f19: 'F19', LogicalKeyboardKey.f20: 'F20',
-  LogicalKeyboardKey.f21: 'F21', LogicalKeyboardKey.f22: 'F22',
-  LogicalKeyboardKey.f23: 'F23', LogicalKeyboardKey.f24: 'F24',
+  LogicalKeyboardKey.keyA: 'A',
+  LogicalKeyboardKey.keyB: 'B',
+  LogicalKeyboardKey.keyC: 'C',
+  LogicalKeyboardKey.keyD: 'D',
+  LogicalKeyboardKey.keyE: 'E',
+  LogicalKeyboardKey.keyF: 'F',
+  LogicalKeyboardKey.keyG: 'G',
+  LogicalKeyboardKey.keyH: 'H',
+  LogicalKeyboardKey.keyI: 'I',
+  LogicalKeyboardKey.keyJ: 'J',
+  LogicalKeyboardKey.keyK: 'K',
+  LogicalKeyboardKey.keyL: 'L',
+  LogicalKeyboardKey.keyM: 'M',
+  LogicalKeyboardKey.keyN: 'N',
+  LogicalKeyboardKey.keyO: 'O',
+  LogicalKeyboardKey.keyP: 'P',
+  LogicalKeyboardKey.keyQ: 'Q',
+  LogicalKeyboardKey.keyR: 'R',
+  LogicalKeyboardKey.keyS: 'S',
+  LogicalKeyboardKey.keyT: 'T',
+  LogicalKeyboardKey.keyU: 'U',
+  LogicalKeyboardKey.keyV: 'V',
+  LogicalKeyboardKey.keyW: 'W',
+  LogicalKeyboardKey.keyX: 'X',
+  LogicalKeyboardKey.keyY: 'Y',
+  LogicalKeyboardKey.keyZ: 'Z',
+  LogicalKeyboardKey.digit0: '0',
+  LogicalKeyboardKey.digit1: '1',
+  LogicalKeyboardKey.digit2: '2',
+  LogicalKeyboardKey.digit3: '3',
+  LogicalKeyboardKey.digit4: '4',
+  LogicalKeyboardKey.digit5: '5',
+  LogicalKeyboardKey.digit6: '6',
+  LogicalKeyboardKey.digit7: '7',
+  LogicalKeyboardKey.digit8: '8',
+  LogicalKeyboardKey.digit9: '9',
+  LogicalKeyboardKey.f1: 'F1',
+  LogicalKeyboardKey.f2: 'F2',
+  LogicalKeyboardKey.f3: 'F3',
+  LogicalKeyboardKey.f4: 'F4',
+  LogicalKeyboardKey.f5: 'F5',
+  LogicalKeyboardKey.f6: 'F6',
+  LogicalKeyboardKey.f7: 'F7',
+  LogicalKeyboardKey.f8: 'F8',
+  LogicalKeyboardKey.f9: 'F9',
+  LogicalKeyboardKey.f10: 'F10',
+  LogicalKeyboardKey.f11: 'F11',
+  LogicalKeyboardKey.f12: 'F12',
+  LogicalKeyboardKey.f13: 'F13',
+  LogicalKeyboardKey.f14: 'F14',
+  LogicalKeyboardKey.f15: 'F15',
+  LogicalKeyboardKey.f16: 'F16',
+  LogicalKeyboardKey.f17: 'F17',
+  LogicalKeyboardKey.f18: 'F18',
+  LogicalKeyboardKey.f19: 'F19',
+  LogicalKeyboardKey.f20: 'F20',
+  LogicalKeyboardKey.f21: 'F21',
+  LogicalKeyboardKey.f22: 'F22',
+  LogicalKeyboardKey.f23: 'F23',
+  LogicalKeyboardKey.f24: 'F24',
   LogicalKeyboardKey.space: 'Space',
   LogicalKeyboardKey.backquote: '`',
   LogicalKeyboardKey.minus: '-',
@@ -200,8 +230,8 @@ String displayAccelerator(String accelerator) {
 /// Native Windows capture layer: global hotkeys, selection capture and the
 /// separate popup window, served by the `lingox/capture` channel in
 /// windows/runner/flutter_window.cpp. Every method is a no-op on other
-/// platforms and swallows platform errors (except [onPopupSaveCard], whose
-/// errors are passed back to native).
+/// platforms and swallows platform errors (except [onPopupSaveCard] and
+/// [onPopupSaveQuery], whose errors are passed back to native).
 abstract final class CaptureChannel {
   static const MethodChannel _channel = MethodChannel('lingox/capture');
 
@@ -225,6 +255,11 @@ abstract final class CaptureChannel {
   /// JSON. Completes with the saved record's id; a thrown error is returned
   /// to the popup as a failed save. Set by CaptureService.
   static Future<int> Function(String recordJson)? onPopupSaveQuery;
+
+  /// Handles the popup's duplicate check. [front] is the draft front. Completes
+  /// with a map {id, front, createdAt} of the card with that front, or null.
+  /// Set by CaptureService.
+  static Future<Map<String, Object?>?> Function(String front)? onPopupFindCard;
 
   static bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -305,6 +340,8 @@ abstract final class CaptureChannel {
         }
         try {
           await handler(call.arguments as String);
+        } on PlatformException {
+          rethrow; // e.g. DUPLICATE: the popup tells it apart by code.
         } catch (e) {
           throw PlatformException(code: 'save_failed', message: '$e');
         }
@@ -318,9 +355,15 @@ abstract final class CaptureChannel {
         }
         try {
           return await handler(call.arguments as String);
+        } on PlatformException {
+          rethrow;
         } catch (e) {
           throw PlatformException(code: 'save_failed', message: '$e');
         }
+      case 'onPopupFindCard':
+        final handler = onPopupFindCard;
+        if (handler == null) return null;
+        return handler(call.arguments as String);
     }
     return null;
   }

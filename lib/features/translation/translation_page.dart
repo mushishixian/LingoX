@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -792,23 +793,31 @@ class _TranslationPageState extends State<TranslationPage> {
 
   Future<void> _saveAllSetIssues(List<_SetItem> set) async {
     var total = 0;
+    var skipped = 0;
     for (final item in set) {
       final r = item.result;
       if (r == null) continue;
       for (final issue in r.issues) {
         if (_isIssueAdded(issue)) continue;
-        await _addCardFor(
+        final added = await _addCardFor(
           issue,
           sourceText: item.prompt.source,
           direction: item.prompt.direction,
         );
-        total++;
+        if (added) {
+          total++;
+        } else {
+          skipped++;
+        }
       }
     }
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
     if (total == 0) {
-      showFToast(context: context, title: const Text('这些问答均已加入卡片'));
+      showFToast(
+        context: context,
+        title: Text(skipped == 0 ? '这些问答均已加入卡片' : '这些卡片都已存在'),
+      );
       return;
     }
     setState(() {});
@@ -1298,27 +1307,34 @@ class _TranslationPageState extends State<TranslationPage> {
 
   /// Stores one issue as a study card. [sourceText] and [direction] default to
   /// the single-question view; 题组 items pass their own.
-  Future<void> _addCardFor(
+  /// Returns false when a card with the same front already existed.
+  Future<bool> _addCardFor(
     WritingIssue issue, {
     required String sourceText,
     required String direction,
   }) async {
     final qa = ensureIssueQa(issue);
-    await widget.controller.repository.addStudyCard(
-      source: 'translation',
-      sourceLabel: sourceText,
-      category: issue.category,
-      front: qa.question,
-      back: qa.answer,
-      typingAnswer: qa.typingAnswer,
-      originalText: issue.original,
-      suggestionText: issue.suggestion,
-      tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
-    );
+    var added = true;
+    try {
+      await widget.controller.repository.addStudyCard(
+        source: 'translation',
+        sourceLabel: sourceText,
+        category: issue.category,
+        front: qa.question,
+        back: qa.answer,
+        typingAnswer: qa.typingAnswer,
+        originalText: issue.original,
+        suggestionText: issue.suggestion,
+        tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+      );
+    } on DuplicateStudyCardException {
+      added = false;
+    }
     _addedIssueKeys.add(_issueKey(issue));
     if (qa.question.trim().isNotEmpty) {
       _addedIssueKeys.add(qa.question.trim());
     }
+    return added;
   }
 
   Future<void> _saveIssueAsCard(
@@ -1327,7 +1343,7 @@ class _TranslationPageState extends State<TranslationPage> {
     String? direction,
   }) async {
     if (_isIssueAdded(issue)) return;
-    await _addCardFor(
+    final added = await _addCardFor(
       issue,
       sourceText: sourceText ?? _sourceController.text.trim(),
       direction: direction ?? _direction,
@@ -1335,6 +1351,10 @@ class _TranslationPageState extends State<TranslationPage> {
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {});
+    if (!added) {
+      showFToast(context: context, title: const Text('卡片已存在'));
+      return;
+    }
     showFToast(
       context: context,
       title: const Text('已收入卡片整理'),
@@ -1357,19 +1377,30 @@ class _TranslationPageState extends State<TranslationPage> {
       showFToast(context: context, title: const Text('这些问答均已加入卡片'));
       return;
     }
+    var added = 0;
     for (final issue in pending) {
-      await _addCardFor(
+      if (await _addCardFor(
         issue,
         sourceText: sourceText ?? _sourceController.text.trim(),
         direction: direction ?? _direction,
-      );
+      )) {
+        added++;
+      }
     }
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {});
+    if (added == 0) {
+      showFToast(context: context, title: const Text('这些卡片都已存在'));
+      return;
+    }
     showFToast(
       context: context,
-      title: Text('已将 ${pending.length} 条问答收入卡片'),
+      title: Text(
+        added == pending.length
+            ? '已将 $added 条问答收入卡片'
+            : '已将 $added 条问答收入卡片，跳过 ${pending.length - added} 条已存在的',
+      ),
       description: const Text('可在「卡片整理」中统一管理'),
     );
   }

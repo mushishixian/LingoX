@@ -130,6 +130,31 @@ void main() {
       expect(cards.single.front, 'ok');
     });
 
+    test('entries whose front already exists are skipped', () async {
+      await appendCaptureInbox(first, dirPath: dir.path);
+      await appendCaptureInbox(second, dirPath: dir.path);
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      await repo.addStudyCard(
+        source: 'manual',
+        sourceLabel: '手动创建',
+        category: WritingIssueCategory.vocabulary,
+        front: '  Take   OFF ',
+        back: 'existing',
+      );
+
+      final count = await importCaptureInbox(
+        repo,
+        dirPath: dir.path,
+        force: true,
+      );
+      expect(count, 1);
+      expect(File('${dir.path}/capture_inbox.json').existsSync(), isFalse);
+      final cards = await repo.listStudyCards();
+      expect(cards, hasLength(2));
+      expect(cards.map((c) => c.front), containsAll(['  Take   OFF ', 'Hello there.']));
+    });
+
     test('no inbox file gives 0 cards', () async {
       final repo = LocalFallbackRepository.inMemory();
       await repo.init();
