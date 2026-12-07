@@ -8,9 +8,11 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 part 'ai_query_cards.dart';

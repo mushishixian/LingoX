@@ -905,6 +905,14 @@ class AppSettings {
   final Map<String, String> aiQueryPromptOverrides;
   /// User-defined AI query modes, listed after the built-ins.
   final List<AiQueryMode> aiQueryCustomModes;
+  /// Text-to-speech (system voices). ttsAccent: 'en-US' | 'en-GB'; ttsSpeed:
+  /// 0.5-1.5 multiplier; ttsVoice: device-local voice name ('' = system
+  /// default, installed voices differ per device); ttsAutoPlayReview: card
+  /// review reads the word aloud automatically.
+  final String ttsAccent;
+  final double ttsSpeed;
+  final String ttsVoice;
+  final bool ttsAutoPlayReview;
 
   const AppSettings({
     this.themeMode = 'light',
@@ -977,6 +985,10 @@ class AppSettings {
     this.pbLastSyncAt = '',
     this.aiQueryPromptOverrides = const <String, String>{},
     this.aiQueryCustomModes = const <AiQueryMode>[],
+    this.ttsAccent = 'en-US',
+    this.ttsSpeed = 1.0,
+    this.ttsVoice = '',
+    this.ttsAutoPlayReview = false,
   });
 
   /// Built-in modes with saved prompt overrides applied, then custom modes.
@@ -1075,6 +1087,10 @@ class AppSettings {
     String? pbLastSyncAt,
     Map<String, String>? aiQueryPromptOverrides,
     List<AiQueryMode>? aiQueryCustomModes,
+    String? ttsAccent,
+    double? ttsSpeed,
+    String? ttsVoice,
+    bool? ttsAutoPlayReview,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -1140,6 +1156,10 @@ class AppSettings {
     aiQueryPromptOverrides:
         aiQueryPromptOverrides ?? this.aiQueryPromptOverrides,
     aiQueryCustomModes: aiQueryCustomModes ?? this.aiQueryCustomModes,
+    ttsAccent: ttsAccent ?? this.ttsAccent,
+    ttsSpeed: ttsSpeed ?? this.ttsSpeed,
+    ttsVoice: ttsVoice ?? this.ttsVoice,
+    ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1162,6 +1182,10 @@ class AppSettings {
     'uiScale': uiScale,
     'fontFamily': fontFamily,
     'smoothScroll': smoothScroll,
+    'ttsAccent': ttsAccent,
+    'ttsSpeed': ttsSpeed,
+    'ttsVoice': ttsVoice,
+    'ttsAutoPlayReview': ttsAutoPlayReview,
     'captureEnabled': captureEnabled,
     'captureHotkey': captureHotkey,
     'captureClipboardHotkey': captureClipboardHotkey,
@@ -1251,6 +1275,9 @@ class AppSettings {
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
+    'ttsAccent': ttsAccent,
+    'ttsSpeed': ttsSpeed,
+    'ttsAutoPlayReview': ttsAutoPlayReview,
   };
 
   /// Fills this device's empty secrets (AI API keys, MaiMemo token) from
@@ -1297,6 +1324,7 @@ class AppSettings {
       ankiConnectKey: ankiConnectKey,
       fontFamily: fontFamily,
       smoothScroll: smoothScroll,
+      ttsVoice: ttsVoice,
       captureEnabled: captureEnabled,
       captureHotkey: captureHotkey,
       captureClipboardHotkey: captureClipboardHotkey,
@@ -1356,6 +1384,10 @@ class AppSettings {
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,
       fontFamily: m['fontFamily'] as String? ?? '',
       smoothScroll: m['smoothScroll'] as bool? ?? false,
+      ttsAccent: m['ttsAccent'] as String? ?? 'en-US',
+      ttsSpeed: ((m['ttsSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 1.5).toDouble(),
+      ttsVoice: m['ttsVoice'] as String? ?? '',
+      ttsAutoPlayReview: m['ttsAutoPlayReview'] as bool? ?? false,
       captureEnabled: m['captureEnabled'] as bool? ?? true,
       captureHotkey: m['captureHotkey'] as String? ?? 'Alt+Q',
       captureClipboardHotkey: m['captureClipboardHotkey'] as String? ?? 'Alt+Shift+Q',

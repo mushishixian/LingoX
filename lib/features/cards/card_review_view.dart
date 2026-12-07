@@ -6,12 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 /// In-app spaced-repetition review session for the 卡片整理 page. Embedded
@@ -92,7 +94,43 @@ class _CardReviewViewState extends State<CardReviewView> {
     _typeCtrl.dispose();
     _typeFocus.dispose();
     _keyFocus.dispose();
+    // After the frame: the speaker buttons are being torn down right now.
+    Future<void>.microtask(_stopReviewSpeech);
     super.dispose();
+  }
+
+  /// Stops speech started by this view; leaves other speech alone.
+  static void _stopReviewSpeech() {
+    final playing = TtsService.instance.speaking.value;
+    if (playing != null && playing.startsWith('card-review:')) {
+      unawaited(TtsService.instance.stop());
+    }
+  }
+
+  static String _speakId(StudyCard card, {required bool revealed}) =>
+      'card-review:${card.id}:${revealed ? 'back' : 'front'}';
+
+  /// English read for the visible side: the front before reveal; after reveal
+  /// the spelling answer, else the English of the back, else of the front.
+  static String? _speechFor(StudyCard card, {required bool revealed}) {
+    if (!revealed) return TtsService.englishForSpeech(card.front);
+    final typed = (card.typingAnswer ?? '').trim();
+    if (typed.isNotEmpty) return typed;
+    return TtsService.englishForSpeech(card.back) ??
+        TtsService.englishForSpeech(card.front);
+  }
+
+  /// Speaks the visible side. Returns false when that side has no English.
+  bool _speakSide(StudyCard card, {required bool revealed}) {
+    final text = _speechFor(card, revealed: revealed);
+    if (text == null) return false;
+    unawaited(
+      TtsService.instance.speak(
+        text,
+        id: _speakId(card, revealed: revealed),
+      ),
+    );
+    return true;
   }
 
   static String _settingsKey(AppSettings s) => jsonEncode(s.toJson());
@@ -166,6 +204,11 @@ class _CardReviewViewState extends State<CardReviewView> {
       _typedText = null;
       _typeCtrl.clear();
       _shownAt = now;
+      // Leaving the previous card (answer, undo, next) ends its speech.
+      _stopReviewSpeech();
+      if (card != null && _controller.settings.ttsAutoPlayReview) {
+        _speakSide(card, revealed: false);
+      }
     }
     _current = card;
   }
@@ -204,6 +247,9 @@ class _CardReviewViewState extends State<CardReviewView> {
       _revealed = true;
     });
     _keyFocus.requestFocus();
+    if (_controller.settings.ttsAutoPlayReview) {
+      _speakSide(card, revealed: true);
+    }
   }
 
   String _newLogId(DateTime now) {
@@ -303,6 +349,11 @@ class _CardReviewViewState extends State<CardReviewView> {
       return KeyEventResult.ignored;
     }
     if (_current == null) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.keyR) {
+      return _speakSide(_current!, revealed: _revealed)
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     if (!_revealed) {
       if (key == LogicalKeyboardKey.space ||
           key == LogicalKeyboardKey.enter ||
@@ -641,6 +692,10 @@ class _CardReviewViewState extends State<CardReviewView> {
           icon: FIcons.undo2,
           tooltip: '撤销',
           onPress: canUndo ? _undo : null,
+        ),
+        LxSpeakButton(
+          text: _speechFor(card, revealed: _revealed) ?? '',
+          id: _speakId(card, revealed: _revealed),
         ),
         LxIconAction(
           icon: FIcons.pencil,

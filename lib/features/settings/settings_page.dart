@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
@@ -15,6 +16,7 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/font_options.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 part 'anki_settings_section.dart';
@@ -1555,6 +1557,11 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      _TtsSettingsCard(
+        key: const ValueKey('tts-settings'),
+        settings: settings,
+        onSave: (next) => _saveSettings(next, showToast: false),
+      ),
       _FormCard(
         title: '主题色板',
         description: '非毛玻璃模式下生效的主色调',
@@ -1824,6 +1831,15 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.srsTypeAnswer,
             onChange: (v) => _saveSettings(
               settings.copyWith(srsTypeAnswer: v),
+              showToast: false,
+            ),
+          ),
+          FSwitch(
+            label: const Text('自动朗读'),
+            description: const Text('显示卡片和答案时自动朗读英文'),
+            value: settings.ttsAutoPlayReview,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(ttsAutoPlayReview: v),
               showToast: false,
             ),
           ),
@@ -3260,6 +3276,296 @@ class _PaletteSwatch extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 朗读 (text-to-speech) card on the 通用外观 tab. The voice list and the
+/// availability check load when the tab opens. Accent and voice save on tap;
+/// speed saves when the slider is released.
+class _TtsSettingsCard extends StatefulWidget {
+  final AppSettings settings;
+  final Future<void> Function(AppSettings next) onSave;
+
+  const _TtsSettingsCard({
+    super.key,
+    required this.settings,
+    required this.onSave,
+  });
+
+  @override
+  State<_TtsSettingsCard> createState() => _TtsSettingsCardState();
+}
+
+class _TtsSettingsCardState extends State<_TtsSettingsCard> {
+  static const _previewText = 'Hello! This is how LingoX reads English.';
+
+  List<TtsVoice> _voices = const [];
+  TtsAvailability _availability = TtsAvailability.ok;
+  double? _speedDraft;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final tts = TtsService.instance;
+    final voices = await tts.voices(languagePrefix: 'en');
+    final availability = await tts.availability();
+    if (!mounted) return;
+    setState(() {
+      _voices = voices;
+      _availability = availability;
+    });
+  }
+
+  Future<void> _save(AppSettings next) async {
+    await widget.onSave(next);
+    if (!mounted) return;
+    final availability = await TtsService.instance.availability();
+    if (!mounted) return;
+    setState(() {
+      _availability = availability;
+      _speedDraft = null;
+    });
+  }
+
+  Future<void> _preview() async {
+    final tts = TtsService.instance;
+    final result = await tts.speak(_previewText, id: 'tts-preview');
+    if (result != TtsResult.unavailable || !mounted) return;
+    final hint = ttsAvailabilityHint(await tts.availability());
+    if (!mounted) return;
+    showFToast(
+      context: context,
+      title: const Text('无法朗读'),
+      description: hint == null ? null : Text(hint),
+    );
+  }
+
+  /// Slider fraction (0-1 of the 0.5-1.5 range) to a speed, snapped to 0.1.
+  static double _speedFrom(double fraction) =>
+      ((0.5 + fraction) * 10).round() / 10;
+
+  String _voiceLabel(String name) {
+    if (name.isEmpty) return '系统默认';
+    for (final v in _voices) {
+      if (v.name == name) return '${v.name}  ${v.locale}';
+    }
+    return '$name（未安装）';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final settings = widget.settings;
+    final speed = _speedDraft ?? settings.ttsSpeed;
+    final speedLabel = '${speed.toStringAsFixed(1)}×';
+    final hint = ttsAvailabilityHint(_availability);
+
+    return _FormCard(
+      title: '朗读',
+      description: '使用系统语音朗读单词和句子',
+      children: [
+        Text('口音', style: _ts(context, size: 14, weight: FontWeight.w600)),
+        LxChipBar(
+          children: [
+            LxChip(
+              label: '美式',
+              selected: settings.ttsAccent != 'en-GB',
+              onTap: () => _save(settings.copyWith(ttsAccent: 'en-US')),
+            ),
+            LxChip(
+              label: '英式',
+              selected: settings.ttsAccent == 'en-GB',
+              onTap: () => _save(settings.copyWith(ttsAccent: 'en-GB')),
+            ),
+          ],
+        ),
+        Row(
+          children: [
+            Text('语速', style: _ts(context, size: 14, weight: FontWeight.w600)),
+            const Spacer(),
+            Text(speedLabel, style: _ts(context, size: 13, color: lx.textMuted)),
+          ],
+        ),
+        FSlider(
+          control: FSliderControl.liftedContinuous(
+            value: FSliderValue(max: (speed - 0.5).clamp(0.0, 1.0)),
+            stepPercentage: 0.1,
+            onChange: (v) => setState(() => _speedDraft = _speedFrom(v.max)),
+          ),
+          tooltipBuilder: (_, v) => Text('${_speedFrom(v).toStringAsFixed(1)}×'),
+          onEnd: (v) => _save(settings.copyWith(ttsSpeed: _speedFrom(v.max))),
+        ),
+        Text('语音', style: _ts(context, size: 14, weight: FontWeight.w600)),
+        _TtsSelectRow(
+          value: _voiceLabel(settings.ttsVoice),
+          onTap: () => showLxSheet<void>(
+            context,
+            title: '选择语音',
+            builder: (sheetContext) => _TtsVoiceSheet(
+              voices: _voices,
+              current: settings.ttsVoice,
+              onSelect: (name) async {
+                await _save(settings.copyWith(ttsVoice: name));
+                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+              },
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FButton(
+            size: FButtonSizeVariant.sm,
+            mainAxisSize: MainAxisSize.min,
+            variant: FButtonVariant.outline,
+            prefix: const Icon(FIcons.volume2, size: 15),
+            onPress: _preview,
+            child: const Text('试听'),
+          ),
+        ),
+        if (hint != null)
+          Text(hint, style: _ts(context, size: 13, color: lx.textMuted)),
+      ],
+    );
+  }
+}
+
+class _TtsSelectRow extends StatelessWidget {
+  final String value;
+  final VoidCallback onTap;
+
+  const _TtsSelectRow({required this.value, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: compact ? 48 : 44),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: lx.surfaceMuted,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+              border: Border.all(color: lx.border),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    value,
+                    overflow: TextOverflow.ellipsis,
+                    style: _ts(context, size: 14),
+                  ),
+                ),
+                Icon(FIcons.chevronDown, size: 16, color: lx.textMuted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TtsVoiceSheet extends StatelessWidget {
+  final List<TtsVoice> voices;
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  const _TtsVoiceSheet({
+    required this.voices,
+    required this.current,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TtsOptionTile(
+          label: '系统默认',
+          selected: current.isEmpty,
+          onTap: () => onSelect(''),
+        ),
+        for (final v in voices) ...[
+          const SizedBox(height: 8),
+          _TtsOptionTile(
+            label: '${v.name}  ${v.locale}',
+            selected: current == v.name,
+            onTap: () => onSelect(v.name),
+          ),
+        ],
+        if (voices.isEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            '未检测到英文语音，请在系统设置中安装',
+            style: _ts(context, size: 13, color: lx.textMuted),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _TtsOptionTile extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TtsOptionTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: compact ? 48 : 44),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? lx.accentSoft : lx.surface,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+              border: Border.all(
+                color: selected ? lx.accent : lx.border,
+                width: 1.5,
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: _ts(context, size: 14),
+                  ),
+                ),
+                if (selected) Icon(FIcons.check, size: 16, color: lx.accent),
+              ],
+            ),
+          ),
         ),
       ),
     );

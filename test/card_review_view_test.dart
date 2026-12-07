@@ -2,6 +2,7 @@
 // what lingox/app/app.dart uses too.
 // ignore_for_file: deprecated_member_use
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,11 +11,27 @@ import 'package:lingox/app/app.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/features/cards/card_review_view.dart';
 
 const _phone = Size(390, 844);
+
+/// Records what the review view asks the engine to say.
+class _SpeechTts extends TtsService {
+  final List<String> spoken = [];
+
+  @override
+  Future<TtsResult> speak(String text, {String? id, String? language}) async {
+    spoken.add(text);
+    return TtsResult.started;
+  }
+
+  @override
+  Future<List<TtsVoice>> voices({String? languagePrefix}) async => const [];
+}
 const _desktop = Size(1280, 800);
 
 Future<AppController> _controllerWith(
@@ -258,5 +275,109 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(expected), findsNothing);
     expect(find.text('良好'), findsOneWidget);
+  });
+
+  group('朗读', () {
+    late TtsService original;
+    late _SpeechTts tts;
+
+    setUp(() {
+      original = TtsService.instance;
+      tts = _SpeechTts();
+      TtsService.instance = tts;
+    });
+
+    tearDown(() {
+      TtsService.instance = original;
+    });
+
+    testWidgets('speaker reads the front English before reveal', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'apple', 'back': '苹果'},
+      ]);
+      await _pump(tester, controller);
+      await tester.tap(find.byType(LxSpeakButton));
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['apple']);
+    });
+
+    testWidgets('a front without English shows no speaker', (tester) async {
+      final controller = await _controllerWith([
+        {'front': '你好', 'back': 'hello there'},
+      ]);
+      await _pump(tester, controller);
+      expect(find.byIcon(FIcons.volume2), findsNothing);
+    });
+
+    testWidgets('after reveal the speaker reads the typed answer', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'spell me', 'back': '中文说明', 'typing': 'Hello World'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+      await tester.tap(find.byType(LxSpeakButton));
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['Hello World']);
+    });
+
+    testWidgets('after reveal without a typed answer reads the back English', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': '你好', 'back': 'hello there'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+      expect(find.byIcon(FIcons.volume2), findsOneWidget);
+      await tester.tap(find.byType(LxSpeakButton));
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['hello there']);
+    });
+
+    testWidgets('auto-play on speaks the front on show and the answer on reveal',
+        (tester) async {
+      final controller = await _controllerWith(
+        [
+          {'front': 'hello', 'back': 'the answer'},
+        ],
+        settings: const AppSettings(ttsAutoPlayReview: true),
+      );
+      await _pump(tester, controller);
+      expect(tts.spoken, ['hello']);
+      await _reveal(tester);
+      expect(tts.spoken, ['hello', 'the answer']);
+    });
+
+    testWidgets('auto-play off speaks nothing on show or reveal', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'hello', 'back': 'the answer'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+      expect(tts.spoken, isEmpty);
+    });
+
+    testWidgets('R speaks the visible side when focus is not in the field', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'hello', 'back': 'the answer'},
+      ]);
+      await _pump(tester, controller);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['hello']);
+
+      await _reveal(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['hello', 'the answer']);
+    });
   });
 }

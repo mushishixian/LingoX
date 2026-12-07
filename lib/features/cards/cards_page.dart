@@ -4,9 +4,11 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
@@ -1033,6 +1035,10 @@ class _CardsPageState extends State<CardsPage> {
                   ],
                 ),
               ),
+              LxSpeakButton(
+                text: _listSpeech(card),
+                id: 'card-list:${card.id}',
+              ),
               LxIconAction(
                 icon: FIcons.pencil,
                 tooltip: '编辑',
@@ -1048,6 +1054,16 @@ class _CardsPageState extends State<CardsPage> {
         ],
       ),
     );
+  }
+
+  /// English for the row speaker: the spelling answer, else the back's
+  /// English, else the front's. Empty when the card has no English.
+  static String _listSpeech(StudyCard card) {
+    final typed = (card.typingAnswer ?? '').trim();
+    if (typed.isNotEmpty) return typed;
+    return TtsService.englishForSpeech(card.back) ??
+        TtsService.englishForSpeech(card.front) ??
+        '';
   }
 
   /// Review status pill: new / learning / due / next review date.

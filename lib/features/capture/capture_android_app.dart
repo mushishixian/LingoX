@@ -13,6 +13,7 @@ import 'package:lingox/app/app.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/storage/kv_store.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
@@ -32,6 +33,7 @@ Future<void> runCaptureApp() async {
   unawaited(OfflineDictionary.instance());
   await initKvStore();
   final settings = _readSettings();
+  TtsService.instance.configure(settings);
 
   const channel = MethodChannel('lingox/capture_android');
   var text = '';

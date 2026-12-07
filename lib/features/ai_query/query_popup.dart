@@ -6,9 +6,11 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 
@@ -651,13 +653,21 @@ class _QueryPopupState extends State<QueryPopup> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _QueryPill(
-              label: record.modeName,
-              fg: lx.accent,
-              bg: lx.accentSoft,
-            ),
+          Row(
+            children: [
+              _QueryPill(
+                label: record.modeName,
+                fg: lx.accent,
+                bg: lx.accentSoft,
+              ),
+              const Spacer(),
+              // Speaks the English part of the question.
+              LxSpeakInline(
+                text: TtsService.englishForSpeech(record.question) ?? '',
+                id: 'query-q:${record.id}',
+                lineHeight: 22,
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           LxMarkdown(
@@ -834,13 +844,30 @@ class _QuerySuggestedCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            card.question,
-            style: typo.sm.copyWith(
-              color: lx.text,
-              fontWeight: FontWeight.w600,
-              height: 1.5,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  card.question,
+                  style: typo.sm.copyWith(
+                    color: lx.text,
+                    fontWeight: FontWeight.w600,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              // The English side: the question, else the typed or model answer.
+              LxSpeakInline(
+                text:
+                    TtsService.englishForSpeech(card.question) ??
+                    TtsService.englishForSpeech(
+                      typing.isNotEmpty ? typing : card.answer,
+                    ) ??
+                    '',
+                id: 'card:${card.question}',
+                lineHeight: 22,
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(

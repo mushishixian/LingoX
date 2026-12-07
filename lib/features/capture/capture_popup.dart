@@ -7,8 +7,10 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 
@@ -431,6 +433,18 @@ class _CapturePopupState extends State<CapturePopup> {
             ),
           ),
         ),
+        // Speaks the English part of the source, when there is any.
+        ListenableBuilder(
+          listenable: _source,
+          builder: (context, _) => Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: LxSpeakInline(
+              text: TtsService.englishForSpeech(_source.text) ?? '',
+              id: 'capture-src',
+              lineHeight: 36,
+            ),
+          ),
+        ),
         const SizedBox(width: 8),
         FButton(
           size: FButtonSizeVariant.sm,
@@ -528,7 +542,11 @@ class _CapturePopupState extends State<CapturePopup> {
           if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty) ...[
             const SizedBox(height: 12),
             if (result.exampleEn.isNotEmpty)
-              Text(result.exampleEn, style: typo.sm.copyWith(color: lx.text)),
+              _speakableLine(
+                result.exampleEn,
+                typo.sm.copyWith(color: lx.text),
+                'capture-ex',
+              ),
             if (result.exampleZh.isNotEmpty)
               Text(result.exampleZh, style: muted),
           ],
@@ -570,6 +588,11 @@ class _CapturePopupState extends State<CapturePopup> {
             ),
             if (entry.phonetic.isNotEmpty)
               Text('/${entry.phonetic}/', style: muted),
+            LxSpeakInline(
+              text: entry.word,
+              id: 'dict:${entry.word}',
+              lineHeight: 26,
+            ),
           ],
         ),
         if (details &&
@@ -609,6 +632,21 @@ class _CapturePopupState extends State<CapturePopup> {
             ),
           ),
         _aiExtras(lx, typo),
+      ],
+    );
+  }
+
+  /// An English sentence with a speaker after it (the speaker is omitted when
+  /// the text has no English).
+  Widget _speakableLine(String text, TextStyle style, String id) {
+    return Row(
+      children: [
+        Expanded(child: Text(text, style: style)),
+        LxSpeakInline(
+          text: TtsService.englishForSpeech(text) ?? '',
+          id: id,
+          lineHeight: 20,
+        ),
       ],
     );
   }
@@ -689,7 +727,11 @@ class _CapturePopupState extends State<CapturePopup> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (result.exampleEn.isNotEmpty)
-            Text(result.exampleEn, style: typo.sm.copyWith(color: lx.text)),
+            _speakableLine(
+              result.exampleEn,
+              typo.sm.copyWith(color: lx.text),
+              'capture-ex',
+            ),
           if (result.exampleZh.isNotEmpty) Text(result.exampleZh, style: muted),
           if (result.note.isNotEmpty) ...[
             if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty)

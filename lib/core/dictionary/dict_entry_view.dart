@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 export 'package:lingox/core/dictionary/offline_dictionary.dart';
@@ -109,6 +110,11 @@ class DictEntryView extends StatelessWidget {
                   '/${entry.phonetic}/',
                   style: style(compact ? 13 : 15, lx.textMuted),
                 ),
+              LxSpeakInline(
+                text: entry.word,
+                id: 'dict:${entry.word}',
+                lineHeight: compact ? 22 : 28,
+              ),
             ],
           ),
           if (pills.isNotEmpty) ...[

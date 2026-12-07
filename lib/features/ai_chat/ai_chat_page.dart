@@ -8,9 +8,11 @@ import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
@@ -1385,18 +1387,25 @@ class _AiChatPageState extends State<AiChatPage> {
                         }
                       }
                       final msg = _messages[index];
+                      // No token streaming here: the reply is appended once
+                      // complete. While it is pending, the newest message's
+                      // speaker is held back.
+                      final canSpeak =
+                          !(_sending && index == _messages.length - 1);
                       return _centered(
                         msg.role == 'user'
                             ? _buildUserMessage(
                                 context,
                                 msg,
                                 maxBubbleWidth: bubbleMaxWidth,
+                                canSpeak: canSpeak,
                               )
                             : _buildAiMessage(
                                 context,
                                 msg,
                                 maxBubbleWidth: bubbleMaxWidth,
                                 precedingUserText: prevUser,
+                                canSpeak: canSpeak,
                               ),
                       );
                     },
@@ -1701,10 +1710,19 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  /// Speaker for the English in a message; nothing when it has none.
+  Widget _speakerFor(ChatMessage msg, {required bool canSpeak}) {
+    if (!canSpeak) return const SizedBox.shrink();
+    final speech = TtsService.englishForSpeech(msg.content);
+    if (speech == null) return const SizedBox.shrink();
+    return LxSpeakButton(text: speech, id: 'chat:${msg.id}');
+  }
+
   Widget _buildUserMessage(
     BuildContext context,
     ChatMessage msg, {
     required double maxBubbleWidth,
+    bool canSpeak = true,
   }) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
@@ -1759,6 +1777,7 @@ class _AiChatPageState extends State<AiChatPage> {
                       ? null
                       : () => _extractUserKnowledgePoints(msg),
                 ),
+                _speakerFor(msg, canSpeak: canSpeak),
                 if (time.isNotEmpty)
                   Text(
                     time,
@@ -1806,6 +1825,7 @@ class _AiChatPageState extends State<AiChatPage> {
     ChatMessage msg, {
     required double maxBubbleWidth,
     String? precedingUserText,
+    bool canSpeak = true,
   }) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
@@ -1899,6 +1919,7 @@ class _AiChatPageState extends State<AiChatPage> {
                     label: '收词',
                     onTap: () => _showQuickAddWordDialog(msg.content),
                   ),
+                  _speakerFor(msg, canSpeak: canSpeak),
                   if (hasCorrection)
                     _PillAction(
                       icon: FIcons.circleAlert,

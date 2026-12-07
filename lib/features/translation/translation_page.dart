@@ -2,9 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
@@ -1129,7 +1131,12 @@ class _TranslationPageState extends State<TranslationPage> {
           if (showReference) ...[
             const SizedBox(height: 12),
             LxSelectable(
-              child: _buildReferenceBox(context, lx, _currentReference!),
+              child: _buildReferenceBox(
+                context,
+                lx,
+                _currentReference!,
+                speakId: 'tr-ref:single',
+              ),
             ),
           ],
         ],
@@ -1166,6 +1173,7 @@ class _TranslationPageState extends State<TranslationPage> {
     LxColors lx,
     String text, {
     String label = '参考译文',
+    required String speakId,
   }) {
     return Container(
       width: double.infinity,
@@ -1177,7 +1185,22 @@ class _TranslationPageState extends State<TranslationPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: _ts(context, size: 12, color: lx.textSubtle)),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: _ts(context, size: 12, color: lx.textSubtle),
+                ),
+              ),
+              // Speaks the English part of the reference; none for Chinese.
+              LxSpeakInline(
+                text: TtsService.englishForSpeech(text) ?? '',
+                id: speakId,
+                lineHeight: 18,
+              ),
+            ],
+          ),
           const SizedBox(height: 4),
           Text(
             text,
@@ -1562,6 +1585,7 @@ class _TranslationPageState extends State<TranslationPage> {
                 lx,
                 prompt.reference,
                 label: !answered && setGraded ? '未作答 · 参考答案' : '参考译文',
+                speakId: 'tr-ref:$index',
               ),
             ),
           ],
@@ -1600,7 +1624,13 @@ class _TranslationPageState extends State<TranslationPage> {
               lx,
               yourSegments,
             );
-            final diffBox = _buildDiffCorrectedBox(context, lx, diffSegments);
+            final diffBox = _buildDiffCorrectedBox(
+              context,
+              lx,
+              diffSegments,
+              corrected: result.corrected,
+              speakId: 'tr-corr:${prompt.id}',
+            );
             if (c.maxWidth >= 500) {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1743,6 +1773,8 @@ class _TranslationPageState extends State<TranslationPage> {
                       context,
                       lx,
                       diffSegments,
+                      corrected: correction.corrected,
+                      speakId: 'tr-corr:single',
                     );
                     if (c.maxWidth >= 500) {
                       return Row(
@@ -1911,6 +1943,7 @@ class _TranslationPageState extends State<TranslationPage> {
     LxColors lx, {
     required String label,
     required Widget body,
+    Widget? trailing,
   }) {
     return Container(
       width: double.infinity,
@@ -1923,14 +1956,21 @@ class _TranslationPageState extends State<TranslationPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: _ts(
-              context,
-              size: 12,
-              color: lx.textSubtle,
-              weight: FontWeight.w600,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: _ts(
+                    context,
+                    size: 12,
+                    color: lx.textSubtle,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing,
+            ],
           ),
           const SizedBox(height: 6),
           body,
@@ -1984,13 +2024,20 @@ class _TranslationPageState extends State<TranslationPage> {
   Widget _buildDiffCorrectedBox(
     BuildContext context,
     LxColors lx,
-    List<DiffSegment> segments,
-  ) {
+    List<DiffSegment> segments, {
+    required String corrected,
+    required String speakId,
+  }) {
     final base = _ts(context, size: 14, color: lx.text, height: 1.6);
     return _buildBoxShell(
       context,
       lx,
       label: '批改后（差异高亮）',
+      trailing: LxSpeakInline(
+        text: TtsService.englishForSpeech(corrected) ?? '',
+        id: speakId,
+        lineHeight: 18,
+      ),
       body: RichText(
         text: TextSpan(
           style: base,

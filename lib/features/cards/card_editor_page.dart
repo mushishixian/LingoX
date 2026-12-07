@@ -5,11 +5,13 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 /// Opens the card editor as a full-screen page. Returns the saved card, or
@@ -773,10 +775,28 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     required bool compact,
     Widget? labelAction,
   }) {
+    // Speaks the English of this field; the id is the label, which is unique.
+    final speaker = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) => LxSpeakButton(
+        text: TtsService.englishForSpeech(value.text) ?? '',
+        id: 'card-editor:$label',
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _fieldLabel(label, hint: '支持 Markdown', action: labelAction),
+        _fieldLabel(
+          label,
+          hint: '支持 Markdown',
+          action: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (labelAction != null) ...[labelAction, const SizedBox(width: 4)],
+              speaker,
+            ],
+          ),
+        ),
         const SizedBox(height: 6),
         // Taps on the toolbar share the field's tap group, so the keyboard
         // stays open while a format button is pressed.

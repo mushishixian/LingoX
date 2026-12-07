@@ -12,6 +12,7 @@ import 'package:lingox/app/app.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_popup_channel.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
@@ -124,8 +125,10 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
 
   void _onShow(CapturePopupShow show) {
     if (!mounted) return;
+    final settings = _parseSettings(show.settingsJson);
+    TtsService.instance.configure(settings);
     setState(() {
-      _settings = _parseSettings(show.settingsJson);
+      _settings = settings;
       _session++;
       _text = show.text;
       _mode = show.mode == 'query' ? 'query' : 'translate';

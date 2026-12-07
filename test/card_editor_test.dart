@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -282,5 +283,68 @@ void main() {
     await tester.pump();
     expect(find.byType(LxMarkdown), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+  });
+
+  group('朗读', () {
+    List<String> editorSpeech(WidgetTester tester) => tester
+        .widgetList<LxSpeakButton>(
+          find.byWidgetPredicate(
+            (w) => w is LxSpeakButton && (w.id ?? '').startsWith('card-editor:'),
+          ),
+        )
+        .map((b) => b.text)
+        .toList();
+
+    testWidgets('front and back fields each get a speaker for their English',
+        (tester) async {
+      final env = await _pump(tester);
+      final card = await env.controller.repository.addStudyCard(
+        source: 'manual',
+        sourceLabel: 'test',
+        category: WritingIssueCategory.vocabulary,
+        front: 'apple',
+        back: 'banana',
+      );
+      _open(env.context, env.controller, existing: card);
+      await tester.pumpAndSettle();
+      expect(editorSpeech(tester), ['apple', 'banana']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('list rows get a speaker and fit a 390 wide phone',
+        (tester) async {
+      final env = await _pump(tester, size: const Size(390, 844));
+      await env.controller.repository.addStudyCard(
+        source: 'manual',
+        sourceLabel: 'test',
+        category: WritingIssueCategory.vocabulary,
+        front: 'apple',
+        back: '苹果',
+      );
+      env.controller.notifyCardsChanged();
+      await tester.pumpAndSettle();
+      final rowSpeakers = find.byWidgetPredicate(
+        (w) => w is LxSpeakButton && (w.id ?? '').startsWith('card-list:'),
+      );
+      expect(rowSpeakers, findsOneWidget);
+      expect(tester.widget<LxSpeakButton>(rowSpeakers).text, 'apple');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a Chinese-only back shows no speaker for that field',
+        (tester) async {
+      final env = await _pump(tester, size: const Size(390, 844));
+      final card = await env.controller.repository.addStudyCard(
+        source: 'manual',
+        sourceLabel: 'test',
+        category: WritingIssueCategory.vocabulary,
+        front: 'apple',
+        back: '苹果',
+      );
+      _open(env.context, env.controller, existing: card);
+      await tester.pumpAndSettle();
+      expect(editorSpeech(tester), ['apple', '']);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

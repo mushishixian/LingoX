@@ -280,17 +280,32 @@ class _ResultCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        record.question,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: _aqText(
-                          context,
-                          size: 15,
-                          color: lx.text,
-                          weight: FontWeight.w600,
-                          height: 1.45,
-                        ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              record.question,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: _aqText(
+                                context,
+                                size: 15,
+                                color: lx.text,
+                                weight: FontWeight.w600,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                          // Speaks the English part of the question.
+                          LxSpeakInline(
+                            text:
+                                TtsService.englishForSpeech(record.question) ??
+                                '',
+                            id: 'query-q:${record.id}',
+                            lineHeight: 22,
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -451,15 +466,33 @@ class _SuggestedCardTileState extends State<_SuggestedCardTile> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  card.question,
-                  style: _aqText(
-                    context,
-                    size: 14,
-                    color: lx.text,
-                    weight: FontWeight.w600,
-                    height: 1.5,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        card.question,
+                        style: _aqText(
+                          context,
+                          size: 14,
+                          color: lx.text,
+                          weight: FontWeight.w600,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
+                    // The English side: the question, else the typed or model
+                    // answer.
+                    LxSpeakInline(
+                      text:
+                          TtsService.englishForSpeech(card.question) ??
+                          TtsService.englishForSpeech(
+                            typing.isNotEmpty ? typing : card.answer,
+                          ) ??
+                          '',
+                      id: 'card:${card.question}',
+                      lineHeight: 22,
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 6),
                 Text(

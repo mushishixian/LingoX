@@ -29,6 +29,7 @@
     cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat run -d windows
     ```
   - **Recommended one-command flow:** `tools/dev_windows.sh start|stop|attach|reload|restart|sync`. `start` mirrors the tree, runs `flutter run -d windows` in tmux session `lingox`, and a `sync` window watches WSL edits (hot reload for `lib/`/`assets/`, full relaunch for `pubspec.yaml`/`windows/`). Use `attach` to view it; the flutter log is at `/tmp/lingox_flutter_win.log`.
+- The flutter_tts Windows plugin needs nuget.exe on PATH at build time: it lives in C:\Data\tools (tools/dev_windows.sh adds it to PATH; add it for release builds too: `set PATH=C:\Data\tools;%PATH%`).
 - **Optional Web Preview** (fallback only):
   - `flutter run -d web-server --web-hostname 0.0.0.0 --web-port 18080`
   - Web builds cannot load native SQLite (`localStorage` is used instead) and require `tools/maimemo_dev_proxy.py` (`localhost:18081`) to bypass browser CORS for MaiMemo API.

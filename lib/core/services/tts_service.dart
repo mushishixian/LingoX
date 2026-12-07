@@ -1,0 +1,327 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+
+import '../models/models.dart';
+
+/// Outcome of [TtsService.speak].
+enum TtsResult { started, stopped, failed, unavailable }
+
+/// Whether speech can run on this device, for the hint shown to the user.
+enum TtsAvailability { ok, noEngine, missingLanguageData, unsupported }
+
+/// An installed system voice.
+class TtsVoice {
+  final String name;
+  final String locale;
+
+  const TtsVoice({required this.name, required this.locale});
+}
+
+/// Reads words and sentences aloud with the device's system voices (Android
+/// system TTS engine, Windows built-in voices) through `flutter_tts`.
+///
+/// Use [instance]; it is one shared engine per process. Tests can swap it with
+/// a subclass through the [instance] setter.
+///
+/// Speed: the UI multiplier (0.5-1.5, [AppSettings.ttsSpeed]) is converted to
+/// the plugin's rate by [speechRate]: Android and iOS treat 0.5 as normal, so
+/// `rate = 0.5 * speed`; Windows (WinRT) sets `SpeakingRate = rate + 0.5` and
+/// treats 1.0 as normal, so `rate = speed - 0.5`.
+class TtsService {
+  TtsService();
+
+  static TtsService? _instance;
+
+  /// Shared engine, created on first use.
+  static TtsService get instance => _instance ??= TtsService();
+
+  @visibleForTesting
+  static set instance(TtsService s) => _instance = s;
+
+  static final RegExp _cjk = RegExp('[一-鿿]');
+  static final RegExp _latin = RegExp('[A-Za-z]');
+  static const int _maxChars = 600;
+
+  final ValueNotifier<String?> _speaking = ValueNotifier<String?>(null);
+  FlutterTts? _engine;
+  String _accent = 'en-US';
+  double _speed = 1.0;
+  String _voice = '';
+
+  /// End/cancel events still expected from utterances that [stop] interrupted,
+  /// and when that expectation expires. See [_onUtteranceEnded].
+  int _staleEnds = 0;
+  DateTime _staleUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  static const Duration _staleWindow = Duration(seconds: 2);
+
+  List<TtsVoice>? _voiceCache;
+  final Map<String, bool> _langAvailable = {};
+
+  /// Id of the text currently speaking, or null when idle.
+  ValueListenable<String?> get speaking => _speaking;
+
+  /// Applies accent, speed and voice from [settings]. Cheap; call on change.
+  void configure(AppSettings settings) {
+    _accent = settings.ttsAccent == 'en-GB' ? 'en-GB' : 'en-US';
+    _speed = settings.ttsSpeed.clamp(0.5, 1.5).toDouble();
+    _voice = settings.ttsVoice;
+  }
+
+  /// Speaks [text]. Calling again with the id that is already speaking stops
+  /// it (toggle) and returns [TtsResult.stopped]. Otherwise the current
+  /// utterance is stopped and [text] is spoken. [id] defaults to [text].
+  /// [language] null means detect: CJK-only text uses zh-CN, else the
+  /// configured accent.
+  Future<TtsResult> speak(String text, {String? id, String? language}) async {
+    final key = id ?? text;
+    if (_speaking.value == key) {
+      await stop();
+      return TtsResult.stopped;
+    }
+    if (!_platformSupported) return TtsResult.unavailable;
+    final spoken = cleanText(text);
+    if (spoken.isEmpty) return TtsResult.failed;
+
+    await stop();
+    final lang = await _resolveLanguage(
+      language ?? detectLanguage(spoken, _accent),
+    );
+    _speaking.value = key;
+    try {
+      final tts = _tts;
+      await tts.awaitSpeakCompletion(false);
+      await tts.setSpeechRate(speechRate(_speed, defaultTargetPlatform));
+      final langResult = await tts.setLanguage(lang);
+      if (langResult is num && langResult == 0) {
+        _speaking.value = null;
+        return TtsResult.unavailable;
+      }
+      final voice = await _voiceFor(lang);
+      if (voice != null) {
+        await tts.setVoice({'name': voice.name, 'locale': voice.locale});
+      }
+      final started = await tts.speak(spoken);
+      if (started is num && started == 0) {
+        _speaking.value = null;
+        return TtsResult.failed;
+      }
+      return TtsResult.started;
+    } on Exception {
+      // MissingPluginException (tests, unsupported platforms) or PlatformException.
+      _speaking.value = null;
+      return TtsResult.unavailable;
+    }
+  }
+
+  /// Stops the current utterance, if any. Never throws.
+  Future<void> stop() async {
+    if (_speaking.value != null) {
+      // The engine reports the interrupted utterance's end/cancel later. Those
+      // events must not clear whatever is spoken next (see _onUtteranceEnded).
+      _staleEnds++;
+      _staleUntil = DateTime.now().add(_staleWindow);
+    }
+    _speaking.value = null;
+    if (!_platformSupported) return;
+    try {
+      await _tts.stop();
+    } on Exception {
+      // Plugin missing or engine gone: nothing to stop.
+    }
+  }
+
+  /// Installed voices, optionally only those whose locale is [languagePrefix]
+  /// (e.g. 'en' matches en-US and en-GB). Empty when unavailable.
+  Future<List<TtsVoice>> voices({String? languagePrefix}) async {
+    if (!_platformSupported) return const [];
+    try {
+      final raw = await _tts.getVoices;
+      if (raw is! List) return const [];
+      final prefix = languagePrefix == null ? null : _normalizeLocale(languagePrefix);
+      final out = <TtsVoice>[];
+      for (final v in raw) {
+        if (v is! Map) continue;
+        final name = v['name']?.toString() ?? '';
+        final locale = v['locale']?.toString() ?? '';
+        if (name.isEmpty) continue;
+        if (prefix != null) {
+          final l = _normalizeLocale(locale);
+          if (l != prefix && !l.startsWith('$prefix-')) continue;
+        }
+        out.add(TtsVoice(name: name, locale: locale));
+      }
+      return out;
+    } on Exception {
+      return const [];
+    }
+  }
+
+  /// Whether speech can run for the configured accent on this device.
+  Future<TtsAvailability> availability() async {
+    if (!_platformSupported) return TtsAvailability.unsupported;
+    try {
+      final all = await voices();
+      if (all.isEmpty) return TtsAvailability.noEngine;
+      return await _hasLanguage(_accent)
+          ? TtsAvailability.ok
+          : TtsAvailability.missingLanguageData;
+    } on Exception {
+      return TtsAvailability.noEngine;
+    }
+  }
+
+  /// Language for [text]: zh-CN when it has CJK and no Latin letters,
+  /// otherwise [accent].
+  @visibleForTesting
+  static String detectLanguage(String text, String accent) {
+    return _cjk.hasMatch(text) && !_latin.hasMatch(text) ? 'zh-CN' : accent;
+  }
+
+  /// Plain text for the synthesizer: drops Markdown markup, phonetic
+  /// transcriptions (/…/) and [bracketed] content, collapses whitespace and
+  /// caps the length.
+  @visibleForTesting
+  static String cleanText(String input) {
+    var t = input.replaceAll(RegExp(r'\[[^\]]*\]'), ' ');
+    t = t.replaceAll(RegExp(r'/[^/\s]{1,40}/'), ' ');
+    t = t
+        .split('\n')
+        .map(
+          (line) => line
+              .replaceFirst(RegExp(r'^\s*#{1,6}\s+'), '')
+              .replaceFirst(RegExp(r'^\s*>+\s*'), '')
+              .replaceFirst(RegExp(r'^\s*[-+*]\s+'), ''),
+        )
+        .join(' ');
+    t = t.replaceAll(RegExp(r'[*_`]'), '');
+    t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (t.length > _maxChars) t = t.substring(0, _maxChars).trimRight();
+    return t;
+  }
+
+  static final RegExp _englishRun =
+      RegExp("[A-Za-z][A-Za-z0-9 '’\\-,.!?;:\"()]*");
+  static final RegExp _endsWithPunct = RegExp(r'[.!?;:,]$');
+
+  /// The English to read aloud from [text], or null when it has no Latin
+  /// letters. Text without CJK goes through [cleanText]. Mixed text keeps only
+  /// the English runs (two or more letters each), joined with '. '.
+  static String? englishForSpeech(String text) {
+    if (!_latin.hasMatch(text)) return null;
+    if (!_cjk.hasMatch(text)) {
+      final cleaned = cleanText(text);
+      return cleaned.isEmpty ? null : cleaned;
+    }
+    var joined = '';
+    for (final m in _englishRun.allMatches(text)) {
+      final run = m.group(0)!.trim();
+      if (_latin.allMatches(run).length < 2) continue;
+      if (joined.isEmpty) {
+        joined = run;
+      } else if (_endsWithPunct.hasMatch(joined)) {
+        joined = '$joined $run';
+      } else {
+        joined = '$joined. $run';
+      }
+    }
+    final cleaned = cleanText(joined);
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// Plugin rate for a UI [speed] on [platform]; see the class docs.
+  @visibleForTesting
+  static double speechRate(double speed, TargetPlatform platform) {
+    return platform == TargetPlatform.windows ? speed - 0.5 : speed * 0.5;
+  }
+
+  static bool get _platformSupported {
+    if (kIsWeb) return false;
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+      case TargetPlatform.windows:
+      case TargetPlatform.iOS:
+      case TargetPlatform.macOS:
+        return true;
+      case TargetPlatform.linux:
+      case TargetPlatform.fuchsia:
+        return false;
+    }
+  }
+
+  static String _normalizeLocale(String s) =>
+      s.trim().toLowerCase().replaceAll('_', '-');
+
+  static String _primaryLanguage(String lang) =>
+      _normalizeLocale(lang).split('-').first;
+
+  FlutterTts get _tts {
+    final existing = _engine;
+    if (existing != null) return existing;
+    final engine = FlutterTts();
+    engine.setCompletionHandler(_onUtteranceEnded);
+    engine.setCancelHandler(_onUtteranceEnded);
+    engine.setErrorHandler((_) => _onUtteranceEnded());
+    return _engine = engine;
+  }
+
+  /// End, cancel and error events from the engine. Events that belong to an
+  /// utterance interrupted by [stop] arrive after the new speak started, so
+  /// they are swallowed while [_staleEnds] is positive and the window is open.
+  /// The window also bounds the count, so a missing event cannot leave it
+  /// stuck and hide a later real completion.
+  void _onUtteranceEnded() {
+    if (_staleEnds > 0 && DateTime.now().isBefore(_staleUntil)) {
+      _staleEnds--;
+      return;
+    }
+    _staleEnds = 0;
+    _speaking.value = null;
+  }
+
+  @visibleForTesting
+  void debugUtteranceEnded() => _onUtteranceEnded();
+
+  /// Installed voices, cached after the first non-empty listing.
+  Future<List<TtsVoice>> _allVoices() async {
+    final cached = _voiceCache;
+    if (cached != null) return cached;
+    final list = await voices();
+    if (list.isNotEmpty) _voiceCache = list;
+    return list;
+  }
+
+  /// The language to use for [lang]. An English accent with no installed voice
+  /// (and no engine data for it) silently falls back to en-US, the one English
+  /// locale Windows is known to ship.
+  Future<String> _resolveLanguage(String lang) async {
+    if (_primaryLanguage(lang) != 'en') return lang;
+    final cached = _langAvailable[lang];
+    if (cached != null) return cached ? lang : 'en-US';
+    final available = await _hasLanguage(lang);
+    _langAvailable[lang] = available;
+    return available ? lang : 'en-US';
+  }
+
+  Future<TtsVoice?> _voiceFor(String lang) async {
+    if (_voice.isEmpty) return null;
+    final prefix = _primaryLanguage(lang);
+    for (final v in await _allVoices()) {
+      if (_primaryLanguage(v.locale) == prefix && v.name == _voice) return v;
+    }
+    return null;
+  }
+
+  /// Android reports installed data through isLanguageAvailable; Windows does
+  /// not implement it, so fall back to the voice list there.
+  Future<bool> _hasLanguage(String lang) async {
+    try {
+      final ok = await _tts.isLanguageAvailable(lang);
+      if (ok is bool) return ok;
+    } on Exception {
+      // Not implemented on this platform.
+    }
+    final target = _normalizeLocale(lang);
+    final list = await _allVoices();
+    return list.any((v) => _normalizeLocale(v.locale) == target);
+  }
+}

@@ -25,7 +25,8 @@ PREV="${PREV:-/tmp/lingox_dev_watch.prev}"         # pre-sync snapshot of the mi
 
 # Command run in the flutter window. cmd.exe is line-buffered, so reload keys
 # must be sent with Enter (see send_key).
-FLUTTER_CMD="chcp 65001 >nul && cd /d ${DST_WIN} && ${FLUTTER_WIN} run -d windows"
+# nuget.exe (needed by the flutter_tts Windows plugin) lives in C:\Data\tools.
+FLUTTER_CMD="chcp 65001 >nul && set PATH=C:\\Data\\tools;%PATH% && cd /d ${DST_WIN} && ${FLUTTER_WIN} run -d windows"
 WINDOW_CMD="cmd.exe /c '${FLUTTER_CMD}' 2>&1 | tee \"${LOG}\"; exec bash"
 
 log() { echo "[$(date +%H:%M:%S)] $*"; }
