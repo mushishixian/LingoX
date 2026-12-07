@@ -902,6 +902,9 @@ class AppSettings {
   /// Device-local: which cards the 卡片复习 session shows ('all' | 'word' |
   /// 'phrase' | 'sentence' | 'other'); see [ReviewQueue.build].
   final String reviewScope;
+  /// Device-local: vibrate on answer, reveal and tap buttons during review
+  /// (Android and iOS only; see lib/core/services/haptics.dart).
+  final bool reviewHaptics;
   /// Device-local selection translation ("划词翻译") settings. The hotkeys
   /// below are synced; they are registered on Windows only (lib/features/capture).
   final bool captureEnabled;
@@ -1037,6 +1040,7 @@ final String irregularQuizKind;
     this.fontFamily = '',
     this.smoothScroll = false,
     this.reviewScope = 'all',
+    this.reviewHaptics = true,
     this.captureEnabled = true,
     this.captureHotkey = 'Alt+Q',
     this.captureClipboardHotkey = 'Alt+Shift+Q',
@@ -1162,6 +1166,7 @@ this.irregularQuizKind = 'auto',
     String? fontFamily,
     bool? smoothScroll,
     String? reviewScope,
+    bool? reviewHaptics,
     bool? captureEnabled,
     String? captureHotkey,
     String? captureClipboardHotkey,
@@ -1253,6 +1258,7 @@ String? irregularQuizKind,
     fontFamily: fontFamily ?? this.fontFamily,
     smoothScroll: smoothScroll ?? this.smoothScroll,
     reviewScope: reviewScope ?? this.reviewScope,
+    reviewHaptics: reviewHaptics ?? this.reviewHaptics,
     captureEnabled: captureEnabled ?? this.captureEnabled,
     captureHotkey: captureHotkey ?? this.captureHotkey,
     captureClipboardHotkey: captureClipboardHotkey ?? this.captureClipboardHotkey,
@@ -1346,6 +1352,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'fontFamily': fontFamily,
     'smoothScroll': smoothScroll,
     'reviewScope': reviewScope,
+    'reviewHaptics': reviewHaptics,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsVoice': ttsVoice,
@@ -1539,6 +1546,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       fontFamily: fontFamily,
       smoothScroll: smoothScroll,
       reviewScope: reviewScope,
+      reviewHaptics: reviewHaptics,
       ttsVoice: ttsVoice,
       captureEnabled: captureEnabled,
       captureRestoreClipboard: captureRestoreClipboard,
@@ -1598,6 +1606,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       fontFamily: m['fontFamily'] as String? ?? '',
       smoothScroll: m['smoothScroll'] as bool? ?? false,
       reviewScope: m['reviewScope'] as String? ?? 'all',
+      reviewHaptics: m['reviewHaptics'] as bool? ?? true,
       ttsAccent: m['ttsAccent'] as String? ?? 'en-US',
       ttsSpeed: ((m['ttsSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 1.5).toDouble(),
       ttsVoice: m['ttsVoice'] as String? ?? '',

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/easy_days.dart';
 import 'package:lingox/core/srs/fsrs.dart';
@@ -17,6 +18,10 @@ import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/cards/answer_fx.dart';
+
+/// Width of the centred reveal button on desktop (see _buildRevealButton).
+const _desktopRevealWidth = 240.0;
 
 /// In-app spaced-repetition review session for the 卡片整理 page. Embedded
 /// under the page header; it has no header of its own.
@@ -40,15 +45,11 @@ class _UndoStep {
   /// The card before a leech action (tag / suspend) this answer caused.
   final StudyCard? leechBefore;
 
-  const _UndoStep(
-    this.cardId,
-    this.previous,
-    this.logId, {
-    this.leechBefore,
-  });
+  const _UndoStep(this.cardId, this.previous, this.logId, {this.leechBefore});
 }
 
-class _CardReviewViewState extends State<CardReviewView> {
+class _CardReviewViewState extends State<CardReviewView>
+    with TickerProviderStateMixin {
   static const _maxUndo = 50;
   static const _extraNewStep = 10;
 
@@ -57,6 +58,7 @@ class _CardReviewViewState extends State<CardReviewView> {
   final _typeFocus = FocusNode(debugLabel: 'card-review-type');
   final _keyFocus = FocusNode(debugLabel: 'card-review-keys');
   final _undoStack = <_UndoStep>[];
+  late final AnswerFxController _fx;
 
   List<StudyCard> _cards = const [];
   bool _loaded = false;
@@ -98,6 +100,7 @@ class _CardReviewViewState extends State<CardReviewView> {
   @override
   void initState() {
     super.initState();
+    _fx = AnswerFxController(vsync: this);
     _seenCardsVersion = _controller.cardsVersion;
     _seenDataVersion = _controller.dataVersion;
     _seenSettings = _settingsKey(_controller.settings);
@@ -111,6 +114,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     _dueTimer?.cancel();
     _ticker?.cancel();
     _tick.dispose();
+    _fx.dispose();
     _typeCtrl.dispose();
     _typeFocus.dispose();
     _keyFocus.dispose();
@@ -263,9 +267,13 @@ class _CardReviewViewState extends State<CardReviewView> {
   static String _normalizeAnswer(String s) =>
       s.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
-  void _reveal() {
+  void _reveal({ReviewInput source = ReviewInput.key}) {
     final card = _current;
     if (card == null || _revealed) return;
+    if (source != ReviewInput.auto) _fx.play(AnswerFxKind.reveal);
+    if (source == ReviewInput.tap) {
+      unawaited(Haptics.reveal(enabled: _controller.settings.reviewHaptics));
+    }
     _typeFocusPending = false;
     setState(() {
       _typedText =
@@ -313,10 +321,26 @@ class _CardReviewViewState extends State<CardReviewView> {
     return 'rl_${now.microsecondsSinceEpoch}_$hex';
   }
 
-  Future<void> _answer(CardRating rating) async {
+  static AnswerFxKind _fxKindFor(CardRating rating) => switch (rating) {
+    CardRating.again => AnswerFxKind.again,
+    CardRating.hard => AnswerFxKind.hard,
+    CardRating.good => AnswerFxKind.good,
+    CardRating.easy => AnswerFxKind.easy,
+  };
+
+  Future<void> _answer(
+    CardRating rating, {
+    ReviewInput source = ReviewInput.key,
+  }) async {
     final card = _current;
     if (card == null || !_revealed || _busy) return;
     _busy = true;
+    if (source != ReviewInput.auto) _fx.play(_fxKindFor(rating));
+    if (source == ReviewInput.tap) {
+      unawaited(
+        Haptics.answer(rating, enabled: _controller.settings.reviewHaptics),
+      );
+    }
     try {
       final base = _controller.settings;
       final repo = _controller.repository;
@@ -410,9 +434,7 @@ class _CardReviewViewState extends State<CardReviewView> {
     if (context.findAncestorStateOfType<FToasterState>() == null) return;
     showFToast(
       context: context,
-      title: Text(
-        action == 'suspend' ? '这张卡片多次遗忘，已暂停' : '这张卡片多次遗忘，已标记为难记',
-      ),
+      title: Text(action == 'suspend' ? '这张卡片多次遗忘，已暂停' : '这张卡片多次遗忘，已标记为难记'),
     );
   }
 
@@ -456,11 +478,11 @@ class _CardReviewViewState extends State<CardReviewView> {
       if (_typingEnabled(card, _settings) && _typeCtrl.text.trim().isNotEmpty) {
         return;
       }
-      _reveal();
+      _reveal(source: ReviewInput.auto);
     } else {
       final after = s.srsAutoAnswerSeconds;
       if (after <= 0 || _autoMs < after * 1000) return;
-      _answer(_autoRating(s.srsAutoAnswerAction));
+      _answer(_autoRating(s.srsAutoAnswerAction), source: ReviewInput.auto);
     }
   }
 
@@ -557,7 +579,10 @@ class _CardReviewViewState extends State<CardReviewView> {
       if (compact) {
         actionBar = _buildActionBar(
           context,
-          _buildAction(context, card, settings, compact: true),
+          AnswerFxStage(
+            controller: _fx,
+            child: _buildAction(context, card, settings, compact: true),
+          ),
         );
       }
       content = Column(
@@ -744,86 +769,93 @@ class _CardReviewViewState extends State<CardReviewView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LxCard(
-          padding: EdgeInsets.fromLTRB(bodyPad, 12, bodyPad, bodyPad),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildMetaRow(context, card),
-              const SizedBox(height: LxSpace.lg),
-              LxSelectable(
-                child: LxMarkdown(
-                  card.front,
-                  textAlign: TextAlign.center,
-                  style: typography.sm.copyWith(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w600,
-                    height: 1.5,
-                    color: lx.text,
-                  ),
-                ),
-              ),
-              if (_revealed && _typedText != null) ...[
-                const SizedBox(height: LxSpace.md),
-                _buildTypeResult(context, card, _typedText!),
-              ],
-              if (typing) ...[
-                const SizedBox(height: LxSpace.lg),
-                // Enter on a hardware keyboard reveals directly; onSubmit covers
-                // the platform's keyboard action (phone "done").
-                Focus(
-                  canRequestFocus: false,
-                  skipTraversal: true,
-                  onKeyEvent: (_, event) {
-                    if (event is! KeyDownEvent) return KeyEventResult.ignored;
-                    final key = event.logicalKey;
-                    if (key != LogicalKeyboardKey.enter &&
-                        key != LogicalKeyboardKey.numpadEnter) {
-                      return KeyEventResult.ignored;
-                    }
-                    _reveal();
-                    return KeyEventResult.handled;
-                  },
-                  child: FTextField(
-                    key: ValueKey('type-${card.id}'),
-                    control: FTextFieldControl.managed(controller: _typeCtrl),
-                    focusNode: _typeFocus,
-                    label: const Text('输入拼写答案（可选）'),
-                    onSubmit: (_) => _reveal(),
-                  ),
-                ),
-              ],
-              if (_revealed) ...[
-                const SizedBox(height: LxSpace.lg),
-                Container(height: 1, color: lx.border),
+        AnswerFxShake(
+          controller: _fx,
+          child: LxCard(
+            padding: EdgeInsets.fromLTRB(bodyPad, 12, bodyPad, bodyPad),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildMetaRow(context, card),
                 const SizedBox(height: LxSpace.lg),
                 LxSelectable(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LxMarkdown(
-                        card.back,
-                        style: typography.sm.copyWith(
-                          fontSize: 16,
-                          height: 1.6,
-                          color: lx.text,
-                        ),
-                      ),
-                      if (card.originalText.isNotEmpty ||
-                          card.suggestionText.isNotEmpty) ...[
-                        const SizedBox(height: LxSpace.md),
-                        _buildCorrection(context, card),
-                      ],
-                    ],
+                  child: LxMarkdown(
+                    card.front,
+                    textAlign: TextAlign.center,
+                    style: typography.sm.copyWith(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w600,
+                      height: 1.5,
+                      color: lx.text,
+                    ),
                   ),
                 ),
+                if (_revealed && _typedText != null) ...[
+                  const SizedBox(height: LxSpace.md),
+                  _buildTypeResult(context, card, _typedText!),
+                ],
+                if (typing) ...[
+                  const SizedBox(height: LxSpace.lg),
+                  // Enter on a hardware keyboard reveals directly; onSubmit covers
+                  // the platform's keyboard action (phone "done").
+                  Focus(
+                    canRequestFocus: false,
+                    skipTraversal: true,
+                    onKeyEvent: (_, event) {
+                      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+                      final key = event.logicalKey;
+                      if (key != LogicalKeyboardKey.enter &&
+                          key != LogicalKeyboardKey.numpadEnter) {
+                        return KeyEventResult.ignored;
+                      }
+                      _reveal();
+                      return KeyEventResult.handled;
+                    },
+                    child: FTextField(
+                      key: ValueKey('type-${card.id}'),
+                      control: FTextFieldControl.managed(controller: _typeCtrl),
+                      focusNode: _typeFocus,
+                      label: const Text('输入拼写答案（可选）'),
+                      onSubmit: (_) => _reveal(),
+                    ),
+                  ),
+                ],
+                if (_revealed) ...[
+                  const SizedBox(height: LxSpace.lg),
+                  Container(height: 1, color: lx.border),
+                  const SizedBox(height: LxSpace.lg),
+                  LxSelectable(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LxMarkdown(
+                          card.back,
+                          style: typography.sm.copyWith(
+                            fontSize: 16,
+                            height: 1.6,
+                            color: lx.text,
+                          ),
+                        ),
+                        if (card.originalText.isNotEmpty ||
+                            card.suggestionText.isNotEmpty) ...[
+                          const SizedBox(height: LxSpace.md),
+                          _buildCorrection(context, card),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
         if (showAction) ...[
           const SizedBox(height: LxSpace.lg),
-          _buildAction(context, card, settings, compact: compact),
+          AnswerFxStage(
+            controller: _fx,
+            revealWidth: compact ? null : _desktopRevealWidth,
+            child: _buildAction(context, card, settings, compact: compact),
+          ),
         ],
       ],
     );
@@ -958,13 +990,15 @@ class _CardReviewViewState extends State<CardReviewView> {
 
   Widget _buildRevealButton({required bool compact}) {
     final button = FButton(
-      onPress: _reveal,
+      onPress: () => _reveal(source: ReviewInput.tap),
       child: Text(compact ? '显示答案' : '显示答案（空格）'),
     );
     if (compact) {
       return SizedBox(height: 48, child: button);
     }
-    return Center(child: SizedBox(width: 240, height: 44, child: button));
+    return Center(
+      child: SizedBox(width: _desktopRevealWidth, height: 44, child: button),
+    );
   }
 
   Widget _buildRatingRow(
@@ -1001,7 +1035,7 @@ class _CardReviewViewState extends State<CardReviewView> {
                 fg: tones[rating]!.$1,
                 bg: tones[rating]!.$2,
                 muted: lx.textMuted,
-                onPress: () => _answer(rating),
+                onPress: () => _answer(rating, source: ReviewInput.tap),
               ),
             ),
           ),

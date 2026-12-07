@@ -11,6 +11,7 @@ import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/anki_lingox_model.dart';
+import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/srs/easy_days.dart';
@@ -2392,6 +2393,15 @@ class _SettingsPageState extends State<SettingsPage> {
               showToast: false,
             ),
           ),
+          if (Haptics.supportedOn(defaultTargetPlatform))
+            FSwitch(
+              label: const Text('按钮振动反馈'),
+              value: settings.reviewHaptics,
+              onChange: (v) => _saveSettings(
+                settings.copyWith(reviewHaptics: v),
+                showToast: false,
+              ),
+            ),
           FSwitch(
             label: const Text('有拼写答案时显示输入框'),
             value: settings.srsTypeAnswer,
