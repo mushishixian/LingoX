@@ -8,6 +8,7 @@
 #include <flutter/method_channel.h>
 #include <flutter/method_result.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -41,8 +42,16 @@ class CapturePopupWindow {
     std::function<void(const std::string& draft,
                        std::unique_ptr<Result> result)>
         on_save_card;
-    // openInQuery: the main window takes over with |text|.
-    std::function<void(const std::string& text)> on_open_in_query;
+    // saveQuery: forward |record| to the main engine; complete |result| with
+    // the main engine's reply (the saved record id).
+    std::function<void(const std::string& record,
+                       std::unique_ptr<Result> result)>
+        on_save_query;
+    // openInQuery: the main window takes over with |text|. |record_id| is set
+    // when the popup opened an already saved record.
+    std::function<void(const std::string& text,
+                       std::optional<int64_t> record_id)>
+        on_open_in_query;
   };
 
   explicit CapturePopupWindow(Handlers handlers);
@@ -61,14 +70,19 @@ class CapturePopupWindow {
   HWND GetHandle() const { return hwnd_; }
   bool IsVisible() const { return visible_; }
 
-  // Shows the popup with |text| and |settings| at |target| (physical px). The
+  // Shows the popup in |mode| ("translate" or "query") with |text| and
+  // |settings| at |target| (physical px; its size is the window size). The
   // window is placed off-screen until the popup engine reports ready, or the
   // fallback timer fires.
   void ShowAt(const RECT& target, const std::string& text,
-              const std::string& settings, bool close_on_blur);
+              const std::string& settings, const std::string& mode,
+              bool close_on_blur);
 
-  // Popup is already visible: sends new content without moving it.
-  void UpdateContent(const std::string& text, const std::string& settings,
+  // Popup is already visible: sends new content. A different |mode| re-places
+  // the window at |target| like ShowAt. The same mode keeps the position and
+  // only resizes to |target|'s size.
+  void UpdateContent(const RECT& target, const std::string& text,
+                     const std::string& settings, const std::string& mode,
                      bool close_on_blur);
 
   // Hides the window, resets pinned state and tells the popup engine.
@@ -83,8 +97,18 @@ class CapturePopupWindow {
 
   void HandleCall(const flutter::MethodCall<EncodableValue>& call,
                   std::unique_ptr<Result> result);
-  void DeliverShow(const std::string& text, const std::string& settings);
-  void SendShowNow(const std::string& text, const std::string& settings);
+  // One "show" message for the popup engine.
+  struct PopupShow {
+    std::string text;
+    std::string settings;
+    std::string mode;
+  };
+
+  void DeliverShow(const PopupShow& show);
+  void SendShowNow(const PopupShow& show);
+  // Sizes and places the window at |target| off-screen, waits for ready and
+  // resets pinned state (the same as a fresh show).
+  void Reposition(const RECT& target);
   // Moves the window on-screen and focuses it (ready arrived or timer fired).
   void MoveIntoPlace();
 
@@ -95,12 +119,13 @@ class CapturePopupWindow {
   std::unique_ptr<flutter::MethodChannel<EncodableValue>> channel_;
 
   bool attached_ = false;
-  std::optional<std::pair<std::string, std::string>> pending_show_;
+  std::optional<PopupShow> pending_show_;
 
   bool visible_ = false;
   bool awaiting_ready_ = false;
   bool pinned_ = false;
   bool close_on_blur_ = true;
+  std::string mode_ = "translate";
   RECT target_ = {0, 0, 0, 0};
 };
 

@@ -121,8 +121,10 @@ class LxPageHeader extends StatelessWidget {
       ],
     );
 
-    final row = SizedBox(
-      height: compact ? 56 : null,
+    // minHeight (not a fixed height) so a large UI scale grows the header
+    // instead of overflowing it.
+    final row = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: compact ? 56 : 0),
       child: Row(
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 8)],

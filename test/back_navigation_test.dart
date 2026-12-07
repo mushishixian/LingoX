@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/app/app.dart';
@@ -47,7 +48,7 @@ void main() {
 
     // Back from a section returns to the settings menu, still on the settings tab.
     await systemBack(tester);
-    expect(find.text('选择需要调整的模块'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-menu')), findsOneWidget);
     expect(controller.currentTab, LxTabs.settings);
     expect(appExits, 0);
 

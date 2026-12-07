@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -112,11 +114,17 @@ class _AiQueryPageState extends State<AiQueryPage> {
   /// Refreshes the history sheet while it is open.
   VoidCallback? _sheetRefresh;
 
+  /// Last [AppController.queriesRevision] seen; a change means records were
+  /// saved outside this page (the popup), so the history is reloaded.
+  late int _seenQueriesRevision;
+
   @override
   void initState() {
     super.initState();
+    _seenQueriesRevision = widget.controller.queriesRevision;
     widget.controller.addListener(_onControllerChanged);
     _loadHistory();
+    unawaited(_selectPendingRecord());
     // Load the dictionary now so the first query can show its card at once.
     preloadDictionary()
         .then((_) {
@@ -148,7 +156,31 @@ class _AiQueryPageState extends State<AiQueryPage> {
         if (mounted) _inputFocus.requestFocus();
       });
     }
+    if (widget.controller.queriesRevision != _seenQueriesRevision) {
+      _seenQueriesRevision = widget.controller.queriesRevision;
+      unawaited(_loadHistory());
+    }
+    if (widget.controller.pendingQueryRecordId != null) {
+      unawaited(_selectPendingRecord());
+    }
     setState(() {});
+  }
+
+  /// 深入查询 from the popup: reloads the history, then shows the record the
+  /// controller points at, as if it had been clicked in the history.
+  Future<void> _selectPendingRecord() async {
+    final id = widget.controller.pendingQueryRecordId;
+    if (id == null) return;
+    widget.controller.consumeQueryRecordId();
+    final records = await _fetchHistory();
+    if (!mounted) return;
+    _setAll(() => _history = records);
+    for (final record in records) {
+      if (record.id == id) {
+        _openRecord(record);
+        return;
+      }
+    }
   }
 
   /// setState for the page plus the open history sheet, if any.

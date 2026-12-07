@@ -82,6 +82,34 @@ class AppController extends ChangeNotifier {
   void consumeQueryDraft() {
     _queryDraft = null;
   }
+
+  int? _pendingQueryRecordId;
+
+  /// Id of an AI查询 history record to select, set by the popup's 深入查询
+  /// (with a saved record). AiQueryPage selects it and calls
+  /// [consumeQueryRecordId].
+  int? get pendingQueryRecordId => _pendingQueryRecordId;
+
+  void showQueryRecord(int id) {
+    _pendingQueryRecordId = id;
+    notifyListeners();
+  }
+
+  void consumeQueryRecordId() {
+    _pendingQueryRecordId = null;
+  }
+
+  int _queriesRevision = 0;
+
+  /// Bumped when AiQueryRecords are saved outside the AI查询 page (the
+  /// popup). AiQueryPage reloads its history when it changes.
+  int get queriesRevision => _queriesRevision;
+
+  void notifyQueriesChanged() {
+    _queriesRevision++;
+    notifyListeners();
+  }
+
   AppSettings get settings => _settings;
   bool get initialized => _initialized;
   bool get phonePreview => _phonePreview;

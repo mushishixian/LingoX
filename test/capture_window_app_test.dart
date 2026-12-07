@@ -81,7 +81,7 @@ void main() {
         expect(readyCount, 0);
 
         // First show: the popup renders the text and ready follows the frame.
-        shows.add((text: 'take off', settingsJson: _settingsJson));
+        shows.add((text: 'take off', settingsJson: _settingsJson, mode: 'translate'));
         await tester.pump();
         await tester.pump();
         expect(find.byType(CapturePopup), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
         expect(find.byType(CapturePopup), findsNothing);
 
         // Second show: a fresh popup with the new text, ready once more.
-        shows.add((text: 'hello', settingsJson: _settingsJson));
+        shows.add((text: 'hello', settingsJson: _settingsJson, mode: 'translate'));
         await tester.pump();
         await tester.pump();
         expect(find.byType(CapturePopup), findsOneWidget);
@@ -180,7 +180,7 @@ void main() {
         onSaveCard: (_) async {},
       ),
     );
-    shows.add((text: '', settingsJson: _settingsJson));
+    shows.add((text: '', settingsJson: _settingsJson, mode: 'translate'));
     await tester.pump();
     await tester.pump();
     await tester.pump();

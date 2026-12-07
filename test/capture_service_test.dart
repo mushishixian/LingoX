@@ -29,16 +29,15 @@ class _FakeCapture {
   void install() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('lingox/capture'),
-      (call) async {
-        calls.add(call);
-        if (call.method == 'captureSelection') {
-          return {'text': text, 'x': 100, 'y': 200, 'method': method};
-        }
-        return null;
-      },
-    );
+        .setMockMethodCallHandler(const MethodChannel('lingox/capture'), (
+          call,
+        ) async {
+          calls.add(call);
+          if (call.method == 'captureSelection') {
+            return {'text': text, 'x': 100, 'y': 200, 'method': method};
+          }
+          return null;
+        });
   }
 
   void uninstall() {
@@ -89,10 +88,7 @@ void _doubleClickTests() {
 
       final captures = fake.named('captureSelection');
       expect(captures, hasLength(1));
-      expect(
-        (captures.single.arguments as Map)['source'],
-        'doubleClick',
-      );
+      expect((captures.single.arguments as Map)['source'], 'doubleClick');
       expect(
         (captures.single.arguments as Map)['restoreClipboard'],
         controller.settings.captureRestoreClipboard,
@@ -137,22 +133,24 @@ void _doubleClickTests() {
       controller.dispose();
     });
 
-    test('while the popup is open, a double-click shows the new word',
-        () async {
-      fake.text = 'abandon';
-      final controller = await start();
-      final capture = controller.capture;
-      await capture.open(text: 'hello');
-      fake.calls.clear();
+    test(
+      'while the popup is open, a double-click shows the new word',
+      () async {
+        fake.text = 'abandon';
+        final controller = await start();
+        final capture = controller.capture;
+        await capture.open(text: 'hello');
+        fake.calls.clear();
 
-      await doubleClick();
+        await doubleClick();
 
-      final shows = fake.named('showPopup');
-      expect(shows, hasLength(1));
-      expect((shows.single.arguments as Map)['text'], 'abandon');
-      expect(capture.isOpen, isTrue);
-      controller.dispose();
-    });
+        final shows = fake.named('showPopup');
+        expect(shows, hasLength(1));
+        expect((shows.single.arguments as Map)['text'], 'abandon');
+        expect(capture.isOpen, isTrue);
+        controller.dispose();
+      },
+    );
 
     test('a double-click during a running capture is ignored', () async {
       fake.text = 'abandon';
@@ -182,25 +180,26 @@ void _doubleClickTests() {
       controller.dispose();
     });
 
-    test('changing the double-click settings re-sends setDoubleClick',
-        () async {
-      final controller = await start();
-      fake.calls.clear();
+    test(
+      'changing the double-click settings re-sends setDoubleClick',
+      () async {
+        final controller = await start();
+        fake.calls.clear();
 
-      await controller.updateSettings(
-        controller.settings.copyWith(captureDoubleClickModifier: 'ctrl'),
-      );
-      await _settle();
+        await controller.updateSettings(
+          controller.settings.copyWith(captureDoubleClickModifier: 'ctrl'),
+        );
+        await _settle();
 
-      expect(
-        fake.named('setDoubleClick').last.arguments,
-        {'enabled': true, 'modifier': 'ctrl'},
-      );
-      controller.dispose();
-    });
+        expect(fake.named('setDoubleClick').last.arguments, {
+          'enabled': true,
+          'modifier': 'ctrl',
+        });
+        controller.dispose();
+      },
+    );
 
-    test('captureEnabled false sends setDoubleClick(enabled: false)',
-        () async {
+    test('captureEnabled false sends setDoubleClick(enabled: false)', () async {
       final controller = await start();
       fake.calls.clear();
 
@@ -209,10 +208,10 @@ void _doubleClickTests() {
       );
       await _settle();
 
-      expect(
-        fake.named('setDoubleClick').last.arguments,
-        {'enabled': false, 'modifier': 'none'},
-      );
+      expect(fake.named('setDoubleClick').last.arguments, {
+        'enabled': false,
+        'modifier': 'none',
+      });
       controller.dispose();
     });
 
@@ -221,18 +220,215 @@ void _doubleClickTests() {
       fake.calls.clear();
 
       await controller.capture.suspendHotkeys();
-      expect(
-        fake.named('setDoubleClick').last.arguments,
-        {'enabled': false, 'modifier': 'none'},
-      );
+      expect(fake.named('setDoubleClick').last.arguments, {
+        'enabled': false,
+        'modifier': 'none',
+      });
 
       await controller.capture.resumeHotkeys();
       await _settle();
-      expect(
-        fake.named('setDoubleClick').last.arguments,
-        {'enabled': true, 'modifier': 'none'},
-      );
+      expect(fake.named('setDoubleClick').last.arguments, {
+        'enabled': true,
+        'modifier': 'none',
+      });
       controller.dispose();
+    });
+  });
+}
+
+void _queryPopupTests() {
+  group('AI查询 popup (Windows channel fake)', () {
+    late _FakeCapture fake;
+
+    setUp(() {
+      fake = _FakeCapture();
+      fake.install();
+    });
+
+    tearDown(() => fake.uninstall());
+
+    Future<AppController> start() async {
+      final controller = await _controller();
+      // Disposed after each test: the hotkey stream is static.
+      addTearDown(controller.dispose);
+      await _settle();
+      return controller;
+    }
+
+    /// The entries of the last registerHotkeys call.
+    List<Map<Object?, Object?>> lastRegistered() {
+      final calls = fake.named('registerHotkeys');
+      return [
+        for (final entry in calls.last.arguments as List)
+          entry as Map<Object?, Object?>,
+      ];
+    }
+
+    Future<void> hotkey(String id) async {
+      await CaptureChannel.handleNativeCall(MethodCall('onHotkey', id));
+      await _settle();
+    }
+
+    test('registers query with Alt+A by default', () async {
+      final controller = await start();
+
+      expect(
+        lastRegistered().any(
+          (e) => e['id'] == 'query' && e['modifiers'] == 1 && e['vk'] == 0x41,
+        ),
+        isTrue,
+      );
+      expect(controller.capture.hotkeyStatus.containsKey('query'), isTrue);
+    });
+
+    test('query is registered while captureEnabled is false', () async {
+      final controller = await start();
+
+      await controller.updateSettings(
+        controller.settings.copyWith(captureEnabled: false),
+      );
+      await _settle();
+
+      final registered = lastRegistered();
+      expect(registered, hasLength(1));
+      expect(registered.single['id'], 'query');
+    });
+
+    test('a cleared query hotkey is not registered', () async {
+      final controller = await start();
+
+      await controller.updateSettings(
+        controller.settings.copyWith(queryPopupHotkey: ''),
+      );
+      await _settle();
+
+      final ids = [for (final e in lastRegistered()) e['id']];
+      expect(ids, isNot(contains('query')));
+    });
+
+    test('suspend unregisters query too', () async {
+      final controller = await start();
+
+      await controller.capture.suspendHotkeys();
+
+      expect(lastRegistered(), isEmpty);
+    });
+
+    test('hotkey query opens the query popup at the centre', () async {
+      final controller = await start();
+      fake.calls.clear();
+
+      await hotkey('query');
+
+      final shows = fake.named('showPopup');
+      expect(shows, hasLength(1));
+      final args = shows.single.arguments as Map;
+      expect(args['mode'], 'query');
+      expect(args['width'], 560);
+      expect(args['height'], 640);
+      expect(args['position'], 'center');
+      expect(args['text'], '');
+      expect(args['closeOnBlur'], controller.settings.captureCloseOnBlur);
+      expect(controller.capture.isOpen, isTrue);
+      expect(controller.capture.openMode, 'query');
+    });
+
+    test('hotkey query again while open hides the popup', () async {
+      final controller = await start();
+      await hotkey('query');
+      fake.calls.clear();
+
+      await hotkey('query');
+
+      expect(fake.named('showPopup'), isEmpty);
+      expect(fake.named('hidePopup'), hasLength(1));
+      expect(controller.capture.isOpen, isFalse);
+      expect(controller.capture.openMode, isNull);
+    });
+
+    test(
+      'a translate popup is switched to query by the query hotkey',
+      () async {
+        final controller = await start();
+        await controller.capture.open(text: 'hello');
+        fake.calls.clear();
+
+        await hotkey('query');
+
+        final shows = fake.named('showPopup');
+        expect(shows, hasLength(1));
+        expect((shows.single.arguments as Map)['mode'], 'query');
+        expect(controller.capture.openMode, 'query');
+      },
+    );
+
+    test(
+      'a translate hotkey opens translate mode with the default size',
+      () async {
+        await start();
+        fake.calls.clear();
+
+        await hotkey('input');
+
+        final args = fake.named('showPopup').single.arguments as Map;
+        expect(args['mode'], 'translate');
+        expect(args.containsKey('width'), isFalse);
+        expect(args.containsKey('height'), isFalse);
+      },
+    );
+
+    test(
+      'onPopupSaveQuery saves the record and bumps queriesRevision',
+      () async {
+        final controller = await start();
+        final before = controller.queriesRevision;
+        final record = AiQueryRecord(
+          id: 1700000000000007,
+          modeId: 'word',
+          modeName: '查词',
+          question: 'take off',
+          answer: '起飞',
+          createdAt: DateTime(2026).toIso8601String(),
+        );
+
+        final reply = await CaptureChannel.handleNativeCall(
+          MethodCall('onPopupSaveQuery', jsonEncode(record.toJson())),
+        );
+
+        expect(reply, 1700000000000007);
+        expect(controller.queriesRevision, before + 1);
+        final saved = await controller.repository.listAiQueries();
+        expect(saved.single.id, 1700000000000007);
+        expect(saved.single.question, 'take off');
+      },
+    );
+
+    test('onPopupOpenInQuery with a recordId selects that record', () async {
+      final controller = await start();
+      controller.setQueryDraft('stale');
+
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupOpenInQuery', {
+          'text': 'take off',
+          'recordId': 1700000000000007,
+        }),
+      );
+
+      expect(controller.currentTab, LxTabs.query);
+      expect(controller.pendingQueryRecordId, 1700000000000007);
+      expect(controller.queryDraft, 'stale');
+    });
+
+    test('onPopupOpenInQuery with plain text sets the draft', () async {
+      final controller = await start();
+
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupOpenInQuery', {'text': 'take off'}),
+      );
+
+      expect(controller.currentTab, LxTabs.query);
+      expect(controller.pendingQueryRecordId, isNull);
+      expect(controller.queryDraft, 'take off');
     });
   });
 }
@@ -240,6 +436,7 @@ void _doubleClickTests() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _doubleClickTests();
+  _queryPopupTests();
 
   test('open/close is plain state off Windows', () async {
     final controller = await _controller();
@@ -264,9 +461,7 @@ void main() {
     await capture.open(text: 'take off');
     expect(capture.isOpen, isTrue);
 
-    await CaptureChannel.handleNativeCall(
-      const MethodCall('onPopupClosed'),
-    );
+    await CaptureChannel.handleNativeCall(const MethodCall('onPopupClosed'));
     expect(capture.isOpen, isFalse);
     controller.dispose();
   });
@@ -295,9 +490,7 @@ void main() {
         category: WritingIssueCategory.vocabulary,
       ).toJson(),
     );
-    await CaptureChannel.handleNativeCall(
-      MethodCall('onPopupSaveCard', draft),
-    );
+    await CaptureChannel.handleNativeCall(MethodCall('onPopupSaveCard', draft));
     expect(controller.cardsVersion, before + 1);
     final cards = await controller.repository.listStudyCards();
     expect(cards.single.source, 'capture');
@@ -306,18 +499,20 @@ void main() {
     controller.dispose();
   });
 
-  test('a failed card save is returned to native as a PlatformException',
-      () async {
-    final controller = await _controller();
-    controller.dispose();
-    // The controller disposed the service, so no handler is left.
-    expect(
-      () => CaptureChannel.handleNativeCall(
-        const MethodCall('onPopupSaveCard', '{}'),
-      ),
-      throwsA(isA<PlatformException>()),
-    );
-  });
+  test(
+    'a failed card save is returned to native as a PlatformException',
+    () async {
+      final controller = await _controller();
+      controller.dispose();
+      // The controller disposed the service, so no handler is left.
+      expect(
+        () => CaptureChannel.handleNativeCall(
+          const MethodCall('onPopupSaveCard', '{}'),
+        ),
+        throwsA(isA<PlatformException>()),
+      );
+    },
+  );
 
   test('saveCard adds a capture card and bumps cardsVersion', () async {
     final controller = await _controller();

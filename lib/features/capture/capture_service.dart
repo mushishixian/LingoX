@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/features/capture/capture_card.dart';
@@ -11,6 +12,10 @@ import 'package:lingox/features/capture/capture_card.dart';
 /// (see windows/runner) from the monitor's DPI.
 const int capturePopupWidth = 420;
 const int capturePopupHeight = 460;
+
+/// Size of the AI查询 popup (query mode).
+const int captureQueryPopupWidth = 560;
+const int captureQueryPopupHeight = 640;
 
 /// 划词翻译 state on the main engine: global hotkeys, whether the popup
 /// window is open, and the actions it triggers. The popup itself is a
@@ -27,6 +32,9 @@ class CaptureService extends ChangeNotifier {
   bool _disposed = false;
   bool _suspended = false;
   bool _isOpen = false;
+
+  /// Mode of the open popup ('translate' | 'query'); null when closed.
+  String? _openMode;
   bool _capturing = false;
   Map<String, bool> _hotkeyStatus = const {};
 
@@ -39,7 +47,7 @@ class CaptureService extends ChangeNotifier {
   StreamSubscription<String>? _hotkeySub;
   StreamSubscription<({int x, int y})>? _doubleClickSub;
   StreamSubscription<void>? _popupClosedSub;
-  StreamSubscription<String>? _popupOpenInQuerySub;
+  StreamSubscription<({String text, int? recordId})>? _popupOpenInQuerySub;
 
   bool get isSupported => CaptureChannel.isSupported;
 
@@ -50,6 +58,8 @@ class CaptureService extends ChangeNotifier {
   /// True from [open] until the popup reports it was hidden.
   bool get isOpen => _isOpen;
 
+  /// Mode of the open popup ('translate' | 'query'); null when closed.
+  String? get openMode => _openMode;
 
   /// Registers the hotkeys and starts listening to the native events and to
   /// settings changes. Does nothing on non-Windows platforms.
@@ -58,13 +68,12 @@ class CaptureService extends ChangeNotifier {
     _started = true;
     controller.addListener(_onControllerChanged);
     CaptureChannel.onPopupSaveCard = _saveCardFromPopup;
+    CaptureChannel.onPopupSaveQuery = _saveQueryFromPopup;
     _hotkeySub = CaptureChannel.hotkeys.listen(_onHotkey);
     _doubleClickSub = CaptureChannel.doubleClicks.listen(
       (_) => unawaited(_translateDoubleClick()),
     );
-    _popupClosedSub = CaptureChannel.popupClosed.listen(
-      (_) => _setOpen(false),
-    );
+    _popupClosedSub = CaptureChannel.popupClosed.listen((_) => _setOpen(false));
     _popupOpenInQuerySub = CaptureChannel.popupOpenInQuery.listen(
       _onPopupOpenInQuery,
     );
@@ -101,6 +110,7 @@ class CaptureService extends ChangeNotifier {
       s.captureHotkey,
       s.captureClipboardHotkey,
       s.captureInputHotkey,
+      s.queryPopupHotkey,
     ].join('|');
   }
 
@@ -110,6 +120,10 @@ class CaptureService extends ChangeNotifier {
     _appliedKey = _settingsKey();
     final s = controller.settings;
     final hotkeys = <CaptureHotkey>[];
+    if (!_suspended && s.queryPopupHotkey.trim().isNotEmpty) {
+      // Independent of captureEnabled: the AI查询 popup has its own switch.
+      hotkeys.add(CaptureHotkey('query', s.queryPopupHotkey));
+    }
     if (s.captureEnabled && !_suspended) {
       if (s.captureHotkey.trim().isNotEmpty) {
         hotkeys.add(CaptureHotkey('selection', s.captureHotkey));
@@ -147,14 +161,31 @@ class CaptureService extends ChangeNotifier {
     await Future.wait([applyHotkeys(), applyDoubleClick()]);
   }
 
-  /// Shows the popup with [text] ('' = input mode).
+  /// Shows the popup in translate mode with [text] ('' = input mode).
   Future<void> open({String text = ''}) async {
+    _openMode = 'translate';
     _setOpen(true);
     await CaptureChannel.showPopup(
       text: text,
       settingsJson: jsonEncode(controller.settings.toJson()),
       position: controller.settings.capturePosition,
       closeOnBlur: controller.settings.captureCloseOnBlur,
+      mode: 'translate',
+    );
+  }
+
+  /// Shows the popup in AI查询 (query) mode, centred on the monitor.
+  Future<void> openQuery() async {
+    _openMode = 'query';
+    _setOpen(true);
+    await CaptureChannel.showPopup(
+      text: '',
+      settingsJson: jsonEncode(controller.settings.toJson()),
+      position: 'center',
+      closeOnBlur: controller.settings.captureCloseOnBlur,
+      mode: 'query',
+      width: captureQueryPopupWidth,
+      height: captureQueryPopupHeight,
     );
   }
 
@@ -165,6 +196,7 @@ class CaptureService extends ChangeNotifier {
   }
 
   void _setOpen(bool value) {
+    if (!value) _openMode = null;
     if (_isOpen == value) return;
     _isOpen = value;
     notifyListeners();
@@ -187,12 +219,28 @@ class CaptureService extends ChangeNotifier {
     return saveCard(CaptureCardDraft.fromJson(decoded));
   }
 
-  /// Native has already hidden the popup and shown the main window; this
-  /// opens the AI查询 tab with [text] in its input, not sent.
-  void _onPopupOpenInQuery(String text) {
+  /// Saves an AI查询 answer from the popup and returns the saved record's id.
+  Future<int> _saveQueryFromPopup(String recordJson) async {
+    final decoded = jsonDecode(recordJson) as Map<String, dynamic>;
+    final saved = await controller.repository.saveAiQuery(
+      AiQueryRecord.fromJson(decoded),
+    );
+    controller.notifyQueriesChanged();
+    return saved.id;
+  }
+
+  /// Native has already hidden the popup and shown the main window. With a
+  /// [recordId] the AI查询 tab selects that saved record; otherwise it opens
+  /// with the text in its input, not sent.
+  void _onPopupOpenInQuery(({String text, int? recordId}) request) {
     _setOpen(false);
     controller.setTab(LxTabs.query);
-    controller.setQueryDraft(text);
+    final recordId = request.recordId;
+    if (recordId != null) {
+      controller.showQueryRecord(recordId);
+    } else {
+      controller.setQueryDraft(request.text);
+    }
   }
 
   void _onControllerChanged() {
@@ -211,7 +259,10 @@ class CaptureService extends ChangeNotifier {
       case 'clipboard':
         unawaited(_translateClipboard());
       case 'input':
-        unawaited(_isOpen ? close() : open());
+        // Closes a translate popup; an open query popup is switched to translate.
+        unawaited(_isOpen && _openMode == 'translate' ? close() : open());
+      case 'query':
+        unawaited(_isOpen && _openMode == 'query' ? close() : openQuery());
     }
   }
 
@@ -268,6 +319,9 @@ class CaptureService extends ChangeNotifier {
     if (_started) controller.removeListener(_onControllerChanged);
     if (CaptureChannel.onPopupSaveCard == _saveCardFromPopup) {
       CaptureChannel.onPopupSaveCard = null;
+    }
+    if (CaptureChannel.onPopupSaveQuery == _saveQueryFromPopup) {
+      CaptureChannel.onPopupSaveQuery = null;
     }
     _hotkeySub?.cancel();
     _doubleClickSub?.cancel();

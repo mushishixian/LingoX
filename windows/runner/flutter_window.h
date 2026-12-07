@@ -8,8 +8,10 @@
 #include <flutter/flutter_view_controller.h>
 #include <flutter/method_channel.h>
 
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "capture_popup_window.h"
@@ -62,13 +64,18 @@ class FlutterWindow : public Win32Window {
   enum class ClickPhase { kIdle, kFirstDown, kSecondDown, kPending };
 
   // Popup helpers (see CapturePopupWindow).
+  // |width| and |height| are logical px.
   void ShowPopup(const std::string& text, const std::string& settings,
-                 const std::string& position, bool close_on_blur);
+                 const std::string& position, const std::string& mode,
+                 int width, int height, bool close_on_blur);
   // Hides the popup and tells the main engine (onPopupClosed). Restores focus
   // to the previous app when |restore_focus| is set.
   void HidePopup(bool restore_focus);
-  void OpenInQuery(const std::string& text);
-  RECT PopupTargetRect(const std::string& position) const;
+  // Shows the main window with AI query. |record_id| is set for a saved record.
+  void OpenInQuery(const std::string& text, std::optional<int64_t> record_id);
+  // Target rect for a popup of |width|x|height| logical px.
+  RECT PopupTargetRect(const std::string& position, int width,
+                       int height) const;
 
   // The project to run.
   flutter::DartProject project_;

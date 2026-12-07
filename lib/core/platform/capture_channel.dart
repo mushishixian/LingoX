@@ -209,8 +209,9 @@ abstract final class CaptureChannel {
       StreamController<String>.broadcast();
   static final StreamController<void> _popupClosedController =
       StreamController<void>.broadcast();
-  static final StreamController<String> _popupOpenInQueryController =
-      StreamController<String>.broadcast();
+  static final StreamController<({String text, int? recordId})>
+  _popupOpenInQueryController =
+      StreamController<({String text, int? recordId})>.broadcast();
   static final StreamController<({int x, int y})> _doubleClickController =
       StreamController<({int x, int y})>.broadcast();
   static bool _handlerSet = false;
@@ -219,6 +220,11 @@ abstract final class CaptureChannel {
   /// JSON. Its future completes when the card is saved; a thrown error is
   /// returned to the popup as a failed save. Set by CaptureService.
   static Future<void> Function(String draftJson)? onPopupSaveCard;
+
+  /// Handles the popup's AI查询 save request. [recordJson] is the record as
+  /// JSON. Completes with the saved record's id; a thrown error is returned
+  /// to the popup as a failed save. Set by CaptureService.
+  static Future<int> Function(String recordJson)? onPopupSaveQuery;
 
   static bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -235,9 +241,10 @@ abstract final class CaptureChannel {
     return _popupClosedController.stream;
   }
 
-  /// Emits the text of a 深入查询 request (`onPopupOpenInQuery`), after native
-  /// has shown the main window.
-  static Stream<String> get popupOpenInQuery {
+  /// Emits the text (and, when the popup had saved its answer, the record id)
+  /// of a 深入查询 request (`onPopupOpenInQuery`), after native has shown the
+  /// main window.
+  static Stream<({String text, int? recordId})> get popupOpenInQuery {
     _ensureHandler();
     return _popupOpenInQueryController.stream;
   }
@@ -270,9 +277,15 @@ abstract final class CaptureChannel {
           _popupClosedController.add(null);
         }
       case 'onPopupOpenInQuery':
-        final text = call.arguments;
-        if (text is String && !_popupOpenInQueryController.isClosed) {
-          _popupOpenInQueryController.add(text);
+        final args = call.arguments;
+        if (_popupOpenInQueryController.isClosed) break;
+        if (args is String) {
+          _popupOpenInQueryController.add((text: args, recordId: null));
+        } else if (args is Map) {
+          _popupOpenInQueryController.add((
+            text: args['text'] as String? ?? '',
+            recordId: args['recordId'] as int?,
+          ));
         }
       case 'onDoubleClick':
         final args = call.arguments;
@@ -292,6 +305,19 @@ abstract final class CaptureChannel {
         }
         try {
           await handler(call.arguments as String);
+        } catch (e) {
+          throw PlatformException(code: 'save_failed', message: '$e');
+        }
+      case 'onPopupSaveQuery':
+        final handler = onPopupSaveQuery;
+        if (handler == null) {
+          throw PlatformException(
+            code: 'no_handler',
+            message: 'No query saver is registered',
+          );
+        }
+        try {
+          return await handler(call.arguments as String);
         } catch (e) {
           throw PlatformException(code: 'save_failed', message: '$e');
         }
@@ -365,10 +391,10 @@ abstract final class CaptureChannel {
     String source = 'hotkey',
   }) async {
     const empty = CaptureSelection(text: '', x: 0, y: 0);
-    final reply = await _invoke<Map<Object?, Object?>>(
-      'captureSelection',
-      {'restoreClipboard': restoreClipboard, 'source': source},
-    );
+    final reply = await _invoke<Map<Object?, Object?>>('captureSelection', {
+      'restoreClipboard': restoreClipboard,
+      'source': source,
+    });
     if (reply == null) return empty;
     return CaptureSelection(
       text: reply['text'] as String? ?? '',
@@ -380,18 +406,26 @@ abstract final class CaptureChannel {
 
   /// Shows the popup window with [text] ('' = input mode). [settingsJson] is
   /// `jsonEncode(AppSettings.toJson())`; the popup engine reads settings only
-  /// from it. [position] is 'cursor' or 'center'.
+  /// from it. [position] is 'cursor' or 'center'. [mode] is 'translate' or
+  /// 'query'. [width] and [height] are logical pixels; native keeps its
+  /// default size when they are null.
   static Future<void> showPopup({
     required String text,
     required String settingsJson,
     String position = 'cursor',
     bool closeOnBlur = true,
+    String mode = 'translate',
+    int? width,
+    int? height,
   }) async {
     await _invoke<void>('showPopup', {
       'text': text,
       'settings': settingsJson,
       'position': position,
       'closeOnBlur': closeOnBlur,
+      'mode': mode,
+      if (width != null) 'width': width,
+      if (height != null) 'height': height,
     });
   }
 

@@ -27,6 +27,17 @@ using EncodableValue = flutter::EncodableValue;
 
 bool g_popup_class_registered = false;
 
+// Integer argument of either width (Dart ints arrive as int32 or int64).
+std::optional<int64_t> OptionalIntArg(const EncodableMap* args,
+                                      const char* key) {
+  if (!args) return std::nullopt;
+  auto it = args->find(EncodableValue(key));
+  if (it == args->end()) return std::nullopt;
+  if (const auto* i = std::get_if<int32_t>(&it->second)) return *i;
+  if (const auto* l = std::get_if<int64_t>(&it->second)) return *l;
+  return std::nullopt;
+}
+
 }  // namespace
 
 int CapturePopupPixels(int logical, UINT dpi) {
@@ -121,12 +132,9 @@ void CapturePopupWindow::Destroy() {
   }
 }
 
-void CapturePopupWindow::ShowAt(const RECT& target, const std::string& text,
-                                const std::string& settings,
-                                bool close_on_blur) {
+void CapturePopupWindow::Reposition(const RECT& target) {
   if (!hwnd_) return;
   target_ = target;
-  close_on_blur_ = close_on_blur;
   pinned_ = false;
   visible_ = true;
   awaiting_ready_ = true;
@@ -136,14 +144,43 @@ void CapturePopupWindow::ShowAt(const RECT& target, const std::string& text,
   SetWindowPos(hwnd_, HWND_TOPMOST, kOffscreen, kOffscreen, width, height,
                SWP_SHOWWINDOW | SWP_NOACTIVATE);
   SetTimer(hwnd_, kReadyTimerId, kReadyTimeoutMs, nullptr);
-  DeliverShow(text, settings);
 }
 
-void CapturePopupWindow::UpdateContent(const std::string& text,
-                                       const std::string& settings,
-                                       bool close_on_blur) {
+void CapturePopupWindow::ShowAt(const RECT& target, const std::string& text,
+                                const std::string& settings,
+                                const std::string& mode, bool close_on_blur) {
+  if (!hwnd_) return;
   close_on_blur_ = close_on_blur;
-  DeliverShow(text, settings);
+  mode_ = mode;
+  Reposition(target);
+  DeliverShow(PopupShow{text, settings, mode});
+}
+
+void CapturePopupWindow::UpdateContent(const RECT& target,
+                                       const std::string& text,
+                                       const std::string& settings,
+                                       const std::string& mode,
+                                       bool close_on_blur) {
+  if (!hwnd_) return;
+  close_on_blur_ = close_on_blur;
+  if (mode != mode_) {
+    mode_ = mode;
+    Reposition(target);
+  } else {
+    int width = target.right - target.left;
+    int height = target.bottom - target.top;
+    // While waiting for ready the window is still off-screen: keep the
+    // destination position and only record the new size.
+    RECT current = target_;
+    if (!awaiting_ready_) GetWindowRect(hwnd_, &current);
+    target_ = {current.left, current.top, current.left + width,
+               current.top + height};
+    if (!awaiting_ready_) {
+      SetWindowPos(hwnd_, nullptr, target_.left, target_.top, width, height,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+  }
+  DeliverShow(PopupShow{text, settings, mode});
 }
 
 void CapturePopupWindow::Hide() {
@@ -162,21 +199,20 @@ void CapturePopupWindow::Hide() {
   }
 }
 
-void CapturePopupWindow::DeliverShow(const std::string& text,
-                                     const std::string& settings) {
+void CapturePopupWindow::DeliverShow(const PopupShow& show) {
   if (!attached_) {
-    pending_show_ = std::make_pair(text, settings);
+    pending_show_ = show;
     return;
   }
-  SendShowNow(text, settings);
+  SendShowNow(show);
 }
 
-void CapturePopupWindow::SendShowNow(const std::string& text,
-                                     const std::string& settings) {
+void CapturePopupWindow::SendShowNow(const PopupShow& show) {
   if (!channel_) return;
   EncodableMap args;
-  args[EncodableValue("text")] = EncodableValue(text);
-  args[EncodableValue("settings")] = EncodableValue(settings);
+  args[EncodableValue("text")] = EncodableValue(show.text);
+  args[EncodableValue("settings")] = EncodableValue(show.settings);
+  args[EncodableValue("mode")] = EncodableValue(show.mode);
   channel_->InvokeMethod("show",
                          std::make_unique<EncodableValue>(std::move(args)));
 }
@@ -211,7 +247,7 @@ void CapturePopupWindow::HandleCall(
   if (method == "attach") {
     attached_ = true;
     if (pending_show_) {
-      SendShowNow(pending_show_->first, pending_show_->second);
+      SendShowNow(*pending_show_);
       pending_show_.reset();
     }
     result->Success();
@@ -227,9 +263,16 @@ void CapturePopupWindow::HandleCall(
     } else {
       result->Error("UNAVAILABLE", "saveCard is not handled");
     }
+  } else if (method == "saveQuery") {
+    if (handlers_.on_save_query) {
+      handlers_.on_save_query(string_arg("record"), std::move(result));
+    } else {
+      result->Error("UNAVAILABLE", "saveQuery is not handled");
+    }
   } else if (method == "openInQuery") {
     if (handlers_.on_open_in_query) {
-      handlers_.on_open_in_query(string_arg("text"));
+      handlers_.on_open_in_query(string_arg("text"),
+                                 OptionalIntArg(args, "recordId"));
     }
     result->Success();
   } else if (method == "setPinned") {

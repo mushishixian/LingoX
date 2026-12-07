@@ -1058,49 +1058,53 @@ class _MobileNavItemState extends State<_MobileNavItem>
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
           height: 60,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 48,
-                height: 30,
-                child: Center(
-                  child: AnimatedScale(
-                    scale: _pressed ? 0.9 : 1.0,
-                    duration: _navDuration(context, 100),
-                    curve: Curves.easeOutCubic,
-                    child: TweenAnimationBuilder<Color?>(
-                      tween: ColorTween(begin: color, end: color),
-                      duration: _navDuration(context, 200),
+          // Shrinks the item only when a large UI scale would overflow the 60 px slot.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 48,
+                  height: 30,
+                  child: Center(
+                    child: AnimatedScale(
+                      scale: _pressed ? 0.9 : 1.0,
+                      duration: _navDuration(context, 100),
                       curve: Curves.easeOutCubic,
-                      builder: (context, iconColor, _) => AnimatedBuilder(
-                        animation: _pop,
-                        builder: (context, child) => Transform.translate(
-                          offset: Offset(0, _popLift.value),
-                          child: Transform.scale(
-                            scale: _popScale.value,
-                            child: child,
+                      child: TweenAnimationBuilder<Color?>(
+                        tween: ColorTween(begin: color, end: color),
+                        duration: _navDuration(context, 200),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, iconColor, _) => AnimatedBuilder(
+                          animation: _pop,
+                          builder: (context, child) => Transform.translate(
+                            offset: Offset(0, _popLift.value),
+                            child: Transform.scale(
+                              scale: _popScale.value,
+                              child: child,
+                            ),
                           ),
+                          child: Icon(widget.icon, size: 22, color: iconColor),
                         ),
-                        child: Icon(widget.icon, size: 22, color: iconColor),
                       ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              AnimatedDefaultTextStyle(
-                duration: _navDuration(context, 200),
-                curve: Curves.easeOutCubic,
-                style: _mobileLabelStyle(
-                  context,
-                  selected: selected,
-                  color: color,
+                const SizedBox(height: 2),
+                AnimatedDefaultTextStyle(
+                  duration: _navDuration(context, 200),
+                  curve: Curves.easeOutCubic,
+                  style: _mobileLabelStyle(
+                    context,
+                    selected: selected,
+                    color: color,
+                  ),
+                  child: Text(widget.label, maxLines: 1),
                 ),
-                child: Text(widget.label, maxLines: 1),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

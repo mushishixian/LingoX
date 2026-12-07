@@ -3,9 +3,10 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// One `show` from native: the text to translate ('' = input mode) and the
-/// settings as JSON (`jsonEncode(AppSettings.toJson())`).
-typedef CapturePopupShow = ({String text, String settingsJson});
+/// One `show` from native: the text to translate ('' = input mode), the
+/// settings as JSON (`jsonEncode(AppSettings.toJson())`) and the popup mode:
+/// 'translate' (划词翻译) or 'query' (AI 查询). Missing mode = 'translate'.
+typedef CapturePopupShow = ({String text, String settingsJson, String mode});
 
 /// Popup engine side of the 划词翻译 window, served by the
 /// `lingox/capture_popup` channel (windows/runner, popup window). Runs in the
@@ -54,6 +55,7 @@ abstract final class CapturePopupChannel {
           _showsController.add((
             text: args['text'] as String? ?? '',
             settingsJson: args['settings'] as String? ?? '{}',
+            mode: args['mode'] as String? ?? 'translate',
           ));
         }
       case 'hidden':
@@ -87,9 +89,22 @@ abstract final class CapturePopupChannel {
     await _channel.invokeMethod<void>('saveCard', {'draft': draftJson});
   }
 
+  /// Saves an AI query record ([recordJson] = `jsonEncode(record.toJson())`)
+  /// in the main engine and returns its id. Unlike the other calls this one
+  /// throws a [PlatformException] when saving fails, so the UI can say so.
+  /// Null when the platform has no popup channel.
+  static Future<int?> saveQuery(String recordJson) async {
+    if (!isSupported) return null;
+    return _channel.invokeMethod<int>('saveQuery', {'record': recordJson});
+  }
+
   /// 深入查询: native hides the popup and shows the main window with [text].
-  static Future<void> openInQuery(String text) =>
-      _invoke('openInQuery', {'text': text});
+  /// With [recordId] the main window shows that saved record instead of
+  /// asking again.
+  static Future<void> openInQuery(String text, {int? recordId}) => _invoke(
+    'openInQuery',
+    {'text': text, if (recordId != null) 'recordId': recordId},
+  );
 
   /// While pinned, clicking elsewhere does not hide the popup.
   static Future<void> setPinned(bool pinned) =>

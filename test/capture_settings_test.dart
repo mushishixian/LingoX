@@ -7,21 +7,24 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 
-Future<void> _tapText(WidgetTester tester, String text, {bool last = false}) async {
+Future<void> _tapText(
+  WidgetTester tester,
+  String text, {
+  bool last = false,
+}) async {
   final finder = last ? find.text(text).last : find.text(text).first;
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
   // Hotkey suspend/resume are real platform calls; let them finish, then
   // pump the sheet or save that follows them.
-  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 20)),
+  );
   await tester.pumpAndSettle();
 }
 
-Future<AppController> _pump(
-  WidgetTester tester, {
-  required Size size,
-}) async {
+Future<AppController> _pump(WidgetTester tester, {required Size size}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -39,14 +42,15 @@ Future<AppController> _pump(
 
 /// Opens the 划词翻译 settings tab on desktop (the settings row is the last
 /// match; the sidebar has one too) or on phone (menu row, only match).
-Future<void> _openCaptureTab(WidgetTester tester, {required bool desktop}) async {
+Future<void> _openCaptureTab(
+  WidgetTester tester, {
+  required bool desktop,
+}) async {
   await _tapText(tester, '划词翻译', last: desktop);
 }
 
 void main() {
-  testWidgets('capture settings: hidden on phone', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('capture settings: hidden on phone', (WidgetTester tester) async {
     await _pump(tester, size: const Size(390, 844));
 
     expect(find.text('划词翻译'), findsNothing);
@@ -198,6 +202,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('AI查询 popup card: row, clear, restore and recorder (desktop)', (
+      WidgetTester tester,
+    ) async {
+      useWindows();
+      final controller = await _pump(tester, size: const Size(1280, 800));
+      await _openCaptureTab(tester, desktop: true);
+
+      expect(find.text('AI 查询浮窗'), findsOneWidget);
+      expect(find.text('在任意程序中按快捷键打开 AI 查询小窗，随时查词、问语法'), findsOneWidget);
+      expect(find.text('打开 / 关闭查询窗口'), findsOneWidget);
+      expect(find.text('Alt + A'), findsOneWidget);
+      expect(find.text('与划词翻译开关无关，清除快捷键即关闭'), findsOneWidget);
+
+      // The query row is the last one on the tab: its 清除 is the last match.
+      await _tapText(tester, '清除', last: true);
+      expect(controller.settings.queryPopupHotkey, '');
+      expect(find.text('未设置'), findsOneWidget);
+
+      await _tapText(tester, '恢复默认快捷键');
+      expect(controller.settings.queryPopupHotkey, 'Alt+A');
+      expect(controller.settings.captureHotkey, 'Alt+Q');
+
+      // Recorder: a combination used by another row is rejected.
+      await _tapText(tester, '修改', last: true);
+      expect(find.text('设置快捷键 · 打开 / 关闭查询窗口'), findsOneWidget);
+      await simulateKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      await simulateKeyDownEvent(LogicalKeyboardKey.keyQ);
+      await tester.pumpAndSettle();
+      await simulateKeyUpEvent(LogicalKeyboardKey.keyQ);
+      await simulateKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('已被另一条快捷键使用'), findsOneWidget);
+      await simulateKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // A free combination is saved.
+      await _tapText(tester, '修改', last: true);
+      await simulateKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      await simulateKeyDownEvent(LogicalKeyboardKey.keyE);
+      await tester.pumpAndSettle();
+      await simulateKeyUpEvent(LogicalKeyboardKey.keyE);
+      await simulateKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Alt + E'), findsOneWidget);
+      await _tapText(tester, '保存');
+      expect(controller.settings.queryPopupHotkey, 'Alt+E');
+      expect(controller.settings.captureHotkey, 'Alt+Q');
+
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('hotkey rows and switches lay out on phone', (
       WidgetTester tester,
     ) async {
@@ -210,6 +267,30 @@ void main() {
       expect(find.text('Alt + Shift + Q'), findsOneWidget);
       expect(find.text('恢复默认快捷键'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('AI查询 popup hotkey model', () {
+    test('default: Alt+A', () {
+      expect(const AppSettings().queryPopupHotkey, 'Alt+A');
+    });
+
+    test('JSON round trip keeps the value', () {
+      final s = const AppSettings().copyWith(queryPopupHotkey: 'Ctrl+Q');
+      final back = AppSettings.fromJson(s.toJson());
+      expect(back.queryPopupHotkey, 'Ctrl+Q');
+    });
+
+    test('an old settings JSON without the key gets Alt+A', () {
+      final json = const AppSettings().toJson()..remove('queryPopupHotkey');
+      expect(AppSettings.fromJson(json).queryPopupHotkey, 'Alt+A');
+    });
+
+    test('mergeFromSyncJson keeps this device\'s value', () {
+      final local = const AppSettings().copyWith(queryPopupHotkey: '');
+      final remote = const AppSettings().copyWith(queryPopupHotkey: 'Ctrl+Q');
+      final merged = local.mergeFromSyncJson(remote.toJson());
+      expect(merged.queryPopupHotkey, '');
     });
   });
 

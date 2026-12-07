@@ -62,7 +62,7 @@ void main() {
     await tester.pumpWidget(LingoXApp(controller: controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('选择需要调整的模块'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-menu')), findsOneWidget);
     expect(find.text('通用外观'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
@@ -75,7 +75,7 @@ void main() {
     await tester.tap(find.byIcon(FIcons.chevronLeft));
     await tester.pumpAndSettle();
 
-    expect(find.text('选择需要调整的模块'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mobile-menu')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

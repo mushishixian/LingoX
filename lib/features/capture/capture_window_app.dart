@@ -17,6 +17,7 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/capture/capture_card.dart';
+import 'package:lingox/features/ai_query/query_popup.dart';
 import 'package:lingox/features/capture/capture_popup.dart';
 
 /// Entry point of the 划词翻译 popup window's Flutter engine
@@ -37,7 +38,9 @@ Future<void> runCaptureWindowApp() async {
       onClose: () => unawaited(CapturePopupChannel.close()),
       onSaveCard: (draft) =>
           CapturePopupChannel.saveCard(jsonEncode(draft.toJson())),
-      onOpenInQuery: (text) => unawaited(CapturePopupChannel.openInQuery(text)),
+      onSaveQuery: CapturePopupChannel.saveQuery,
+      onOpenInQuery: (text, recordId) =>
+          unawaited(CapturePopupChannel.openInQuery(text, recordId: recordId)),
       onPinChanged: (pinned) =>
           unawaited(CapturePopupChannel.setPinned(pinned)),
       onDragStart: () => unawaited(CapturePopupChannel.startDrag()),
@@ -46,10 +49,11 @@ Future<void> runCaptureWindowApp() async {
   await CapturePopupChannel.attach();
 }
 
-/// The popup window's app: a bare MaterialApp with the [CapturePopup] as its
-/// home. Each show mounts a fresh popup (new key), so no state or stale text
-/// survives from an earlier show. Nothing is animated: no page transitions
-/// and no theme lerp, because the theme is re-provided with each session.
+/// The popup window's app: a bare MaterialApp with the [CapturePopup] (mode
+/// 'translate') or the [QueryPopup] (mode 'query') as its home. Each show
+/// mounts a fresh popup (new key), so no state or stale text survives from an
+/// earlier show. Nothing is animated: no page transitions and no theme lerp,
+/// because the theme is re-provided with each session.
 class CaptureWindowApp extends StatefulWidget {
   const CaptureWindowApp({
     super.key,
@@ -59,9 +63,11 @@ class CaptureWindowApp extends StatefulWidget {
     required this.onReady,
     required this.onClose,
     required this.onSaveCard,
+    this.onSaveQuery,
     this.onOpenInQuery,
     this.onPinChanged,
     this.onDragStart,
+    this.dictionary,
   });
 
   final Stream<CapturePopupShow> shows;
@@ -72,9 +78,18 @@ class CaptureWindowApp extends StatefulWidget {
   final VoidCallback onReady;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
-  final void Function(String text)? onOpenInQuery;
+
+  /// Saves an AI query record (JSON) in the main engine; returns its id.
+  final Future<int?> Function(String recordJson)? onSaveQuery;
+
+  /// 深入查询 / 在主窗口查看. [recordId] is set only in query mode, when the
+  /// record was saved. Null hides the button.
+  final void Function(String text, int? recordId)? onOpenInQuery;
   final ValueChanged<bool>? onPinChanged;
   final VoidCallback? onDragStart;
+
+  /// Offline dictionary for both popups; null uses the shared instance.
+  final Future<OfflineDictionary>? dictionary;
 
   @override
   State<CaptureWindowApp> createState() => _CaptureWindowAppState();
@@ -86,6 +101,9 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
 
   AppSettings _settings = const AppSettings();
   int _session = 0;
+
+  /// 'translate' or 'query' of the latest show.
+  String _mode = 'translate';
 
   /// The popup's initial text; null while hidden (an empty box is shown).
   String? _text;
@@ -110,6 +128,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
       _settings = _parseSettings(show.settingsJson);
       _session++;
       _text = show.text;
+      _mode = show.mode == 'query' ? 'query' : 'translate';
     });
     // The new popup is rendered by the next frame; only then may native
     // place the window.
@@ -195,6 +214,20 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
       color: LxColors.of(context).canvas,
       child: text == null
           ? const SizedBox.expand()
+          : _mode == 'query'
+          ? QueryPopup(
+              key: ValueKey(_session),
+              settings: _settings,
+              aiClient: widget.aiClient,
+              initialText: text,
+              onClose: widget.onClose,
+              onSaveCard: widget.onSaveCard,
+              onSaveQuery: widget.onSaveQuery,
+              onOpenInQuery: widget.onOpenInQuery,
+              onPinChanged: widget.onPinChanged,
+              onDragStart: widget.onDragStart,
+              dictionary: widget.dictionary,
+            )
           : CapturePopup(
               key: ValueKey(_session),
               settings: _settings,
@@ -202,10 +235,18 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               initialText: text,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
-              onOpenInQuery: widget.onOpenInQuery,
+              onOpenInQuery: _translateOpenInQuery,
               onPinChanged: widget.onPinChanged,
               onDragStart: widget.onDragStart,
+              dictionary: widget.dictionary,
             ),
     );
+  }
+
+  /// 深入查询 from the translate popup: text only, no record.
+  void Function(String text)? get _translateOpenInQuery {
+    final open = widget.onOpenInQuery;
+    if (open == null) return null;
+    return (text) => open(text, null);
   }
 }

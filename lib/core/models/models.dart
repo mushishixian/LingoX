@@ -857,6 +857,8 @@ class AppSettings {
   final String captureHotkey;
   final String captureClipboardHotkey;
   final String captureInputHotkey;
+  /// Device-local: global hotkey (Windows) for the AI query popup; '' = off.
+  final String queryPopupHotkey;
   final bool captureRestoreClipboard;
   final String capturePosition;
   final bool captureCloseOnBlur;
@@ -936,6 +938,7 @@ class AppSettings {
     this.captureHotkey = 'Alt+Q',
     this.captureClipboardHotkey = 'Alt+Shift+Q',
     this.captureInputHotkey = 'Alt+W',
+    this.queryPopupHotkey = 'Alt+A',
     this.captureRestoreClipboard = true,
     this.capturePosition = 'cursor',
     this.captureCloseOnBlur = true,
@@ -1033,6 +1036,7 @@ class AppSettings {
     String? captureHotkey,
     String? captureClipboardHotkey,
     String? captureInputHotkey,
+    String? queryPopupHotkey,
     bool? captureRestoreClipboard,
     String? capturePosition,
     bool? captureCloseOnBlur,
@@ -1096,6 +1100,7 @@ class AppSettings {
     captureHotkey: captureHotkey ?? this.captureHotkey,
     captureClipboardHotkey: captureClipboardHotkey ?? this.captureClipboardHotkey,
     captureInputHotkey: captureInputHotkey ?? this.captureInputHotkey,
+    queryPopupHotkey: queryPopupHotkey ?? this.queryPopupHotkey,
     captureRestoreClipboard: captureRestoreClipboard ?? this.captureRestoreClipboard,
     capturePosition: capturePosition ?? this.capturePosition,
     captureCloseOnBlur: captureCloseOnBlur ?? this.captureCloseOnBlur,
@@ -1161,6 +1166,7 @@ class AppSettings {
     'captureHotkey': captureHotkey,
     'captureClipboardHotkey': captureClipboardHotkey,
     'captureInputHotkey': captureInputHotkey,
+    'queryPopupHotkey': queryPopupHotkey,
     'captureRestoreClipboard': captureRestoreClipboard,
     'capturePosition': capturePosition,
     'captureCloseOnBlur': captureCloseOnBlur,
@@ -1295,6 +1301,7 @@ class AppSettings {
       captureHotkey: captureHotkey,
       captureClipboardHotkey: captureClipboardHotkey,
       captureInputHotkey: captureInputHotkey,
+      queryPopupHotkey: queryPopupHotkey,
       captureRestoreClipboard: captureRestoreClipboard,
       capturePosition: capturePosition,
       captureCloseOnBlur: captureCloseOnBlur,
@@ -1353,6 +1360,7 @@ class AppSettings {
       captureHotkey: m['captureHotkey'] as String? ?? 'Alt+Q',
       captureClipboardHotkey: m['captureClipboardHotkey'] as String? ?? 'Alt+Shift+Q',
       captureInputHotkey: m['captureInputHotkey'] as String? ?? 'Alt+W',
+      queryPopupHotkey: m['queryPopupHotkey'] as String? ?? 'Alt+A',
       captureRestoreClipboard: m['captureRestoreClipboard'] as bool? ?? true,
       capturePosition: m['capturePosition'] as String? ?? 'cursor',
       captureCloseOnBlur: m['captureCloseOnBlur'] as bool? ?? true,

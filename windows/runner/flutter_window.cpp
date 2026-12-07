@@ -17,6 +17,11 @@ namespace {
 // Offset of the popup's top-left corner from the mouse cursor (physical px).
 constexpr int kPopupOffsetX = 12;
 constexpr int kPopupOffsetY = 16;
+// Logical px limits for the popup size requested by Dart.
+constexpr int kPopupMinWidth = 320;
+constexpr int kPopupMaxWidth = 1200;
+constexpr int kPopupMinHeight = 300;
+constexpr int kPopupMaxHeight = 1000;
 // Extra flag OR'ed into every RegisterHotKey call so holding a key does not
 // re-fire the hotkey.
 constexpr UINT kHotkeyNoRepeat = 0x4000;  // MOD_NOREPEAT
@@ -345,8 +350,17 @@ bool FlutterWindow::OnCreate() {
           }
           bool close_on_blur = true;
           GetBoolArg(args, "closeOnBlur", &close_on_blur);
+          std::string mode = GetStringArg(args, "mode");
+          if (mode.empty()) mode = "translate";
+          int width = kCapturePopupWidth;
+          int height = kCapturePopupHeight;
+          GetIntArg(args, "width", &width);
+          GetIntArg(args, "height", &height);
+          width = Clamp(width, kPopupMinWidth, kPopupMaxWidth);
+          height = Clamp(height, kPopupMinHeight, kPopupMaxHeight);
           ShowPopup(GetStringArg(args, "text"), GetStringArg(args, "settings"),
-                    GetStringArg(args, "position"), close_on_blur);
+                    GetStringArg(args, "position"), mode, width, height,
+                    close_on_blur);
           result->Success();
         } else if (method == "hidePopup") {
           bool restore = true;
@@ -376,38 +390,51 @@ bool FlutterWindow::OnCreate() {
   CapturePopupWindow::Handlers handlers;
   handlers.on_close = [this]() { HidePopup(true); };
   handlers.on_click_away = [this]() { HidePopup(false); };
+  // Calls |method| on the main engine with |arg| and completes |result| with
+  // the main engine's reply.
+  auto invoke_main = [this](const char* method, const EncodableValue& arg,
+                            std::unique_ptr<CapturePopupWindow::Result> result) {
+    if (!capture_channel_) {
+      result->Error("NO_CHANNEL", "Main engine unavailable");
+      return;
+    }
+    // Shared so the reply handler can be copied into the channel.
+    std::shared_ptr<CapturePopupWindow::Result> shared(std::move(result));
+    capture_channel_->InvokeMethod(
+        method, std::make_unique<EncodableValue>(arg),
+        std::make_unique<flutter::MethodResultFunctions<EncodableValue>>(
+            [shared](const EncodableValue* value) {
+              if (value) {
+                shared->Success(*value);
+              } else {
+                shared->Success();
+              }
+            },
+            [shared](const std::string& code, const std::string& message,
+                     const EncodableValue* details) {
+              if (details) {
+                shared->Error(code, message, *details);
+              } else {
+                shared->Error(code, message);
+              }
+            },
+            [shared]() { shared->NotImplemented(); }));
+  };
   handlers.on_save_card =
-      [this](const std::string& draft,
-             std::unique_ptr<CapturePopupWindow::Result> result) {
-        if (!capture_channel_) {
-          result->Error("NO_CHANNEL", "Main engine unavailable");
-          return;
-        }
-        // Shared so the reply handler can be copied into the channel.
-        std::shared_ptr<CapturePopupWindow::Result> shared(std::move(result));
-        capture_channel_->InvokeMethod(
-            "onPopupSaveCard",
-            std::make_unique<EncodableValue>(draft),
-            std::make_unique<flutter::MethodResultFunctions<EncodableValue>>(
-                [shared](const EncodableValue* value) {
-                  if (value) {
-                    shared->Success(*value);
-                  } else {
-                    shared->Success();
-                  }
-                },
-                [shared](const std::string& code, const std::string& message,
-                         const EncodableValue* details) {
-                  if (details) {
-                    shared->Error(code, message, *details);
-                  } else {
-                    shared->Error(code, message);
-                  }
-                },
-                [shared]() { shared->NotImplemented(); }));
+      [invoke_main](const std::string& draft,
+                    std::unique_ptr<CapturePopupWindow::Result> result) {
+        invoke_main("onPopupSaveCard", EncodableValue(draft),
+                    std::move(result));
       };
-  handlers.on_open_in_query = [this](const std::string& text) {
-    OpenInQuery(text);
+  handlers.on_save_query =
+      [invoke_main](const std::string& record,
+                    std::unique_ptr<CapturePopupWindow::Result> result) {
+        invoke_main("onPopupSaveQuery", EncodableValue(record),
+                    std::move(result));
+      };
+  handlers.on_open_in_query = [this](const std::string& text,
+                                     std::optional<int64_t> record_id) {
+    OpenInQuery(text, record_id);
   };
   popup_ = std::make_unique<CapturePopupWindow>(std::move(handlers));
   if (!popup_->Create()) {
@@ -730,10 +757,13 @@ void FlutterWindow::OnDoubleClickTimer() {
 void FlutterWindow::ShowPopup(const std::string& text,
                               const std::string& settings,
                               const std::string& position,
+                              const std::string& mode, int width, int height,
                               bool close_on_blur) {
   if (popup_->IsVisible()) {
-    // Already on screen: new content only, the window stays where it is.
-    popup_->UpdateContent(text, settings, close_on_blur);
+    // Same mode: new content, the window keeps its position (resized if the
+    // size changed). A new mode is placed like a fresh show.
+    popup_->UpdateContent(PopupTargetRect(position, width, height), text,
+                          settings, mode, close_on_blur);
     return;
   }
   HWND fg = GetForegroundWindow();
@@ -741,17 +771,19 @@ void FlutterWindow::ShowPopup(const std::string& text,
   if (root && root != GetHandle() && root != popup_->GetHandle()) {
     previous_app_ = root;
   }
-  popup_->ShowAt(PopupTargetRect(position), text, settings, close_on_blur);
+  popup_->ShowAt(PopupTargetRect(position, width, height), text, settings,
+                 mode, close_on_blur);
 }
 
-RECT FlutterWindow::PopupTargetRect(const std::string& position) const {
+RECT FlutterWindow::PopupTargetRect(const std::string& position, int width,
+                                    int height) const {
   POINT cursor = {0, 0};
   GetCursorPos(&cursor);
   HMONITOR monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
   RECT work = WorkAreaOf(monitor);
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  int w = CapturePopupPixels(kCapturePopupWidth, dpi);
-  int h = CapturePopupPixels(kCapturePopupHeight, dpi);
+  int w = CapturePopupPixels(width, dpi);
+  int h = CapturePopupPixels(height, dpi);
 
   int x = 0;
   int y = 0;
@@ -783,15 +815,24 @@ void FlutterWindow::HidePopup(bool restore_focus) {
   previous_app_ = nullptr;
 }
 
-void FlutterWindow::OpenInQuery(const std::string& text) {
+void FlutterWindow::OpenInQuery(const std::string& text,
+                                std::optional<int64_t> record_id) {
   HidePopup(false);
   HWND hwnd = GetHandle();
   if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
   if (!IsWindowVisible(hwnd)) ShowWindow(hwnd, SW_SHOW);
   ForceForeground(hwnd);
   if (capture_channel_) {
-    capture_channel_->InvokeMethod(
-        "onPopupOpenInQuery", std::make_unique<EncodableValue>(text));
+    if (record_id) {
+      EncodableMap args;
+      args[EncodableValue("text")] = EncodableValue(text);
+      args[EncodableValue("recordId")] = EncodableValue(*record_id);
+      capture_channel_->InvokeMethod(
+          "onPopupOpenInQuery", std::make_unique<EncodableValue>(args));
+    } else {
+      capture_channel_->InvokeMethod(
+          "onPopupOpenInQuery", std::make_unique<EncodableValue>(text));
+    }
   }
 }
 

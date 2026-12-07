@@ -612,24 +612,30 @@ class _SettingsPageState extends State<SettingsPage> {
         (group.$1, group.$2.where(_tabVisible).toList()),
   ];
 
-  Widget _rowSubtitle(BuildContext context, int index) {
+  Widget _rowValue(BuildContext context, int index) {
     final s = widget.controller.settings;
     if (index == _syncTab) {
       final loggedIn = widget.controller.isPbLoggedIn;
       return _StatusPill(
         label: loggedIn ? '已连接' : '未登录',
         tone: loggedIn ? _Tone.success : _Tone.warning,
+        dense: true,
       );
     }
     if (index == _reviewTab) {
       return _StatusPill(
         label: '保留率 ${(s.srsDesiredRetention * 100).round()}%',
         tone: _Tone.success,
+        dense: true,
       );
     }
     if (index == _ankiTab) {
       if (!s.ankiEnabled) {
-        return const _StatusPill(label: '已关闭', tone: _Tone.neutral);
+        return const _StatusPill(
+          label: '已关闭',
+          tone: _Tone.neutral,
+          dense: true,
+        );
       }
       final configured =
           s.ankiDeck.trim().isNotEmpty &&
@@ -638,6 +644,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return _StatusPill(
         label: configured ? '已配置' : '未配置',
         tone: configured ? _Tone.success : _Tone.warning,
+        dense: true,
       );
     }
     if (index == 1) {
@@ -645,6 +652,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return _StatusPill(
         label: connected ? '已连接' : '未配置',
         tone: connected ? _Tone.success : _Tone.warning,
+        dense: true,
       );
     }
     final text = switch (index) {
@@ -664,7 +672,7 @@ class _SettingsPageState extends State<SettingsPage> {
       text,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
-      style: _ts(context, size: 12.5, color: LxColors.of(context).textMuted),
+      style: _ts(context, size: 13, color: LxColors.of(context).textMuted),
     );
   }
 
@@ -709,14 +717,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const LxPageHeader(title: '设置', subtitle: '选择需要调整的模块'),
+                    const LxPageHeader(title: '设置'),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final group in _visibleMenuGroups) ...[
-                            LxSectionTitle(group.$1),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                              child: Text(
+                                group.$1,
+                                style: _ts(
+                                  context,
+                                  size: 12.5,
+                                  weight: FontWeight.w600,
+                                  color: lx.textMuted,
+                                ),
+                              ),
+                            ),
                             LxCard(
                               padding: EdgeInsets.zero,
                               child: Column(
@@ -725,7 +744,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                     if (i > 0)
                                       Padding(
                                         padding: const EdgeInsets.only(
-                                          left: 64,
+                                          left: 56,
                                         ),
                                         child: Container(
                                           height: 1,
@@ -735,10 +754,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                     _MenuRow(
                                       icon: _tabs[group.$2[i]].$2,
                                       title: _tabs[group.$2[i]].$1,
-                                      subtitle: _rowSubtitle(
-                                        context,
-                                        group.$2[i],
-                                      ),
+                                      value: _rowValue(context, group.$2[i]),
                                       onTap: () {
                                         setState(() {
                                           _selectedTab = group.$2[i];
@@ -751,7 +767,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 12),
                           ],
                           Padding(
                             padding: const EdgeInsets.only(top: 4),
@@ -1842,15 +1858,21 @@ class _SettingsPageState extends State<SettingsPage> {
 
   static const _hotkeyIds = ['selection', 'clipboard', 'input'];
 
+  /// Every hotkey id, including the AI查询 popup's 'query' (its own card).
+  /// Conflict checks run over all of them.
+  static const _allHotkeyIds = [..._hotkeyIds, 'query'];
+
   static const _hotkeyLabels = {
     'selection': '翻译选中文本',
     'clipboard': '翻译剪贴板',
     'input': '打开输入框',
+    'query': '打开 / 关闭查询窗口',
   };
 
   String _hotkeyOf(AppSettings s, String id) => switch (id) {
     'selection' => s.captureHotkey,
     'clipboard' => s.captureClipboardHotkey,
+    'query' => s.queryPopupHotkey,
     _ => s.captureInputHotkey,
   };
 
@@ -1858,6 +1880,7 @@ class _SettingsPageState extends State<SettingsPage> {
       switch (id) {
         'selection' => s.copyWith(captureHotkey: value),
         'clipboard' => s.copyWith(captureClipboardHotkey: value),
+        'query' => s.copyWith(queryPopupHotkey: value),
         _ => s.copyWith(captureInputHotkey: value),
       };
 
@@ -1871,6 +1894,10 @@ class _SettingsPageState extends State<SettingsPage> {
       ListenableBuilder(
         listenable: capture,
         builder: (context, _) => _hotkeyCard(context),
+      ),
+      ListenableBuilder(
+        listenable: capture,
+        builder: (context, _) => _queryPopupCard(context),
       ),
       _doubleClickCard(context),
       _FormCard(
@@ -2013,6 +2040,38 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// AI查询 popup card: one hotkey, independent of the 划词翻译 switch.
+  Widget _queryPopupCard(BuildContext context) {
+    final lx = LxColors.of(context);
+    final capture = widget.controller.capture;
+    final settings = widget.controller.settings;
+    final accelerator = settings.queryPopupHotkey;
+
+    return _FormCard(
+      title: 'AI 查询浮窗',
+      description: '在任意程序中按快捷键打开 AI 查询小窗，随时查词、问语法',
+      children: [
+        _HotkeyRow(
+          label: _hotkeyLabels['query']!,
+          accelerator: accelerator,
+          status: _hotkeyStatusText(
+            lx,
+            accelerator,
+            capture.hotkeyStatus['query'],
+          ),
+          onEdit: () => _editHotkey('query'),
+          onClear: accelerator.isEmpty
+              ? null
+              : () => _saveSettings(
+                  _withHotkey(settings, 'query', ''),
+                  showToast: false,
+                ),
+        ),
+        _help(context, '与划词翻译开关无关，清除快捷键即关闭'),
+      ],
+    );
+  }
+
   /// 双击取词 card: a double-click on a word in another app opens the popup.
   /// Off while capture is disabled (the switch and modifier chips are inert).
   Widget _doubleClickCard(BuildContext context) {
@@ -2079,6 +2138,7 @@ class _SettingsPageState extends State<SettingsPage> {
       captureHotkey: 'Alt+Q',
       captureClipboardHotkey: 'Alt+Shift+Q',
       captureInputHotkey: 'Alt+W',
+      queryPopupHotkey: 'Alt+A',
     ),
   );
 
@@ -2089,7 +2149,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final settings = widget.controller.settings;
     final current = _hotkeyOf(settings, id);
     final taken = [
-      for (final other in _hotkeyIds)
+      for (final other in _allHotkeyIds)
         if (other != id) _hotkeyOf(settings, other),
     ];
 
@@ -2724,8 +2784,13 @@ enum _Tone { success, warning, danger, neutral }
 class _StatusPill extends StatelessWidget {
   final String label;
   final _Tone tone;
+  final bool dense;
 
-  const _StatusPill({required this.label, required this.tone});
+  const _StatusPill({
+    required this.label,
+    required this.tone,
+    this.dense = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -2737,14 +2802,19 @@ class _StatusPill extends StatelessWidget {
       _Tone.neutral => (lx.textMuted, lx.surfaceMuted),
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 7 : 8, vertical: 2),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(LxRadius.pill),
       ),
       child: Text(
         label,
-        style: _ts(context, size: 12, weight: FontWeight.w600, color: fg),
+        style: _ts(
+          context,
+          size: dense ? 11.5 : 12,
+          weight: FontWeight.w600,
+          color: fg,
+        ),
       ),
     );
   }
@@ -2806,18 +2876,18 @@ class _TagPill extends StatelessWidget {
   }
 }
 
-/// Phone list row: 60 px tall, 36 px accent icon box, title + subtitle,
-/// trailing chevron.
+/// Phone list row, iOS-Settings style: 48 px tall, 28 px accent icon tile,
+/// title on the left and a muted value or status pill on the right.
 class _MenuRow extends StatelessWidget {
   final IconData icon;
   final String title;
-  final Widget subtitle;
+  final Widget value;
   final VoidCallback onTap;
 
   const _MenuRow({
     required this.icon,
     required this.title,
-    required this.subtitle,
+    required this.value,
     required this.onTap,
   });
 
@@ -2828,38 +2898,36 @@ class _MenuRow extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: SizedBox(
-        height: 60,
+        height: 48,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 28,
+                height: 28,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: lx.accentSoft,
-                  borderRadius: BorderRadius.circular(LxRadius.md),
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
                 ),
-                child: Icon(icon, size: 18, color: lx.accent),
+                child: Icon(icon, size: 16, color: lx.accent),
               ),
               const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: _ts(context, size: 15, weight: FontWeight.w600),
-                    ),
-                    const SizedBox(height: 2),
-                    subtitle,
-                  ],
-                ),
+              // The title is laid out first at its natural width, so the value
+              // (in the Expanded below) is the part that ellipsizes.
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _ts(context, size: 15, weight: FontWeight.w500),
               ),
               const SizedBox(width: 8),
-              Icon(FIcons.chevronRight, size: 18, color: lx.textSubtle),
+              Expanded(
+                child: Align(alignment: Alignment.centerRight, child: value),
+              ),
+              const SizedBox(width: 4),
+              Icon(FIcons.chevronRight, size: 16, color: lx.textSubtle),
             ],
           ),
         ),

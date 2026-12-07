@@ -195,6 +195,58 @@ void main() {
     });
   });
 
+  group('onPopupOpenInQuery and onPopupSaveQuery', () {
+    test('a String argument is the plain text (no record)', () async {
+      final next = CaptureChannel.popupOpenInQuery.first;
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupOpenInQuery', 'take off'),
+      );
+      expect(await next, (text: 'take off', recordId: null));
+    });
+
+    test('a Map argument carries the text and the record id', () async {
+      final next = CaptureChannel.popupOpenInQuery.first;
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupOpenInQuery', {
+          'text': 'take off',
+          'recordId': 1700000000000002,
+        }),
+      );
+      expect(await next, (text: 'take off', recordId: 1700000000000002));
+    });
+
+    test('onPopupSaveQuery returns the handler id', () async {
+      String? received;
+      CaptureChannel.onPopupSaveQuery = (json) async {
+        received = json;
+        return 42;
+      };
+      addTearDown(() => CaptureChannel.onPopupSaveQuery = null);
+
+      final reply = await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupSaveQuery', '{"id":1}'),
+      );
+      expect(reply, 42);
+      expect(received, '{"id":1}');
+    });
+
+    test('a failing onPopupSaveQuery becomes a PlatformException', () async {
+      CaptureChannel.onPopupSaveQuery = (json) async {
+        throw StateError('disk full');
+      };
+      addTearDown(() => CaptureChannel.onPopupSaveQuery = null);
+
+      await expectLater(
+        CaptureChannel.handleNativeCall(
+          const MethodCall('onPopupSaveQuery', '{}'),
+        ),
+        throwsA(
+          isA<PlatformException>().having((e) => e.code, 'code', 'save_failed'),
+        ),
+      );
+    });
+  });
+
   group('CaptureChannel outside Windows', () {
     test('methods complete without throwing', () async {
       final registered = await CaptureChannel.registerHotkeys(const [
@@ -211,10 +263,7 @@ void main() {
       expect(selection.x, isA<int>());
       expect(selection.y, isA<int>());
 
-      await CaptureChannel.showPopup(
-        text: 'take off',
-        settingsJson: '{}',
-      );
+      await CaptureChannel.showPopup(text: 'take off', settingsJson: '{}');
       await CaptureChannel.hidePopup();
       expect(await CaptureChannel.isPopupVisible(), isFalse);
     });

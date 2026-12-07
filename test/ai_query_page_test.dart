@@ -8,7 +8,8 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/features/ai_query/ai_query_page.dart';
 
-const _answer = '【要点】take off 有起飞、脱下、成功等含义。\n'
+const _answer =
+    '【要点】take off 有起飞、脱下、成功等含义。\n'
     '1) 起飞：The plane took off on time.\n'
     '2) 脱下：Please take off your shoes.';
 
@@ -144,11 +145,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('pending record from the popup is selected after reload', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    final repository = LocalFallbackRepository.inMemory();
+    final older = _sampleRecord();
+    final newer = AiQueryRecord(
+      id: older.id + 1,
+      modeId: 'word',
+      modeName: '查词',
+      question: 'run out',
+      answer: '耗尽；用完。',
+      createdAt: DateTime.now()
+          .add(const Duration(minutes: 1))
+          .toIso8601String(),
+    );
+    await repository.saveAiQuery(older);
+    await repository.saveAiQuery(newer);
+    final controller = await _controllerWith(repository);
+
+    await tester.pumpWidget(LingoXApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.setTab(LxTabs.query);
+    await tester.pumpAndSettle();
+
+    controller.showQueryRecord(older.id);
+    await tester.pumpAndSettle();
+
+    expect(find.text(_answer), findsOneWidget);
+    expect(controller.pendingQueryRecordId, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a record saved by the popup shows up in the history', (
+    tester,
+  ) async {
+    _useViewport(tester, const Size(1280, 800));
+    final repository = LocalFallbackRepository.inMemory();
+    final controller = await _controllerWith(repository);
+
+    await tester.pumpWidget(LingoXApp(controller: controller));
+    await tester.pumpAndSettle();
+    controller.setTab(LxTabs.query);
+    await tester.pumpAndSettle();
+    expect(find.text('take off'), findsNothing);
+
+    await repository.saveAiQuery(_sampleRecord());
+    controller.notifyQueriesChanged();
+    await tester.pumpAndSettle();
+
+    expect(find.text('take off'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('template manager saves and restores a built-in prompt', (
     tester,
   ) async {
     _useViewport(tester, const Size(390, 844));
-    final controller = await _controllerWith(LocalFallbackRepository.inMemory());
+    final controller = await _controllerWith(
+      LocalFallbackRepository.inMemory(),
+    );
 
     await tester.pumpWidget(LingoXApp(controller: controller));
     await tester.pumpAndSettle();
@@ -171,10 +228,7 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
-    expect(
-      controller.settings.aiQueryPromptOverrides['word'],
-      '请用一句话解释这个单词。',
-    );
+    expect(controller.settings.aiQueryPromptOverrides['word'], '请用一句话解释这个单词。');
 
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
@@ -184,16 +238,19 @@ void main() {
     await tester.tap(find.text('恢复默认'));
     await tester.pumpAndSettle();
 
-    expect(controller.settings.aiQueryPromptOverrides.containsKey('word'), isFalse);
+    expect(
+      controller.settings.aiQueryPromptOverrides.containsKey('word'),
+      isFalse,
+    );
     await tester.pump(const Duration(seconds: 6));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a custom template cannot be saved without 适用场景', (
-    tester,
-  ) async {
+  testWidgets('a custom template cannot be saved without 适用场景', (tester) async {
     _useViewport(tester, const Size(390, 844));
-    final controller = await _controllerWith(LocalFallbackRepository.inMemory());
+    final controller = await _controllerWith(
+      LocalFallbackRepository.inMemory(),
+    );
 
     await tester.pumpWidget(LingoXApp(controller: controller));
     await tester.pumpAndSettle();
@@ -207,17 +264,12 @@ void main() {
 
     // The page's own query input is still in the tree under the sheet, so the
     // editor fields are found through their hint text instead.
-    Finder editableOf(Finder field) => find.descendant(
-      of: field,
-      matching: find.byType(EditableText),
-    );
+    Finder editableOf(Finder field) =>
+        find.descendant(of: field, matching: find.byType(EditableText));
     Finder fieldWithHint(String hint) =>
         find.ancestor(of: find.text(hint), matching: find.byType(FTextField));
 
-    await tester.enterText(
-      editableOf(fieldWithHint('例如 同义词辨析')),
-      '商务邮件',
-    );
+    await tester.enterText(editableOf(fieldWithHint('例如 同义词辨析')), '商务邮件');
     await tester.enterText(
       editableOf(find.byKey(const ValueKey('ai-query-template-prompt'))),
       '检查邮件语气是否得体。',
