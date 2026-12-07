@@ -247,6 +247,66 @@ void main() {
     });
   });
 
+  group('onPopupFindCard and the save error relay', () {
+    test('onPopupFindCard returns the handler map', () async {
+      String? front;
+      CaptureChannel.onPopupFindCard = (f) async {
+        front = f;
+        return {'id': 3, 'front': f, 'createdAt': '2026-01-02T03:04:05Z'};
+      };
+      addTearDown(() => CaptureChannel.onPopupFindCard = null);
+
+      final reply = await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupFindCard', 'abandon'),
+      );
+      expect(front, 'abandon');
+      expect(reply, {
+        'id': 3,
+        'front': 'abandon',
+        'createdAt': '2026-01-02T03:04:05Z',
+      });
+    });
+
+    test('onPopupFindCard returns null when no card matches', () async {
+      CaptureChannel.onPopupFindCard = (f) async => null;
+      addTearDown(() => CaptureChannel.onPopupFindCard = null);
+
+      final reply = await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupFindCard', 'abandon'),
+      );
+      expect(reply, isNull);
+    });
+
+    test('onPopupFindCard without a handler returns null', () async {
+      CaptureChannel.onPopupFindCard = null;
+      final reply = await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupFindCard', 'abandon'),
+      );
+      expect(reply, isNull);
+    });
+
+    test(
+      'a DUPLICATE PlatformException from onPopupSaveCard keeps its code',
+      () async {
+        CaptureChannel.onPopupSaveCard = (json) async {
+          throw PlatformException(code: 'DUPLICATE', message: 'abandon');
+        };
+        addTearDown(() => CaptureChannel.onPopupSaveCard = null);
+
+        await expectLater(
+          CaptureChannel.handleNativeCall(
+            const MethodCall('onPopupSaveCard', '{}'),
+          ),
+          throwsA(
+            isA<PlatformException>()
+                .having((e) => e.code, 'code', 'DUPLICATE')
+                .having((e) => e.message, 'message', 'abandon'),
+          ),
+        );
+      },
+    );
+  });
+
   group('CaptureChannel outside Windows', () {
     test('methods complete without throwing', () async {
       final registered = await CaptureChannel.registerHotkeys(const [

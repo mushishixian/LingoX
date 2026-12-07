@@ -501,6 +501,52 @@ class _CardsPageState extends State<CardsPage> {
     });
   }
 
+  /// Confirms deleting a card that is not linked to Anki.
+  Future<bool?> _confirmPlainDelete(StudyCard card) {
+    return showLxSheet<bool>(
+      context,
+      title: '删除卡片？',
+      builder: (sheetContext) {
+        final lx = LxColors.of(sheetContext);
+        final typography = sheetContext.theme.typography;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              card.front,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: typography.sm.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                height: 1.4,
+                color: lx.text,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '删除后无法恢复（复习记录也会删除）。',
+              style: typography.xs.copyWith(color: lx.textSubtle),
+            ),
+            const SizedBox(height: 16),
+            FButton(
+              variant: FButtonVariant.destructive,
+              onPress: () => Navigator.of(sheetContext).pop(true),
+              child: const Text('删除'),
+            ),
+            const SizedBox(height: 8),
+            FButton(
+              variant: FButtonVariant.ghost,
+              onPress: () => Navigator.of(sheetContext).pop(),
+              child: const Text('取消'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Future<void> _deleteCard(StudyCard card) async {
     var deleteInAnki = true;
     if (_ankiOn &&
@@ -509,6 +555,9 @@ class _CardsPageState extends State<CardsPage> {
       final choice = await _confirmDelete(card);
       if (choice == null) return;
       deleteInAnki = choice;
+    } else {
+      final confirmed = await _confirmPlainDelete(card);
+      if (confirmed != true) return;
     }
     await widget.controller.repository.deleteStudyCard(
       card.id,
@@ -767,8 +816,8 @@ class _CardsPageState extends State<CardsPage> {
           icon: FIcons.bookOpen,
           title: '还没有卡片',
           message: _ankiOn
-              ? '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。'
-              : '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理。',
+              ? '在「AI对话」「英语练习 → 翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。'
+              : '在「AI对话」「英语练习 → 翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理。',
           actionLabel: '新建卡片',
           onAction: () => _showCardEditor(),
         ),

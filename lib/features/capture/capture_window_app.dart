@@ -39,6 +39,7 @@ Future<void> runCaptureWindowApp() async {
       onClose: () => unawaited(CapturePopupChannel.close()),
       onSaveCard: (draft) =>
           CapturePopupChannel.saveCard(jsonEncode(draft.toJson())),
+      onFindCard: CapturePopupChannel.findCard,
       onSaveQuery: CapturePopupChannel.saveQuery,
       onOpenInQuery: (text, recordId) =>
           unawaited(CapturePopupChannel.openInQuery(text, recordId: recordId)),
@@ -64,6 +65,7 @@ class CaptureWindowApp extends StatefulWidget {
     required this.onReady,
     required this.onClose,
     required this.onSaveCard,
+    this.onFindCard,
     this.onSaveQuery,
     this.onOpenInQuery,
     this.onPinChanged,
@@ -79,6 +81,9 @@ class CaptureWindowApp extends StatefulWidget {
   final VoidCallback onReady;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Looks up a saved card by front (see [CapturePopup.onFindCard]).
+  final Future<CaptureSavedCard?> Function(String front)? onFindCard;
 
   /// Saves an AI query record (JSON) in the main engine; returns its id.
   final Future<int?> Function(String recordJson)? onSaveQuery;
@@ -238,6 +243,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               initialText: text,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
+              onFindCard: widget.onFindCard,
               onOpenInQuery: _translateOpenInQuery,
               onPinChanged: widget.onPinChanged,
               onDragStart: widget.onDragStart,

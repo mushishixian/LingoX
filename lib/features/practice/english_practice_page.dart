@@ -1,0 +1,286 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/practice/confusables/confusables_page.dart';
+import 'package:lingox/features/translation/translation_page.dart';
+
+/// One practice module shown on the 英语练习 hub. Add new modules here only.
+class _PracticeModule {
+  final String id;
+  final String title;
+  final String description;
+  final IconData icon;
+
+  /// Small status line under the description (optional).
+  final Widget Function(AppController controller)? summary;
+
+  /// The module's full page. [onBack] returns to the hub.
+  final Widget Function(AppController controller, VoidCallback onBack) page;
+
+  const _PracticeModule({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.icon,
+    required this.page,
+    this.summary,
+  });
+}
+
+final _modules = <_PracticeModule>[
+  _PracticeModule(
+    id: 'translation',
+    title: '翻译练习',
+    description: '中译英 / 英译中，AI 批改',
+    icon: FIcons.languages,
+    summary: (controller) => _TranslationStat(controller: controller),
+    page: (controller, onBack) =>
+        TranslationPage(controller: controller, onBack: onBack),
+  ),
+  _PracticeModule(
+    id: 'confusables',
+    title: '易混词',
+    description: '辨析、例句、填空练习，记住易混淆的词',
+    icon: FIcons.gitCompare,
+    summary: (controller) => ConfusablesSummary(controller: controller),
+    page: (controller, onBack) =>
+        ConfusablesPage(controller: controller, onBack: onBack),
+  ),
+];
+
+/// 英语练习: a hub of practice modules. Opening one shows its page in place
+/// of the hub (the app nav bar stays). The open module is remembered while
+/// the app runs, so switching tabs and back keeps it open.
+class EnglishPracticePage extends StatefulWidget {
+  final AppController controller;
+
+  const EnglishPracticePage({super.key, required this.controller});
+
+  @override
+  State<EnglishPracticePage> createState() => _EnglishPracticePageState();
+}
+
+class _EnglishPracticePageState extends State<EnglishPracticePage> {
+  /// Id of the open module, or null for the hub.
+  String? _openId;
+
+  AppController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addBackHandler(_handleBack);
+  }
+
+  @override
+  void dispose() {
+    controller.removeBackHandler(_handleBack);
+    super.dispose();
+  }
+
+  /// System back (Android) asks this first; it only applies while this tab is
+  /// visible, so a back on another tab never closes a hidden module.
+  bool _handleBack() {
+    if (_openId == null || controller.currentTab != LxTabs.translation) {
+      return false;
+    }
+    _close();
+    return true;
+  }
+
+  void _open(String id) => setState(() => _openId = id);
+
+  void _close() => setState(() => _openId = null);
+
+  @override
+  Widget build(BuildContext context) {
+    _PracticeModule? open;
+    for (final module in _modules) {
+      if (module.id == _openId) open = module;
+    }
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_openId != null) _close();
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: AnimatedSwitcher(
+          duration: duration,
+          layoutBuilder: (current, previous) => Stack(
+            fit: StackFit.expand,
+            children: [...previous, if (current != null) current],
+          ),
+          transitionBuilder: (child, animation) {
+            final slide = Tween<Offset>(
+              begin: const Offset(0, 0.016),
+              end: Offset.zero,
+            ).animate(animation);
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(position: slide, child: child),
+            );
+          },
+          child: open == null
+              ? KeyedSubtree(
+                  key: const ValueKey('english-practice-hub'),
+                  child: _buildHub(context),
+                )
+              : KeyedSubtree(
+                  key: ValueKey('english-practice-${open.id}'),
+                  child: open.page(controller, _close),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHub(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final pad = compact ? 16.0 : 28.0;
+    const gap = 12.0;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LxPageHeader(
+            title: '英语练习',
+            subtitle: '选择一个练习模块',
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: pad),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final twoColumns = constraints.maxWidth >= 720;
+                final width = twoColumns
+                    ? (constraints.maxWidth - gap) / 2
+                    : constraints.maxWidth;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final module in _modules)
+                      SizedBox(
+                        width: width,
+                        child: IntrinsicHeight(
+                          child: _ModuleCard(
+                            key: ValueKey('practice-module-${module.id}'),
+                            module: module,
+                            controller: controller,
+                            onTap: () => _open(module.id),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModuleCard extends StatelessWidget {
+  final _PracticeModule module;
+  final AppController controller;
+  final VoidCallback onTap;
+
+  const _ModuleCard({
+    super.key,
+    required this.module,
+    required this.controller,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final summary = module.summary?.call(controller);
+
+    return LxCard(
+      onTap: onTap,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: lx.accentSoft,
+              borderRadius: BorderRadius.circular(LxRadius.md),
+            ),
+            child: Icon(module.icon, size: 22, color: lx.accent),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  module.title,
+                  style: TextStyle(
+                    fontSize: compact ? 16 : 17,
+                    fontWeight: FontWeight.w700,
+                    color: lx.text,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  module.description,
+                  style: TextStyle(
+                    fontSize: compact ? 13 : 14,
+                    color: lx.textMuted,
+                  ),
+                ),
+                if (summary != null) ...[
+                  const SizedBox(height: 8),
+                  DefaultTextStyle.merge(
+                    style: TextStyle(fontSize: 12, color: lx.textMuted),
+                    child: summary,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Muted one-liner with the number of saved translation practice records.
+class _TranslationStat extends StatelessWidget {
+  final AppController controller;
+
+  const _TranslationStat({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: controller.repository.listTranslationRecords(),
+      builder: (context, snapshot) {
+        final count = snapshot.data?.length;
+        return Text(
+          count == null
+              ? '…'
+              : count == 0
+              ? '还没有练习记录'
+              : '已有 $count 条练习记录',
+        );
+      },
+    );
+  }
+}

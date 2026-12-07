@@ -7,7 +7,7 @@ import 'local_store.dart';
 
 /// Schema version, kept in `PRAGMA user_version`. Each schema change appends
 /// one step to [_schemaSteps]; a database is brought up to date step by step.
-const kLocalDbSchemaVersion = 1;
+const kLocalDbSchemaVersion = 2;
 
 const _schemaSteps = <List<String>>[
   [
@@ -44,6 +44,11 @@ const _schemaSteps = <List<String>>[
         'composite TEXT PRIMARY KEY, deleted_at TEXT NOT NULL)',
     'CREATE TABLE IF NOT EXISTS synced_versions ('
         'composite TEXT PRIMARY KEY, client_updated_at TEXT NOT NULL)',
+  ],
+  [
+    'CREATE TABLE IF NOT EXISTS confusable_progress ('
+        'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
+        'json TEXT NOT NULL)',
   ],
 ];
 
@@ -103,6 +108,7 @@ const _rowTables = <String, _RowTable>{
     'cards',
     extra: {'next_review_at': 'nextReviewAt'},
   ),
+  LocalCollection.confusableProgress: _RowTable('confusable_progress'),
 };
 
 String _afterBar(String composite) {

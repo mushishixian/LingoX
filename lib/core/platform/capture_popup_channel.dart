@@ -89,6 +89,33 @@ abstract final class CapturePopupChannel {
     await _channel.invokeMethod<void>('saveCard', {'draft': draftJson});
   }
 
+  /// The card whose front matches [front], or null (none, or no popup
+  /// channel). The record's [id] is null for a card still in the Android
+  /// inbox; on Windows it is always set. Errors count as no card.
+  static Future<({int? id, String front, String createdAt})?> findCard(
+    String front,
+  ) async {
+    if (!isSupported) return null;
+    try {
+      final reply = await _channel.invokeMapMethod<Object?, Object?>(
+        'findCard',
+        {'front': front},
+      );
+      if (reply == null) return null;
+      final cardFront = reply['front'];
+      if (cardFront is! String) return null;
+      return (
+        id: (reply['id'] as num?)?.toInt(),
+        front: cardFront,
+        createdAt: reply['createdAt'] as String? ?? '',
+      );
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// Saves an AI query record ([recordJson] = `jsonEncode(record.toJson())`)
   /// in the main engine and returns its id. Unlike the other calls this one
   /// throws a [PlatformException] when saving fails, so the UI can say so.

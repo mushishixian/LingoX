@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -753,15 +754,23 @@ class _AiChatPageState extends State<AiChatPage> {
                 final w = wordCtrl.text.trim();
                 final m = meaningCtrl.text.trim();
                 if (w.isEmpty || m.isEmpty) return;
-                await widget.controller.repository.addStudyCard(
-                  source: 'chat',
-                  sourceLabel: _activeSession?.title ?? _selectedScenario,
-                  category: WritingIssueCategory.vocabulary,
-                  front: w,
-                  back: contextSentence.trim().isEmpty
-                      ? m
-                      : '$m\n\n> ${contextSentence.trim()}',
-                );
+                try {
+                  await widget.controller.repository.addStudyCard(
+                    source: 'chat',
+                    sourceLabel: _activeSession?.title ?? _selectedScenario,
+                    category: WritingIssueCategory.vocabulary,
+                    front: w,
+                    back: contextSentence.trim().isEmpty
+                        ? m
+                        : '$m\n\n> ${contextSentence.trim()}',
+                  );
+                } on DuplicateStudyCardException {
+                  if (context.mounted) {
+                    Navigator.of(context).pop();
+                    showFToast(context: context, title: const Text('卡片已存在'));
+                  }
+                  return;
+                }
                 widget.controller.notifyCardsChanged();
                 var desc = '已加入卡片，可在卡片复习中复习';
                 if (syncToMaiMemo) {
@@ -997,17 +1006,29 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _saveIssueAsCard(WritingIssue issue) async {
     if (_isIssueAdded(issue)) return;
     final qa = ensureIssueQa(issue);
-    await widget.controller.repository.addStudyCard(
-      source: 'chat',
-      sourceLabel: _activeSession?.title ?? _selectedScenario,
-      category: issue.category,
-      front: qa.question,
-      back: qa.answer,
-      typingAnswer: qa.typingAnswer,
-      originalText: issue.original,
-      suggestionText: issue.suggestion,
-      tags: ['AI对话', _selectedScenario, issue.category.name],
-    );
+    try {
+      await widget.controller.repository.addStudyCard(
+        source: 'chat',
+        sourceLabel: _activeSession?.title ?? _selectedScenario,
+        category: issue.category,
+        front: qa.question,
+        back: qa.answer,
+        typingAnswer: qa.typingAnswer,
+        originalText: issue.original,
+        suggestionText: issue.suggestion,
+        tags: ['AI对话', _selectedScenario, issue.category.name],
+      );
+    } on DuplicateStudyCardException {
+      if (!mounted) return;
+      setState(() {
+        _addedIssueKeys.add(_issueKey(issue));
+        if (qa.question.trim().isNotEmpty) {
+          _addedIssueKeys.add(qa.question.trim());
+        }
+      });
+      showFToast(context: context, title: const Text('卡片已存在'));
+      return;
+    }
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {
@@ -1034,19 +1055,25 @@ class _AiChatPageState extends State<AiChatPage> {
       showFToast(context: context, title: const Text('这些问答均已加入卡片'));
       return;
     }
+    var added = 0;
     for (final issue in pending) {
       final qa = ensureIssueQa(issue);
-      await widget.controller.repository.addStudyCard(
-        source: 'chat',
-        sourceLabel: _activeSession?.title ?? _selectedScenario,
-        category: issue.category,
-        front: qa.question,
-        back: qa.answer,
-        typingAnswer: qa.typingAnswer,
-        originalText: issue.original,
-        suggestionText: issue.suggestion,
-        tags: ['AI对话', _selectedScenario, issue.category.name],
-      );
+      try {
+        await widget.controller.repository.addStudyCard(
+          source: 'chat',
+          sourceLabel: _activeSession?.title ?? _selectedScenario,
+          category: issue.category,
+          front: qa.question,
+          back: qa.answer,
+          typingAnswer: qa.typingAnswer,
+          originalText: issue.original,
+          suggestionText: issue.suggestion,
+          tags: ['AI对话', _selectedScenario, issue.category.name],
+        );
+        added++;
+      } on DuplicateStudyCardException {
+        // Already a card: mark it as added without counting it.
+      }
       _addedIssueKeys.add(_issueKey(issue));
       if (qa.question.trim().isNotEmpty) {
         _addedIssueKeys.add(qa.question.trim());
@@ -1055,9 +1082,13 @@ class _AiChatPageState extends State<AiChatPage> {
     widget.controller.notifyCardsChanged();
     if (!mounted) return;
     setState(() {});
+    if (added == 0) {
+      showFToast(context: context, title: const Text('卡片已存在'));
+      return;
+    }
     showFToast(
       context: context,
-      title: Text('已将 ${pending.length} 条问答收入卡片'),
+      title: Text('已将 $added 条问答收入卡片'),
       description: const Text('可在「卡片整理」中统一管理'),
     );
   }

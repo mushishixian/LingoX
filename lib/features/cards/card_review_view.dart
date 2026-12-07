@@ -545,7 +545,7 @@ class _CardReviewViewState extends State<CardReviewView> {
       icon: FIcons.layers,
       title: '还没有卡片',
       message:
-          '在 AI对话、翻译练习或 AI查询 里把内容加入卡片，'
+          '在 AI对话、英语练习 → 翻译练习 或 AI查询 里把内容加入卡片，'
           '也可以点击上方「新建卡片」手动添加。',
     );
   }

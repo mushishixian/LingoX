@@ -272,6 +272,12 @@ void CapturePopupWindow::HandleCall(
     } else {
       result->Error("UNAVAILABLE", "saveQuery is not handled");
     }
+  } else if (method == "findCard") {
+    if (handlers_.on_find_card) {
+      handlers_.on_find_card(string_arg("front"), std::move(result));
+    } else {
+      result->Error("UNAVAILABLE", "findCard is not handled");
+    }
   } else if (method == "openInQuery") {
     if (handlers_.on_open_in_query) {
       handlers_.on_open_in_query(string_arg("text"),

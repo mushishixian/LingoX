@@ -58,6 +58,7 @@ Future<void> runCaptureApp() async {
       text: text,
       onFinish: finish,
       onSaveCard: appendCaptureInbox,
+      onFindCard: findStoredCardByFront,
     ),
   );
 }
@@ -82,6 +83,7 @@ class CaptureSheetApp extends StatelessWidget {
     required this.text,
     required this.onFinish,
     required this.onSaveCard,
+    this.onFindCard,
   });
 
   final AppSettings settings;
@@ -91,6 +93,7 @@ class CaptureSheetApp extends StatelessWidget {
   final String text;
   final VoidCallback onFinish;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+  final Future<CaptureSavedCard?> Function(String front)? onFindCard;
 
   @override
   Widget build(BuildContext context) {
@@ -192,6 +195,7 @@ class CaptureSheetApp extends StatelessWidget {
                           initialText: text,
                           onClose: onFinish,
                           onSaveCard: onSaveCard,
+                          onFindCard: onFindCard,
                         ),
                       ),
                     ),

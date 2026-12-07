@@ -1,11 +1,29 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/storage/local_store.dart';
 
 /// Abstract storage repository backed by Rust + SQLite in production.
+/// Two card fronts are the same card when their keys match: case, surrounding
+/// spaces and repeated whitespace are ignored.
+String studyCardFrontKey(String front) =>
+    front.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+/// Thrown by [LingoRepository.addStudyCard] when a card with the same front
+/// already exists.
+class DuplicateStudyCardException implements Exception {
+  DuplicateStudyCardException(this.existing);
+
+  final StudyCard existing;
+
+  @override
+  String toString() =>
+      'A card with the front "${existing.front}" already exists';
+}
+
 abstract class LingoRepository {
   Future<void> init();
 
@@ -44,6 +62,7 @@ abstract class LingoRepository {
 
   /// AI-generated translation questions, newest first. Local to this device.
   Future<List<TranslationPrompt>> listGeneratedPrompts();
+
   /// Adds prompts to the front of the bank (skipping ones whose normalized
   /// source already exists), keeps at most 300 (drops oldest), persists.
   Future<void> addGeneratedPrompts(List<TranslationPrompt> prompts);
@@ -52,6 +71,7 @@ abstract class LingoRepository {
   // AI query history (local only, not synced)
   /// Newest first.
   Future<List<AiQueryRecord>> listAiQueries();
+
   /// Replaces the record with the same id, or inserts it at the front.
   Future<AiQueryRecord> saveAiQuery(AiQueryRecord record);
   Future<void> deleteAiQuery(int id);
@@ -92,6 +112,10 @@ abstract class LingoRepository {
   Future<StudyCard> updateStudyCard(StudyCard card);
   Future<void> deleteStudyCard(int id, {bool deleteInAnki = true});
 
+  /// The card whose front matches [front] (see [studyCardFrontKey]), or null.
+  /// [addStudyCard] refuses a second card with the same front.
+  Future<StudyCard?> findStudyCardByFront(String front);
+
   // Card review (FSRS). These only touch the review state: the card's content
   // timestamp and its Anki sync status stay as they are, so reviewing never
   // re-uploads a note to Anki.
@@ -127,6 +151,11 @@ abstract class LingoRepository {
 
   /// Marks every 'synced' card as 'dirty'. Returns how many cards changed.
   Future<int> markAllSyncedCardsDirty();
+
+  // Confusable word groups: only the progress is stored (the content is bundled
+  // with the app), keyed by group id.
+  Future<List<ConfusableProgress>> listConfusableProgress();
+  Future<ConfusableProgress> saveConfusableProgress(ConfusableProgress progress);
 
   // Cloud sync (PocketBase)
   set onLocalMutation(void Function()? callback);
@@ -166,6 +195,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<AiQueryRecord> _aiQueries = [];
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
+  final List<ConfusableProgress> _confusableProgress = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -204,7 +234,8 @@ class LocalFallbackRepository implements LingoRepository {
     return '${prefix}_${micros}_$rand';
   }
 
-  String _composite(String entityType, String syncKey) => '$entityType|$syncKey';
+  String _composite(String entityType, String syncKey) =>
+      '$entityType|$syncKey';
 
   String _vocabSyncKey(String word) => 'word:${word.trim().toLowerCase()}';
 
@@ -243,15 +274,16 @@ class LocalFallbackRepository implements LingoRepository {
     collections: {
       LocalCollection.sessions: [for (final s in _sessions) s.toJson()],
       LocalCollection.messages: [for (final m in _messages) m.toJson()],
-      LocalCollection.translations: [
-        for (final r in _translations) r.toJson(),
-      ],
+      LocalCollection.translations: [for (final r in _translations) r.toJson()],
       LocalCollection.translationPrompts: [
         for (final p in _generatedPrompts) p.toJson(),
       ],
       LocalCollection.aiQueries: [for (final r in _aiQueries) r.toJson()],
       LocalCollection.vocab: [for (final w in _words) w.toJson()],
       LocalCollection.cards: [for (final c in _cards) c.toJson()],
+      LocalCollection.confusableProgress: [
+        for (final p in _confusableProgress) p.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -281,6 +313,7 @@ class LocalFallbackRepository implements LingoRepository {
     _aiQueries.clear();
     _words.clear();
     _cards.clear();
+    _confusableProgress.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -342,6 +375,11 @@ class LocalFallbackRepository implements LingoRepository {
     loadRows(LocalCollection.aiQueries, AiQueryRecord.fromJson, _aiQueries);
     loadRows(LocalCollection.vocab, VocabWord.fromJson, _words);
     loadRows(LocalCollection.cards, StudyCard.fromJson, _cards);
+    loadRows(
+      LocalCollection.confusableProgress,
+      ConfusableProgress.fromJson,
+      _confusableProgress,
+    );
 
     _ankiDeletions
       ..clear()
@@ -362,7 +400,6 @@ class LocalFallbackRepository implements LingoRepository {
       ..clear()
       ..addAll(snap.syncedVersions);
   }
-
 
   @override
   Future<void> init() async {
@@ -530,14 +567,18 @@ class LocalFallbackRepository implements LingoRepository {
   @override
   Future<void> deleteChatSession(int sessionId) async {
     final now = _nowIso();
-    final sessionKey = _entityKeys.remove('${SyncEntityType.chatSession}:$sessionId');
+    final sessionKey = _entityKeys.remove(
+      '${SyncEntityType.chatSession}:$sessionId',
+    );
     if (sessionKey != null && sessionKey.isNotEmpty) {
       final comp = _composite(SyncEntityType.chatSession, sessionKey);
       _entityUpdatedAt.remove(comp);
       _tombstones[comp] = now;
     }
     for (final m in _messages.where((m) => m.sessionId == sessionId)) {
-      final msgKey = _entityKeys.remove('${SyncEntityType.chatMessage}:${m.id}');
+      final msgKey = _entityKeys.remove(
+        '${SyncEntityType.chatMessage}:${m.id}',
+      );
       if (msgKey != null && msgKey.isNotEmpty) {
         final comp = _composite(SyncEntityType.chatMessage, msgKey);
         _entityUpdatedAt.remove(comp);
@@ -876,6 +917,19 @@ class LocalFallbackRepository implements LingoRepository {
   Future<List<StudyCard>> listStudyCards() async => List.unmodifiable(_cards);
 
   @override
+  Future<StudyCard?> findStudyCardByFront(String front) async =>
+      _findCardByFront(front);
+
+  StudyCard? _findCardByFront(String front) {
+    final key = studyCardFrontKey(front);
+    if (key.isEmpty) return null;
+    for (final c in _cards) {
+      if (studyCardFrontKey(c.front) == key) return c;
+    }
+    return null;
+  }
+
+  @override
   Future<StudyCard> addStudyCard({
     required String source,
     required String sourceLabel,
@@ -888,6 +942,8 @@ class LocalFallbackRepository implements LingoRepository {
     List<String> tags = const [],
     int? ankiNoteId,
   }) async {
+    final existing = _findCardByFront(front);
+    if (existing != null) throw DuplicateStudyCardException(existing);
     final now = DateTime.now().toUtc().toIso8601String();
     final card = StudyCard(
       id: _nextId++,
@@ -959,6 +1015,32 @@ class LocalFallbackRepository implements LingoRepository {
     _cards.removeWhere((c) => c.id == id);
     _saveAll();
     _notifyMutation();
+  }
+
+  @override
+  Future<List<ConfusableProgress>> listConfusableProgress() async =>
+      List.unmodifiable(_confusableProgress);
+
+  @override
+  Future<ConfusableProgress> saveConfusableProgress(
+    ConfusableProgress progress,
+  ) async {
+    final now = _nowIso();
+    final saved = progress.copyWith(updatedAt: now);
+    final idx = _confusableProgress.indexWhere(
+      (p) => p.groupId == saved.groupId,
+    );
+    if (idx != -1) {
+      _confusableProgress[idx] = saved;
+    } else {
+      _confusableProgress.add(saved);
+    }
+    final comp = _composite(SyncEntityType.confusableProgress, saved.groupId);
+    _entityUpdatedAt[comp] = now;
+    _tombstones.remove(comp);
+    _saveAll();
+    _notifyMutation();
+    return saved;
   }
 
   /// Max review logs kept per card (oldest dropped first).
@@ -1067,7 +1149,8 @@ class LocalFallbackRepository implements LingoRepository {
     final devId = _ensureDeviceId();
     final items = <SyncItemRecord>[];
 
-    final settingsTs = _entityUpdatedAt[_composite(SyncEntityType.settings, 'default')];
+    final settingsTs =
+        _entityUpdatedAt[_composite(SyncEntityType.settings, 'default')];
     if (settingsTs != null && settingsTs.isNotEmpty) {
       items.add(
         SyncItemRecord(
@@ -1170,6 +1253,21 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
+    for (final p in _confusableProgress) {
+      final comp = _composite(SyncEntityType.confusableProgress, p.groupId);
+      final ts = _entityUpdatedAt[comp] ??= p.updatedAt;
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.confusableProgress,
+          syncKey: p.groupId,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: p.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final entry in _tombstones.entries) {
       final sep = entry.key.indexOf('|');
       if (sep <= 0) continue;
@@ -1218,8 +1316,9 @@ class LocalFallbackRepository implements LingoRepository {
         var localTs = _entityUpdatedAt[comp] ?? _tombstones[comp];
 
         if (type == SyncEntityType.vocab && localTs == null) {
-          final normWord =
-              (item.payload['word'] as String? ?? '').trim().toLowerCase();
+          final normWord = (item.payload['word'] as String? ?? '')
+              .trim()
+              .toLowerCase();
           final existingIdx = _words.indexWhere(
             (w) => w.word.trim().toLowerCase() == normWord,
           );
@@ -1232,7 +1331,9 @@ class LocalFallbackRepository implements LingoRepository {
         if (!_isRemoteNewer(item.clientUpdatedAt, localTs)) {
           // Local settings won, but keys this device lacks still come from
           // the cloud copy (see AppSettings.fillSecretsFrom).
-          if (type == SyncEntityType.settings && syncSettings && !item.deleted) {
+          if (type == SyncEntityType.settings &&
+              syncSettings &&
+              !item.deleted) {
             final filled = _settings.fillSecretsFrom(
               AppSettings.fromJson(item.payload),
             );
@@ -1287,9 +1388,13 @@ class LocalFallbackRepository implements LingoRepository {
             _tombstones.remove(comp);
             pulled++;
           case SyncEntityType.chatMessage:
-            final sessionSyncKey = item.payload['sessionSyncKey'] as String? ?? '';
+            final sessionSyncKey =
+                item.payload['sessionSyncKey'] as String? ?? '';
             final sessionId = sessionSyncKey.isNotEmpty
-                ? _findLocalIdBySyncKey(SyncEntityType.chatSession, sessionSyncKey)
+                ? _findLocalIdBySyncKey(
+                    SyncEntityType.chatSession,
+                    sessionSyncKey,
+                  )
                 : null;
             if (sessionId == null) {
               continue;
@@ -1413,12 +1518,29 @@ class LocalFallbackRepository implements LingoRepository {
               createdAt: remote.createdAt,
               updatedAt: remote.updatedAt,
               srs: remote.srs,
-              reviewLogs: _mergeReviewLogs(existing?.reviewLogs, remote.reviewLogs),
+              reviewLogs: _mergeReviewLogs(
+                existing?.reviewLogs,
+                remote.reviewLogs,
+              ),
             );
             if (existingIdx != -1) {
               _cards[existingIdx] = merged;
             } else {
               _cards.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.confusableProgress:
+            // Progress only: the newer copy wins as a whole (see _isRemoteNewer).
+            final remote = ConfusableProgress.fromJson(item.payload);
+            final idx = _confusableProgress.indexWhere(
+              (p) => p.groupId == remote.groupId,
+            );
+            if (idx != -1) {
+              _confusableProgress[idx] = remote;
+            } else {
+              _confusableProgress.add(remote);
             }
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
@@ -1479,7 +1601,9 @@ class LocalFallbackRepository implements LingoRepository {
       case SyncEntityType.chatSession:
         _sessions.removeWhere((s) => s.id == localId);
         for (final m in _messages.where((m) => m.sessionId == localId)) {
-          final mKey = _entityKeys.remove('${SyncEntityType.chatMessage}:${m.id}');
+          final mKey = _entityKeys.remove(
+            '${SyncEntityType.chatMessage}:${m.id}',
+          );
           if (mKey != null && mKey.isNotEmpty) {
             final mComp = _composite(SyncEntityType.chatMessage, mKey);
             _entityUpdatedAt.remove(mComp);

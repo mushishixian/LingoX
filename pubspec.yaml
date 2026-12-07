@@ -40,3 +40,4 @@ flutter:
     - assets/dict/dict_extras.tsv
     - assets/dict/phrasal_forms.tsv
     - assets/dict/LICENSE_ECDICT.txt
+    - assets/confusables/starter.json

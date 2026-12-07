@@ -354,6 +354,8 @@ void main() {
     await tester.pumpAndSettle();
     controller.setTab(LxTabs.translation);
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('practice-module-translation')));
+    await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(EditableText).last, 'my answer');
     await tester.pump();

@@ -49,6 +49,11 @@ class CapturePopupWindow {
     std::function<void(const std::string& record,
                        std::unique_ptr<Result> result)>
         on_save_query;
+    // findCard: look up the card with the draft front |front|; complete
+    // |result| with the main engine's reply (a map, or null when none).
+    std::function<void(const std::string& front,
+                       std::unique_ptr<Result> result)>
+        on_find_card;
     // openInQuery: the main window takes over with |text|. |record_id| is set
     // when the popup opened an already saved record.
     std::function<void(const std::string& text,

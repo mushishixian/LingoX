@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -430,6 +431,10 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ankiNoteId: ankiId,
         );
       } else {
+        final clash = await repo.findStudyCardByFront(front);
+        if (clash != null && clash.id != current.id) {
+          throw DuplicateStudyCardException(clash);
+        }
         // copyWith keeps srs and reviewLogs, so review progress survives.
         saved = await repo.updateStudyCard(
           current.copyWith(
@@ -457,6 +462,13 @@ class _CardEditorPageState extends State<_CardEditorPage> {
       if (!mounted) return;
       showFToast(context: context, title: const Text('已保存'));
       Navigator.of(context).pop(saved);
+    } on DuplicateStudyCardException catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showFToast(
+        context: context,
+        title: Text('已有正面相同的卡片：${error.existing.front}'),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

@@ -514,6 +514,36 @@ void main() {
   });
 
   test(
+    'onPopupFindCard returns the card with the same front, or null',
+    () async {
+      final controller = await _controller();
+      final card = await controller.repository.addStudyCard(
+        source: 'capture',
+        sourceLabel: '划词翻译',
+        category: WritingIssueCategory.vocabulary,
+        front: 'take off',
+        back: '起飞',
+      );
+
+      final found =
+          await CaptureChannel.handleNativeCall(
+                const MethodCall('onPopupFindCard', '  Take   OFF '),
+              )
+              as Map<Object?, Object?>?;
+      expect(found, isNotNull);
+      expect(found!['id'], card.id);
+      expect(found['front'], 'take off');
+      expect(found['createdAt'], card.createdAt);
+
+      final missing = await CaptureChannel.handleNativeCall(
+        const MethodCall('onPopupFindCard', 'abandon'),
+      );
+      expect(missing, isNull);
+      controller.dispose();
+    },
+  );
+
+  test(
     'a failed card save is returned to native as a PlatformException',
     () async {
       final controller = await _controller();

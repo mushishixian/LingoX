@@ -107,6 +107,8 @@ Future<AppController> _pump(
 
   await tester.pumpWidget(LingoXApp(controller: controller));
   await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('practice-module-translation')));
+  await tester.pumpAndSettle();
   return controller;
 }
 

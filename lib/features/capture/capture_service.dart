@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/selectable.dart';
@@ -70,6 +71,7 @@ class CaptureService extends ChangeNotifier {
     controller.addListener(_onControllerChanged);
     CaptureChannel.onPopupSaveCard = _saveCardFromPopup;
     CaptureChannel.onPopupSaveQuery = _saveQueryFromPopup;
+    CaptureChannel.onPopupFindCard = _findCardFromPopup;
     _hotkeySub = CaptureChannel.hotkeys.listen(_onHotkey);
     _doubleClickSub = CaptureChannel.doubleClicks.listen(
       (_) => unawaited(_translateDoubleClick()),
@@ -215,9 +217,16 @@ class CaptureService extends ChangeNotifier {
     controller.notifyCardsChanged();
   }
 
-  Future<void> _saveCardFromPopup(String draftJson) {
+  Future<void> _saveCardFromPopup(String draftJson) async {
     final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
-    return saveCard(CaptureCardDraft.fromJson(decoded));
+    try {
+      await saveCard(CaptureCardDraft.fromJson(decoded));
+    } on DuplicateStudyCardException catch (error) {
+      throw PlatformException(
+        code: 'DUPLICATE',
+        message: error.existing.front,
+      );
+    }
   }
 
   /// Saves an AI查询 answer from the popup and returns the saved record's id.
@@ -228,6 +237,13 @@ class CaptureService extends ChangeNotifier {
     );
     controller.notifyQueriesChanged();
     return saved.id;
+  }
+
+  /// The card with the draft front the popup is about to save, or null.
+  Future<Map<String, Object?>?> _findCardFromPopup(String front) async {
+    final card = await controller.repository.findStudyCardByFront(front);
+    if (card == null) return null;
+    return {'id': card.id, 'front': card.front, 'createdAt': card.createdAt};
   }
 
   /// Native has already hidden the popup and shown the main window. With a
@@ -328,6 +344,9 @@ class CaptureService extends ChangeNotifier {
     }
     if (CaptureChannel.onPopupSaveQuery == _saveQueryFromPopup) {
       CaptureChannel.onPopupSaveQuery = null;
+    }
+    if (CaptureChannel.onPopupFindCard == _findCardFromPopup) {
+      CaptureChannel.onPopupFindCard = null;
     }
     _hotkeySub?.cancel();
     _doubleClickSub?.cancel();

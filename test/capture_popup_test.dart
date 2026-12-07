@@ -75,6 +75,7 @@ Future<void> _pump(
   required List<http.Request> requests,
   String initialText = 'take off',
   Future<void> Function(CaptureCardDraft)? onSaveCard,
+  Future<CaptureSavedCard?> Function(String front)? onFindCard,
   VoidCallback? onClose,
   void Function(String)? onOpenInQuery,
   ValueChanged<bool>? onPinChanged,
@@ -93,6 +94,7 @@ Future<void> _pump(
       initialText: initialText,
       onClose: onClose ?? () {},
       onSaveCard: onSaveCard ?? (_) async {},
+      onFindCard: onFindCard,
       onOpenInQuery: onOpenInQuery,
       onPinChanged: onPinChanged,
       // Empty by default so the AI-only tests never see a dictionary hit.
@@ -726,6 +728,121 @@ void _dictTests() {
     expect(find.text('have an effect · positive effect'), findsOneWidget);
     expect(find.text('The storm had a serious effect.'), findsOneWidget);
     expect(find.text('这场暴风雪产生了严重影响。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a card with the same front shows 已在卡片中 and its date', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    final queried = <String>[];
+    await _runAi(requests, (req) async => _chatResponse('{}'), () async {
+      await _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+        onFindCard: (front) async {
+          queried.add(front);
+          return (id: 7, front: 'abandon', createdAt: '2020-06-15T12:00:00Z');
+        },
+      );
+      await tester.pumpAndSettle();
+    });
+
+    expect(queried, ['abandon']);
+    expect(find.text('已在卡片中'), findsOneWidget);
+    expect(find.text('加入卡片'), findsNothing);
+    expect(find.text('已于 2020年6月15日 加入'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no card with the same front keeps 加入卡片', (tester) async {
+    final requests = <http.Request>[];
+    await _runAi(requests, (req) async => _chatResponse('{}'), () async {
+      await _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+        onFindCard: (front) async => null,
+      );
+      await tester.pumpAndSettle();
+    });
+
+    expect(find.text('加入卡片'), findsOneWidget);
+    expect(find.text('已在卡片中'), findsNothing);
+  });
+
+  testWidgets('a find reply for older text is ignored', (tester) async {
+    final requests = <http.Request>[];
+    final old = Completer<CaptureSavedCard?>();
+    await _runAi(
+      requests,
+      (req) async => _chatResponse(jsonEncode(_termReply)),
+      () async {
+        await _pump(
+          tester,
+          size: _window,
+          settings: _configured(),
+          aiClient: AiClient(),
+          requests: requests,
+          initialText: 'abandon',
+          dictionary: _dict(),
+          onFindCard: (front) => front == 'abandon'
+              ? old.future
+              : Future<CaptureSavedCard?>.value(null),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.enterText(find.byType(EditableText), 'take off');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        old.complete((
+          id: 7,
+          front: 'abandon',
+          createdAt: '2020-06-15T12:00:00Z',
+        ));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    expect(find.text('已在卡片中'), findsNothing);
+    expect(find.text('加入卡片'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a DUPLICATE save error shows 已在卡片中, not a failure', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _runAi(requests, (req) async => _chatResponse('{}'), () async {
+      await _pump(
+        tester,
+        size: _window,
+        settings: _configured(),
+        aiClient: AiClient(),
+        requests: requests,
+        initialText: 'abandon',
+        dictionary: _dict(),
+        onSaveCard: (draft) async =>
+            throw PlatformException(code: 'DUPLICATE', message: draft.front),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('加入卡片'));
+      await tester.pumpAndSettle();
+    });
+
+    expect(find.text('已在卡片中'), findsOneWidget);
+    expect(find.text('加入卡片失败'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

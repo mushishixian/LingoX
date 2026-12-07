@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -427,18 +428,25 @@ class _AiQueryPageState extends State<AiQueryPage> {
       final hit = _lookupDict(record.question);
       front = hit?.entry.word ?? record.question.trim();
     }
-    await widget.controller.repository.addStudyCard(
-      source: 'query',
-      sourceLabel: _sourceLabelFor(record.question),
-      category: defaultCategoryForAiQueryMode(record.modeId),
-      front: front,
-      back: [
-        record.answer,
-        _mnemonicsText(record.mnemonics),
-      ].where((part) => part.isNotEmpty).join('\n\n'),
-      originalText: record.question,
-      tags: ['AI查询', record.modeName],
-    );
+    try {
+      await widget.controller.repository.addStudyCard(
+        source: 'query',
+        sourceLabel: _sourceLabelFor(record.question),
+        category: defaultCategoryForAiQueryMode(record.modeId),
+        front: front,
+        back: [
+          record.answer,
+          _mnemonicsText(record.mnemonics),
+        ].where((part) => part.isNotEmpty).join('\n\n'),
+        originalText: record.question,
+        tags: ['AI查询', record.modeName],
+      );
+    } on DuplicateStudyCardException {
+      await _persistRecord(record.copyWith(wholeAdded: true));
+      if (!mounted) return;
+      showFToast(context: context, title: const Text('卡片已存在'));
+      return;
+    }
     widget.controller.notifyCardsChanged();
     await _persistRecord(record.copyWith(wholeAdded: true));
     if (!mounted) return;
@@ -452,28 +460,42 @@ class _AiQueryPageState extends State<AiQueryPage> {
   ) async {
     final repo = widget.controller.repository;
     final added = [...record.addedCardIndexes];
+    var newCount = 0;
+    var skipped = 0;
     for (final entry in drafts.entries) {
       if (added.contains(entry.key)) continue;
       final card = record.cards[entry.key];
-      await repo.addStudyCard(
-        source: 'query',
-        sourceLabel: _sourceLabelFor(record.question),
-        category: card.category,
-        front: entry.value.front,
-        back: entry.value.back,
-        typingAnswer: card.typingAnswer,
-        originalText: record.question,
-        tags: ['AI查询', record.modeName, card.category.name],
-      );
+      try {
+        await repo.addStudyCard(
+          source: 'query',
+          sourceLabel: _sourceLabelFor(record.question),
+          category: card.category,
+          front: entry.value.front,
+          back: entry.value.back,
+          typingAnswer: card.typingAnswer,
+          originalText: record.question,
+          tags: ['AI查询', record.modeName, card.category.name],
+        );
+        newCount++;
+      } on DuplicateStudyCardException {
+        skipped++;
+      }
       added.add(entry.key);
     }
     widget.controller.notifyCardsChanged();
     await _persistRecord(record.copyWith(addedCardIndexes: added));
     if (!mounted) return;
-    final count = drafts.length;
+    final String title;
+    if (newCount == 0) {
+      title = skipped == 1 ? '卡片已存在' : '这些卡片都已存在';
+    } else if (skipped > 0) {
+      title = '已加入 $newCount 张卡片，跳过 $skipped 张已存在的';
+    } else {
+      title = newCount == 1 ? '已加入卡片整理' : '已加入 $newCount 张卡片';
+    }
     showFToast(
       context: context,
-      title: Text(count == 1 ? '已加入卡片整理' : '已加入 $count 张卡片'),
+      title: Text(title),
       description: const Text('可在「卡片整理」中统一管理'),
     );
   }

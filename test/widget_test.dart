@@ -14,7 +14,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('AI对话'), findsWidgets);
-    expect(find.text('翻译练习'), findsWidgets);
+    expect(find.text('英语练习'), findsWidgets);
+    expect(find.text('翻译练习'), findsNothing);
     expect(find.text('AI查询'), findsWidgets);
   });
 
