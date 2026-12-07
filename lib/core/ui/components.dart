@@ -189,7 +189,8 @@ class LxIconAction extends StatelessWidget {
       bg = lx.accentSoft;
       fg = lx.accent;
     } else {
-      bg = const Color(0x00000000);
+      // Transparent accentSoft, so toggling never fades through grey.
+      bg = lx.accentSoft.withAlpha(0);
       fg = lx.textMuted;
     }
 
@@ -628,8 +629,11 @@ class LxSegment<T> {
   const LxSegment(this.value, this.label, {this.icon});
 }
 
-/// Pill segmented control.
-class LxSegmented<T> extends StatelessWidget {
+/// Pill segmented control (the app's tab switcher). The selected pill is ONE
+/// shared highlight that slides between segments, so switching never fades
+/// two backgrounds through grey. Segment rects are measured after layout;
+/// until the first measurement the selected segment paints its own pill.
+class LxSegmented<T> extends StatefulWidget {
   final List<LxSegment<T>> segments;
   final T value;
   final ValueChanged<T> onChanged;
@@ -644,20 +648,88 @@ class LxSegmented<T> extends StatelessWidget {
   });
 
   @override
+  State<LxSegmented<T>> createState() => _LxSegmentedState<T>();
+}
+
+class _LxSegmentedState<T> extends State<LxSegmented<T>> {
+  final GlobalKey _rowKey = GlobalKey();
+  List<GlobalKey> _keys = const [];
+  Rect? _pill;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKeys();
+  }
+
+  @override
+  void didUpdateWidget(covariant LxSegmented<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.segments.length != widget.segments.length) _syncKeys();
+  }
+
+  void _syncKeys() {
+    _keys = [for (final _ in widget.segments) GlobalKey()];
+  }
+
+  int get _selectedIndex =>
+      widget.segments.indexWhere((s) => s.value == widget.value);
+
+  /// Measures the selected segment relative to the row after this frame.
+  void _scheduleMeasure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final index = _selectedIndex;
+      final row = _rowKey.currentContext?.findRenderObject() as RenderBox?;
+      final box = index < 0 || index >= _keys.length
+          ? null
+          : _keys[index].currentContext?.findRenderObject() as RenderBox?;
+      if (row == null || box == null || !row.hasSize || !box.hasSize) return;
+      final topLeft = box.localToGlobal(Offset.zero, ancestor: row);
+      final rect = topLeft & box.size;
+      if (rect != _pill) setState(() => _pill = rect);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final compact = LxScope.of(context).compact;
     final lx = LxColors.of(context);
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final selectedBg = lx.glass || lx.isDark
+        ? const Color(0x1FFFFFFF)
+        : lx.surface;
+    final pillDecoration = BoxDecoration(
+      color: selectedBg,
+      borderRadius: BorderRadius.circular(LxRadius.pill),
+      boxShadow: lx.isDark ? null : lxCardShadow,
+    );
+    final selected = _selectedIndex;
+    final pill = _pill;
 
     final items = [
-      for (final seg in segments)
+      for (var i = 0; i < widget.segments.length; i++)
         _LxSegmentItem(
-          label: seg.label,
-          icon: seg.icon,
-          selected: seg.value == value,
-          expand: expand,
-          onTap: () => onChanged(seg.value),
+          key: _keys[i],
+          label: widget.segments[i].label,
+          icon: widget.segments[i].icon,
+          selected: i == selected,
+          // Before the first measurement there is no sliding pill yet.
+          ownPill: pill == null && i == selected ? pillDecoration : null,
+          expand: widget.expand,
+          onTap: () => widget.onChanged(widget.segments[i].value),
         ),
     ];
+
+    final row = Row(
+      key: _rowKey,
+      mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in items)
+          if (widget.expand) Expanded(child: item) else item,
+      ],
+    );
 
     final track = Container(
       height: compact ? 40 : 34,
@@ -666,16 +738,31 @@ class LxSegmented<T> extends StatelessWidget {
         color: lx.surfaceMuted,
         borderRadius: BorderRadius.circular(LxRadius.pill),
       ),
-      child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final item in items)
-            if (expand) Expanded(child: item) else item,
-        ],
+      // Re-measure whenever the layout may have changed (selection, size).
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          _scheduleMeasure();
+          return Stack(
+            children: [
+              if (pill != null && selected >= 0)
+                AnimatedPositioned(
+                  duration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  left: pill.left,
+                  top: pill.top,
+                  width: pill.width,
+                  height: pill.height,
+                  child: DecoratedBox(decoration: pillDecoration),
+                ),
+              row,
+            ],
+          );
+        },
       ),
     );
-    if (expand) return track;
+    if (widget.expand) return track;
     // Shrink-wrap the track even when the parent passes a tight width.
     return Align(
       alignment: AlignmentDirectional.centerStart,
@@ -689,13 +776,16 @@ class _LxSegmentItem extends StatelessWidget {
   final String label;
   final IconData? icon;
   final bool selected;
+  final BoxDecoration? ownPill;
   final bool expand;
   final VoidCallback onTap;
 
   const _LxSegmentItem({
+    super.key,
     required this.label,
     required this.icon,
     required this.selected,
+    required this.ownPill,
     required this.expand,
     required this.onTap,
   });
@@ -704,25 +794,16 @@ class _LxSegmentItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
     final fg = selected ? lx.text : lx.textMuted;
-    final selectedBg = lx.glass || lx.isDark
-        ? const Color(0x1FFFFFFF)
-        : lx.surface;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
+        child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
           alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: selected ? selectedBg : const Color(0x00000000),
-            borderRadius: BorderRadius.circular(LxRadius.pill),
-            boxShadow: selected && !lx.isDark ? lxCardShadow : null,
-          ),
+          decoration: ownPill,
           child: Row(
             mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,

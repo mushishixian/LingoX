@@ -1,0 +1,74 @@
+{
+  "source": "oxford_phrases",
+  "items": [
+    {
+      "id": "a-lot-of",
+      "phrase": "a lot of",
+      "kind": "phrase",
+      "level": "A1",
+      "rank": 1,
+      "meaningZh": "很多",
+      "meaningEn": "many or much",
+      "senses": [],
+      "examples": [{"en": "There are a lot of people here.", "zh": "这里有很多人。"}],
+      "forms": [],
+      "synonyms": ["plenty of"],
+      "related": [],
+      "quizzes": [
+        {"type": "phrase", "sentence": "I have ___ homework today.", "answer": "a lot of", "options": ["a lot of", "in charge of", "by the way", "as well"], "explanationZh": "a lot of 很多。"},
+        {"type": "phrase", "sentence": "This is a bad quiz.", "answer": "missing", "options": ["one", "two"], "explanationZh": "答案不在选项里，应被跳过。"}
+      ],
+      "tags": ["core"]
+    },
+    {
+      "id": "by-the-way",
+      "phrase": "by the way",
+      "kind": "phrase",
+      "level": "A2",
+      "rank": 2,
+      "meaningZh": "顺便说一下",
+      "meaningEn": "a casual way to introduce a new topic",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": [],
+      "related": [],
+      "quizzes": [],
+      "tags": ["core"]
+    },
+    {
+      "id": "in-charge-of",
+      "phrase": "in charge of",
+      "kind": "phrase",
+      "level": "B1",
+      "rank": 3,
+      "meaningZh": "负责",
+      "meaningEn": "responsible for",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": ["responsible for"],
+      "related": [],
+      "quizzes": [
+        {"type": "phrase", "sentence": "She is ___ the project.", "answer": "in charge of", "options": ["in charge of", "a lot of", "by the way", "instead of"], "explanationZh": "in charge of 负责。"}
+      ],
+      "tags": ["core"]
+    },
+    {
+      "id": "as-well",
+      "phrase": "as well",
+      "kind": "phrase",
+      "level": "",
+      "rank": 4,
+      "meaningZh": "也",
+      "meaningEn": "also",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": ["too"],
+      "related": [],
+      "quizzes": [],
+      "tags": ["core"]
+    }
+  ]
+}

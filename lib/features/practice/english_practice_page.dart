@@ -5,6 +5,8 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/practice/confusables/confusables_page.dart';
+import 'package:lingox/features/practice/irregular/irregular_page.dart';
+import 'package:lingox/features/practice/phrases/phrases_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
 
 /// One practice module shown on the 英语练习 hub. Add new modules here only.
@@ -48,6 +50,24 @@ final _modules = <_PracticeModule>[
     summary: (controller) => ConfusablesSummary(controller: controller),
     page: (controller, onBack) =>
         ConfusablesPage(controller: controller, onBack: onBack),
+  ),
+  _PracticeModule(
+    id: 'phrases',
+    title: '短语',
+    description: '短语动词与牛津核心短语：小品词填空、释义选择',
+    icon: FIcons.textQuote,
+    summary: (controller) => PhrasesSummary(controller: controller),
+    page: (controller, onBack) =>
+        PhrasesPage(controller: controller, onBack: onBack),
+  ),
+  _PracticeModule(
+    id: 'irregular',
+    title: '不规则动词',
+    description: '过去式与过去分词：拼写、选择、例句填空',
+    icon: FIcons.spellCheck,
+    summary: (controller) => IrregularVerbsSummary(controller: controller),
+    page: (controller, onBack) =>
+        IrregularVerbsPage(controller: controller, onBack: onBack),
   ),
 ];
 
@@ -153,10 +173,7 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const LxPageHeader(
-            title: '英语练习',
-            subtitle: '选择一个练习模块',
-          ),
+          const LxPageHeader(title: '英语练习', subtitle: '选择一个练习模块'),
           Padding(
             padding: EdgeInsets.symmetric(horizontal: pad),
             child: LayoutBuilder(

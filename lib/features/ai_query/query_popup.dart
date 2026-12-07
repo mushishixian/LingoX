@@ -7,6 +7,7 @@ import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
+import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
@@ -109,6 +110,13 @@ class _QueryPopupState extends State<QueryPopup> {
   final Set<int> _addedCards = {};
   bool _copied = false;
 
+  /// Live answer of the request in flight.
+  final ValueNotifier<AiStreamUpdate?> _stream = ValueNotifier(null);
+
+  /// Cancels the request in flight when a new question starts or the popup
+  /// closes.
+  AiCancelToken? _cancel;
+
   @override
   void initState() {
     super.initState();
@@ -119,6 +127,8 @@ class _QueryPopupState extends State<QueryPopup> {
 
   @override
   void dispose() {
+    _cancel?.cancel();
+    _stream.dispose();
     _input.dispose();
     _inputFocus.dispose();
     super.dispose();
@@ -147,12 +157,20 @@ class _QueryPopupState extends State<QueryPopup> {
     }
   }
 
-  Future<AiQueryResult?> _callAi(String text) async {
+  Future<AiQueryResult?> _callAi(
+    String text,
+    int id,
+    AiCancelToken cancel,
+  ) async {
     try {
       return await widget.aiClient.query(
         settings: widget.settings,
         modes: widget.settings.aiQueryModes,
         question: text,
+        onUpdate: (update) {
+          if (mounted && id == _requestId) _stream.value = update;
+        },
+        cancel: cancel,
       );
     } catch (_) {
       return null;
@@ -163,6 +181,10 @@ class _QueryPopupState extends State<QueryPopup> {
   /// AI answer, which is saved as a record.
   void _ask(String text) {
     final id = ++_requestId;
+    _cancel?.cancel();
+    final cancel = AiCancelToken();
+    _cancel = cancel;
+    _stream.value = null;
     setState(() {
       _question = text;
       _loading = true;
@@ -178,15 +200,15 @@ class _QueryPopupState extends State<QueryPopup> {
       _addedCards.clear();
       _copied = false;
     });
-    _fetch(id, text);
+    _fetch(id, text, cancel);
   }
 
-  Future<void> _fetch(int id, String text) async {
+  Future<void> _fetch(int id, String text, AiCancelToken cancel) async {
     final dict = await _lookupDict(text);
     if (!mounted || id != _requestId) return;
     setState(() => _dict = dict);
 
-    final result = await _callAi(text);
+    final result = await _callAi(text, id, cancel);
     if (!mounted || id != _requestId) return;
     final settings = widget.settings;
     final aiReady = _aiReadyFor(settings);
@@ -566,17 +588,7 @@ class _QueryPopupState extends State<QueryPopup> {
     }
 
     if (_loading) {
-      sections.add(
-        LxCard(
-          child: Row(
-            children: [
-              const FCircularProgress(size: FCircularProgressSizeVariant.sm),
-              const SizedBox(width: 10),
-              Expanded(child: Text('正在查询，通常需要几秒钟...', style: muted)),
-            ],
-          ),
-        ),
-      );
+      sections.add(_streamingCard(lx, typo));
     } else if (_unconfigured) {
       sections.add(LxCard(child: Text('请先在 设置 → AI 中配置模型', style: muted)));
     } else if (_failed) {
@@ -621,6 +633,49 @@ class _QueryPopupState extends State<QueryPopup> {
           sections[i],
         ],
       ],
+    );
+  }
+
+  /// The answer while it streams in, with a caret; a spinner until the first
+  /// token. Only this card rebuilds on each update.
+  Widget _streamingCard(LxColors lx, FTypography typo) {
+    final muted = typo.sm.copyWith(color: lx.textMuted);
+    return LxCard(
+      child: ValueListenableBuilder<AiStreamUpdate?>(
+        valueListenable: _stream,
+        builder: (context, update, _) {
+          final text = update?.text ?? '';
+          if (text.isEmpty) {
+            return Row(
+              children: [
+                const FCircularProgress(size: FCircularProgressSizeVariant.sm),
+                const SizedBox(width: 10),
+                Expanded(child: Text('正在查询，通常需要几秒钟...', style: muted)),
+              ],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LxMarkdown(
+                text,
+                style: typo.sm.copyWith(
+                  fontSize: 15,
+                  height: 1.6,
+                  color: lx.text,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: AiStreamingCaret(color: lx.accent),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 

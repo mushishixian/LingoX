@@ -40,6 +40,8 @@ class _FakeAi extends AiClient {
     required AppSettings settings,
     required String text,
     String target = 'auto',
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async => capture;
 
   @override
@@ -49,6 +51,8 @@ class _FakeAi extends AiClient {
     required String sourceText,
     required String userTranslation,
     String? referenceTranslation,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async => correction!;
 }
 

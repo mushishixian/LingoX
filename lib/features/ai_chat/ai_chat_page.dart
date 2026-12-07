@@ -11,6 +11,7 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -39,6 +40,18 @@ class _AiChatPageState extends State<AiChatPage> {
   List<ChatMessage> _messages = [];
 
   bool _sending = false;
+
+  /// Live assistant reply of the message being sent.
+  final ValueNotifier<AiStreamUpdate?> _liveReply = ValueNotifier(null);
+
+  /// Live result of 纠正 / 评估 / 接话 while [_assisting].
+  final ValueNotifier<AiStreamUpdate?> _assistLive = ValueNotifier(null);
+
+  /// Live translation per message id, while it is being translated.
+  final Map<int, ValueNotifier<AiStreamUpdate?>> _translateLive = {};
+
+  /// AI calls in flight; cancelled when the page closes.
+  final Set<AiCancelToken> _liveCancels = {};
   bool _assisting = false;
   bool _loadingMaiMemoWords = false;
   bool _showSessionRail = true;
@@ -104,9 +117,25 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    for (final cancel in _liveCancels) {
+      cancel.cancel();
+    }
+    _liveReply.dispose();
+    _assistLive.dispose();
+    for (final live in _translateLive.values) {
+      live.dispose();
+    }
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// Starts a streamed AI call: the cancel token is kept so leaving the page
+  /// stops it.
+  AiCancelToken _newCancel() {
+    final cancel = AiCancelToken();
+    _liveCancels.add(cancel);
+    return cancel;
   }
 
   List<String> get _allGroups {
@@ -435,6 +464,8 @@ class _AiChatPageState extends State<AiChatPage> {
     if (text.isEmpty || session == null || _sending) return;
 
     _inputController.clear();
+    final cancel = _newCancel();
+    _liveReply.value = null;
     setState(() {
       _sending = true;
       _clearAssistantPanel();
@@ -454,7 +485,15 @@ class _AiChatPageState extends State<AiChatPage> {
       userInput: text,
       targetWords: _maimemoTargetWords,
       customSystemPrompt: session.systemPrompt,
+      onUpdate: (update) {
+        if (mounted) _liveReply.value = update;
+      },
+      cancel: cancel,
     );
+    _liveCancels.remove(cancel);
+    // The page closed mid-reply: a cancelled call returns offline fallback
+    // text, which must not be saved.
+    if (cancel.isCancelled) return;
 
     await widget.controller.repository.addChatMessage(
       sessionId: session.id,
@@ -465,8 +504,11 @@ class _AiChatPageState extends State<AiChatPage> {
     );
 
     if (!mounted) return;
-    setState(() => _sending = false);
+    // Load the saved reply before the live bubble goes, so it never flickers.
     await _loadMessages(session.id);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    _liveReply.value = null;
   }
 
   Future<void> _runPolish() async {
@@ -480,6 +522,8 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     if (_assisting) return;
+    final cancel = _newCancel();
+    _assistLive.value = null;
     setState(() {
       _assisting = true;
       _clearAssistantPanel();
@@ -487,7 +531,12 @@ class _AiChatPageState extends State<AiChatPage> {
     final res = await widget.controller.aiClient.polishInput(
       settings: widget.controller.settings,
       draft: draft,
+      onUpdate: (update) {
+        if (mounted) _assistLive.value = update;
+      },
+      cancel: cancel,
     );
+    _liveCancels.remove(cancel);
     if (!mounted) return;
     setState(() {
       _assisting = false;
@@ -510,6 +559,8 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     if (_assisting) return;
+    final cancel = _newCancel();
+    _assistLive.value = null;
     setState(() {
       _assisting = true;
       _clearAssistantPanel();
@@ -518,7 +569,12 @@ class _AiChatPageState extends State<AiChatPage> {
       settings: widget.controller.settings,
       text: target,
       scenario: _selectedScenario,
+      onUpdate: (update) {
+        if (mounted) _assistLive.value = update;
+      },
+      cancel: cancel,
     );
+    _liveCancels.remove(cancel);
     if (!mounted) return;
     setState(() {
       _assisting = false;
@@ -528,6 +584,8 @@ class _AiChatPageState extends State<AiChatPage> {
 
   Future<void> _runSuggestReplies() async {
     if (_assisting) return;
+    final cancel = _newCancel();
+    _assistLive.value = null;
     setState(() {
       _assisting = true;
       _clearAssistantPanel();
@@ -536,7 +594,12 @@ class _AiChatPageState extends State<AiChatPage> {
       settings: widget.controller.settings,
       scenario: _selectedScenario,
       history: _messages,
+      onUpdate: (update) {
+        if (mounted) _assistLive.value = update;
+      },
+      cancel: cancel,
     );
+    _liveCancels.remove(cancel);
     if (!mounted) return;
     setState(() {
       _assisting = false;
@@ -550,12 +613,22 @@ class _AiChatPageState extends State<AiChatPage> {
       return;
     }
     if (_translatingIds.contains(msg.id)) return;
+    final cancel = _newCancel();
+    final live = ValueNotifier<AiStreamUpdate?>(null);
+    _translateLive[msg.id] = live;
     setState(() => _translatingIds.add(msg.id));
     final zh = await widget.controller.aiClient.translateToZh(
       settings: widget.controller.settings,
       englishText: msg.content,
+      onUpdate: (update) {
+        if (mounted) live.value = update;
+      },
+      cancel: cancel,
     );
-    if (!mounted) return;
+    _liveCancels.remove(cancel);
+    _translateLive.remove(msg.id);
+    WidgetsBinding.instance.addPostFrameCallback((_) => live.dispose());
+    if (cancel.isCancelled || !mounted) return;
     setState(() {
       _translatingIds.remove(msg.id);
       _translations[msg.id] = zh;
@@ -1406,10 +1479,18 @@ class _AiChatPageState extends State<AiChatPage> {
                       horizontal: pad,
                       vertical: 16,
                     ),
-                    itemCount: _messages.length,
+                    itemCount: _messages.length + (_sending ? 1 : 0),
                     separatorBuilder: (_, _) =>
                         SizedBox(height: compact ? 16 : 20),
                     itemBuilder: (context, index) {
+                      if (index >= _messages.length) {
+                        return _centered(
+                          _buildLiveAiBubble(
+                            context,
+                            maxBubbleWidth: bubbleMaxWidth,
+                          ),
+                        );
+                      }
                       String? prevUser;
                       for (var k = index - 1; k >= 0; k--) {
                         if (_messages[k].role == 'user') {
@@ -1900,7 +1981,8 @@ class _AiChatPageState extends State<AiChatPage> {
                               color: lx.text,
                             ),
                           ),
-                          if (translated != null) ...[
+                          if (translated != null ||
+                              _translateLive[msg.id] != null) ...[
                             const SizedBox(height: 10),
                             Container(
                               width: double.infinity,
@@ -1912,13 +1994,19 @@ class _AiChatPageState extends State<AiChatPage> {
                                 color: lx.surfaceMuted,
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: Text(
-                                translated,
-                                style: typography.sm.copyWith(
-                                  color: lx.textMuted,
-                                  height: 1.5,
-                                ),
-                              ),
+                              child: translated != null
+                                  ? Text(
+                                      translated,
+                                      style: typography.sm.copyWith(
+                                        color: lx.textMuted,
+                                        height: 1.5,
+                                      ),
+                                    )
+                                  : _buildLiveTranslation(
+                                      lx,
+                                      typography,
+                                      _translateLive[msg.id]!,
+                                    ),
                             ),
                           ],
                         ],
@@ -1984,6 +2072,147 @@ class _AiChatPageState extends State<AiChatPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// The assistant reply that is still being written, after the last message.
+  Widget _buildLiveAiBubble(
+    BuildContext context, {
+    required double maxBubbleWidth,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _avatar(lx),
+            const SizedBox(width: 8),
+            Flexible(
+              child: _Panel(
+                radius: _aiBubbleRadius,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                child: ValueListenableBuilder<AiStreamUpdate?>(
+                  valueListenable: _liveReply,
+                  builder: (context, update, _) {
+                    final text = update?.text ?? '';
+                    if (text.isEmpty) {
+                      return const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: FCircularProgress(
+                          size: FCircularProgressSizeVariant.sm,
+                        ),
+                      );
+                    }
+                    return Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(text: text),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: AiStreamingCaret(color: lx.accent),
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: typography.sm.copyWith(
+                        height: 1.6,
+                        color: lx.text,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A translation while it streams in (a spinner until the first token).
+  Widget _buildLiveTranslation(
+    LxColors lx,
+    FTypography typography,
+    ValueNotifier<AiStreamUpdate?> live,
+  ) {
+    return ValueListenableBuilder<AiStreamUpdate?>(
+      valueListenable: live,
+      builder: (context, update, _) {
+        final text = update?.text ?? '';
+        final style = typography.sm.copyWith(color: lx.textMuted, height: 1.5);
+        if (text.isEmpty) return Text('翻译中...', style: style);
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: AiStreamingCaret(color: lx.accent),
+                ),
+              ),
+            ],
+          ),
+          style: style,
+        );
+      },
+    );
+  }
+
+  /// The 纠正 / 评估 / 接话 panel while the call runs: items as they arrive
+  /// (接话), else the text as it streams in (纠正, 评估), else a spinner.
+  Widget _buildLiveAssistBody(LxColors lx, FTypography typography) {
+    return ValueListenableBuilder<AiStreamUpdate?>(
+      valueListenable: _assistLive,
+      builder: (context, update, _) {
+        final text = update?.text ?? '';
+        final items = update?.items ?? const <Map<String, dynamic>>[];
+        if (items.isEmpty && text.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          );
+        }
+        if (items.isNotEmpty) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final item in items)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    '${item['level'] ?? ''}  ${item['text'] ?? ''}',
+                    style: typography.sm.copyWith(color: lx.text),
+                  ),
+                ),
+            ],
+          );
+        }
+        return Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text),
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: AiStreamingCaret(color: lx.accent),
+                ),
+              ),
+            ],
+          ),
+          style: typography.sm.copyWith(color: lx.text, height: 1.5),
+        );
+      },
     );
   }
 
@@ -2130,12 +2359,7 @@ class _AiChatPageState extends State<AiChatPage> {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
 
-    if (_assisting) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 8),
-        child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
-      );
-    }
+    if (_assisting) return _buildLiveAssistBody(lx, typography);
 
     if (_polishResult != null) {
       final polish = _polishResult!;
@@ -2329,17 +2553,26 @@ class _AiChatPageState extends State<AiChatPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Tag(label: '${index + 1}', fg: tone, bg: lx.surface),
-                const SizedBox(width: 6),
-                _Tag(label: issue.kind.labelZh, fg: tone, bg: lx.surface),
-                const SizedBox(width: 6),
-                _Tag(
-                  label: issue.category.labelZh,
-                  fg: lx.textMuted,
-                  bg: lx.surface,
+                // The tags wrap when the bubble is narrow, so the row never
+                // overflows.
+                Expanded(
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      _Tag(label: '${index + 1}', fg: tone, bg: lx.surface),
+                      _Tag(label: issue.kind.labelZh, fg: tone, bg: lx.surface),
+                      _Tag(
+                        label: issue.category.labelZh,
+                        fg: lx.textMuted,
+                        bg: lx.surface,
+                      ),
+                    ],
+                  ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 8),
                 _PillAction(
                   icon: added ? FIcons.check : FIcons.plus,
                   label: added ? '已加入卡片' : '收入卡片',

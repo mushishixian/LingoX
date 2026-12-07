@@ -1,0 +1,79 @@
+{
+  "source": "irregular_verbs",
+  "items": [
+    {
+      "id": "go", "base": "go", "past": ["went"], "pastParticiple": ["gone"],
+      "phonetics": {"base": "/gou/", "past": "/went/", "pp": "/gɒn/"},
+      "meaningZh": "去，走", "level": "A1", "pattern": "ABC",
+      "examples": [{"en": "I went to school by bus.", "zh": "我坐公交车去上学。", "form": "past"}],
+      "quizzes": [
+        {"type": "sentence", "sentence": "Yesterday I ___ to the park.", "hint": "go",
+         "answer": "went", "accepted": ["went"], "form": "past",
+         "explanationZh": "yesterday 表示过去，用过去式 went。句意：昨天我去了公园。"},
+        {"type": "sentence", "sentence": "He has ___ to school already.", "hint": "go",
+         "answer": "gone", "accepted": ["gone"], "form": "pp",
+         "explanationZh": "has 后面用过去分词 gone。句意：他已经去学校了。"}
+      ],
+      "tags": ["不规则动词", "ABC"]
+    },
+    {
+      "id": "have", "base": "have", "past": ["had"], "pastParticiple": ["had"],
+      "phonetics": {"base": "/hæv/"}, "meaningZh": "有，拥有", "level": "A1", "pattern": "ABB",
+      "examples": [], "quizzes": [
+        {"type": "sentence", "sentence": "Last night I ___ a headache.", "hint": "have",
+         "answer": "had", "accepted": ["had"], "form": "past",
+         "explanationZh": "last night 表示过去，用过去式 had。句意：昨晚我头疼。"}
+      ],
+      "tags": ["不规则动词", "ABB"]
+    },
+    {
+      "id": "buy", "base": "buy", "past": ["bought"], "pastParticiple": ["bought"],
+      "meaningZh": "买", "level": "A1", "pattern": "ABB", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "ABB"]
+    },
+    {
+      "id": "bring", "base": "bring", "past": ["brought"], "pastParticiple": ["brought"],
+      "meaningZh": "带来", "level": "A2", "pattern": "ABB", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "ABB"]
+    },
+    {
+      "id": "fly", "base": "fly", "past": ["flew"], "pastParticiple": ["flown"],
+      "meaningZh": "飞", "level": "A2", "pattern": "ABC", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "ABC"]
+    },
+    {
+      "id": "learn", "base": "learn", "past": ["learned", "learnt"], "pastParticiple": ["learned", "learnt"],
+      "meaningZh": "学习", "level": "A1", "pattern": "ABB", "examples": [],
+      "quizzes": [
+        {"type": "sentence", "sentence": "She ___ French at school.", "hint": "learn",
+         "answer": "learned", "accepted": ["learned", "learnt"], "form": "past",
+         "explanationZh": "用过去式 learned。句意：她在学校学法语。"}
+      ],
+      "tags": ["不规则动词", "ABB"]
+    },
+    {
+      "id": "cut", "base": "cut", "past": ["cut"], "pastParticiple": ["cut"],
+      "meaningZh": "切，割", "level": "A1", "pattern": "AAA", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "AAA"]
+    },
+    {
+      "id": "come", "base": "come", "past": ["came"], "pastParticiple": ["come"],
+      "meaningZh": "来", "level": "A1", "pattern": "ABA", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "ABA"]
+    },
+    {
+      "id": "beat", "base": "beat", "past": ["beat"], "pastParticiple": ["beaten"],
+      "meaningZh": "打，击败", "level": "B1", "pattern": "AAB", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "AAB"]
+    },
+    {
+      "id": "get", "base": "get", "past": ["got"], "pastParticiple": ["got", "gotten"],
+      "meaningZh": "得到", "level": "A1", "pattern": "ABC", "examples": [], "quizzes": [],
+      "tags": ["不规则动词", "ABC"]
+    },
+    {
+      "id": "broken", "base": "broken", "past": [], "pastParticiple": [],
+      "meaningZh": "坏的", "pattern": "ABC"
+    }
+  ]
+}

@@ -1,0 +1,94 @@
+{
+  "source": "phrasal_verbs",
+  "items": [
+    {
+      "id": "give-up",
+      "phrase": "give up",
+      "kind": "phrasal",
+      "level": "B1",
+      "rank": 12,
+      "meaningZh": "放弃",
+      "meaningEn": "stop trying or stop doing something",
+      "senses": [{"en": "to stop doing something", "zh": "停止做某事"}],
+      "examples": [
+        {"en": "She gave up smoking last year.", "zh": "她去年戒了烟。"},
+        {"en": "Never give up on your dreams.", "zh": "永远不要放弃你的梦想。"},
+        {"en": "A third example that is cut.", "zh": "第三条例句，不应显示。"}
+      ],
+      "forms": ["gives up", "gave up", "given up", "giving up"],
+      "synonyms": ["quit", "stop"],
+      "related": ["give in", "give out"],
+      "quizzes": [
+        {"type": "particle", "sentence": "He gave ___ smoking last year.", "answer": "up", "options": ["up", "in", "out", "away"], "explanationZh": "give up 放弃、戒掉。"},
+        {"type": "phrase", "sentence": "After three failures she decided to ___.", "answer": "give up", "options": ["give up", "give in", "give out", "give away"], "explanationZh": "给出“放弃”义的短语是 give up。"}
+      ],
+      "tags": ["give"]
+    },
+    {
+      "id": "give-in",
+      "phrase": "give in",
+      "kind": "phrasal",
+      "level": "B1",
+      "rank": 40,
+      "meaningZh": "屈服，让步",
+      "meaningEn": "stop resisting",
+      "senses": [],
+      "examples": [{"en": "They refused to give in.", "zh": "他们拒绝屈服。"}],
+      "forms": ["gives in", "gave in", "given in"],
+      "synonyms": ["yield"],
+      "related": ["give up"],
+      "quizzes": [
+        {"type": "particle", "sentence": "The city gave ___ after a long siege.", "answer": "in", "options": ["in", "up", "out", "off"], "explanationZh": "give in 屈服。"}
+      ],
+      "tags": ["give"]
+    },
+    {
+      "id": "look-after",
+      "phrase": "look after",
+      "kind": "phrasal",
+      "level": "A2",
+      "rank": 25,
+      "meaningZh": "照顾",
+      "meaningEn": "take care of",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": ["care for"],
+      "related": ["look for", "look into"],
+      "quizzes": [],
+      "tags": ["look"]
+    },
+    {
+      "id": "look-for",
+      "phrase": "look for",
+      "kind": "phrasal",
+      "level": "A2",
+      "rank": 30,
+      "meaningZh": "寻找",
+      "meaningEn": "try to find",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": ["search for"],
+      "related": [],
+      "quizzes": [],
+      "tags": ["look"]
+    },
+    {
+      "id": "look-into",
+      "phrase": "look into",
+      "kind": "phrasal",
+      "level": "B2",
+      "rank": 90,
+      "meaningZh": "调查",
+      "meaningEn": "investigate",
+      "senses": [],
+      "examples": [],
+      "forms": [],
+      "synonyms": ["investigate"],
+      "related": [],
+      "quizzes": [],
+      "tags": ["look"]
+    }
+  ]
+}

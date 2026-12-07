@@ -44,7 +44,7 @@ void main() {
   });
 
   test(
-    'progress survives a SQLite restart and the schema is at version 2',
+    'progress survives a SQLite restart and the schema is at version 4',
     () async {
       final path = '${tmp.path}/lingox.db';
       final store = SqliteLocalStore.open(path)..ensureSchema();
@@ -55,7 +55,7 @@ void main() {
 
       final reopened = SqliteLocalStore.open(path)..ensureSchema();
       expect(reopened.schemaVersion, kLocalDbSchemaVersion);
-      expect(kLocalDbSchemaVersion, 2);
+      expect(kLocalDbSchemaVersion, 4);
       final repo2 = LocalFallbackRepository(store: reopened);
       await repo2.init();
       final rows = await repo2.listConfusableProgress();
@@ -79,7 +79,7 @@ void main() {
     db.close();
 
     final store = SqliteLocalStore.open(path)..ensureSchema();
-    expect(store.schemaVersion, 2);
+    expect(store.schemaVersion, 4);
     final repo = LocalFallbackRepository(store: store);
     await repo.init();
     await repo.saveConfusableProgress(_progress('lose-loose'));

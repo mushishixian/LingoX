@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:lingox/core/models/confusable_models.dart';
+import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/storage/local_store.dart';
@@ -157,6 +158,14 @@ abstract class LingoRepository {
   Future<List<ConfusableProgress>> listConfusableProgress();
   Future<ConfusableProgress> saveConfusableProgress(ConfusableProgress progress);
 
+  // Phrases (短语): the same progress model, its own sync entity type.
+  Future<List<PracticeProgress>> listPhraseProgress();
+  Future<PracticeProgress> savePhraseProgress(PracticeProgress progress);
+
+  // Irregular verbs (不规则动词): the same progress model, its own sync type.
+  Future<List<PracticeProgress>> listIrregularProgress();
+  Future<PracticeProgress> saveIrregularProgress(PracticeProgress progress);
+
   // Cloud sync (PocketBase)
   set onLocalMutation(void Function()? callback);
   Future<SyncLocalState> exportSyncState();
@@ -196,6 +205,8 @@ class LocalFallbackRepository implements LingoRepository {
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
   final List<ConfusableProgress> _confusableProgress = [];
+  final List<PracticeProgress> _phraseProgress = [];
+  final List<PracticeProgress> _irregularProgress = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -284,6 +295,12 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.confusableProgress: [
         for (final p in _confusableProgress) p.toJson(),
       ],
+      LocalCollection.phraseProgress: [
+        for (final p in _phraseProgress) p.toJson(),
+      ],
+      LocalCollection.irregularProgress: [
+        for (final p in _irregularProgress) p.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -314,6 +331,8 @@ class LocalFallbackRepository implements LingoRepository {
     _words.clear();
     _cards.clear();
     _confusableProgress.clear();
+    _phraseProgress.clear();
+    _irregularProgress.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -379,6 +398,16 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.confusableProgress,
       ConfusableProgress.fromJson,
       _confusableProgress,
+    );
+    loadRows(
+      LocalCollection.phraseProgress,
+      PracticeProgress.fromJson,
+      _phraseProgress,
+    );
+    loadRows(
+      LocalCollection.irregularProgress,
+      PracticeProgress.fromJson,
+      _irregularProgress,
     );
 
     _ankiDeletions
@@ -1024,18 +1053,48 @@ class LocalFallbackRepository implements LingoRepository {
   @override
   Future<ConfusableProgress> saveConfusableProgress(
     ConfusableProgress progress,
+  ) => _saveProgress(
+    _confusableProgress,
+    SyncEntityType.confusableProgress,
+    progress,
+  );
+
+  @override
+  Future<List<PracticeProgress>> listPhraseProgress() async =>
+      List.unmodifiable(_phraseProgress);
+
+  @override
+  Future<PracticeProgress> savePhraseProgress(PracticeProgress progress) =>
+      _saveProgress(_phraseProgress, SyncEntityType.phraseProgress, progress);
+
+  @override
+  Future<List<PracticeProgress>> listIrregularProgress() async =>
+      List.unmodifiable(_irregularProgress);
+
+  @override
+  Future<PracticeProgress> saveIrregularProgress(PracticeProgress progress) =>
+      _saveProgress(
+        _irregularProgress,
+        SyncEntityType.irregularProgress,
+        progress,
+      );
+
+  /// Stores [progress] in [rows] (one row per item id), stamps it and queues
+  /// it for sync under [entityType].
+  Future<PracticeProgress> _saveProgress(
+    List<PracticeProgress> rows,
+    String entityType,
+    PracticeProgress progress,
   ) async {
     final now = _nowIso();
     final saved = progress.copyWith(updatedAt: now);
-    final idx = _confusableProgress.indexWhere(
-      (p) => p.groupId == saved.groupId,
-    );
+    final idx = rows.indexWhere((p) => p.itemId == saved.itemId);
     if (idx != -1) {
-      _confusableProgress[idx] = saved;
+      rows[idx] = saved;
     } else {
-      _confusableProgress.add(saved);
+      rows.add(saved);
     }
-    final comp = _composite(SyncEntityType.confusableProgress, saved.groupId);
+    final comp = _composite(entityType, saved.itemId);
     _entityUpdatedAt[comp] = now;
     _tombstones.remove(comp);
     _saveAll();
@@ -1253,19 +1312,25 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
-    for (final p in _confusableProgress) {
-      final comp = _composite(SyncEntityType.confusableProgress, p.groupId);
-      final ts = _entityUpdatedAt[comp] ??= p.updatedAt;
-      items.add(
-        SyncItemRecord(
-          entityType: SyncEntityType.confusableProgress,
-          syncKey: p.groupId,
-          clientUpdatedAt: ts,
-          deleted: false,
-          payload: p.toJson(),
-          deviceId: devId,
-        ),
-      );
+    for (final (type, rows) in [
+      (SyncEntityType.confusableProgress, _confusableProgress),
+      (SyncEntityType.phraseProgress, _phraseProgress),
+      (SyncEntityType.irregularProgress, _irregularProgress),
+    ]) {
+      for (final p in rows) {
+        final comp = _composite(type, p.itemId);
+        final ts = _entityUpdatedAt[comp] ??= p.updatedAt;
+        items.add(
+          SyncItemRecord(
+            entityType: type,
+            syncKey: p.itemId,
+            clientUpdatedAt: ts,
+            deleted: false,
+            payload: p.toJson(),
+            deviceId: devId,
+          ),
+        );
+      }
     }
 
     for (final entry in _tombstones.entries) {
@@ -1532,15 +1597,20 @@ class LocalFallbackRepository implements LingoRepository {
             _tombstones.remove(comp);
             pulled++;
           case SyncEntityType.confusableProgress:
+          case SyncEntityType.phraseProgress:
+          case SyncEntityType.irregularProgress:
             // Progress only: the newer copy wins as a whole (see _isRemoteNewer).
-            final remote = ConfusableProgress.fromJson(item.payload);
-            final idx = _confusableProgress.indexWhere(
-              (p) => p.groupId == remote.groupId,
-            );
+            final remote = PracticeProgress.fromJson(item.payload);
+            final rows = switch (type) {
+              SyncEntityType.phraseProgress => _phraseProgress,
+              SyncEntityType.irregularProgress => _irregularProgress,
+              _ => _confusableProgress,
+            };
+            final idx = rows.indexWhere((p) => p.itemId == remote.itemId);
             if (idx != -1) {
-              _confusableProgress[idx] = remote;
+              rows[idx] = remote;
             } else {
-              _confusableProgress.add(remote);
+              rows.add(remote);
             }
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);

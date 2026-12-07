@@ -8,6 +8,7 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/features/capture/capture_card.dart';
+import 'package:lingox/features/capture/capture_service.dart';
 
 Future<AppController> _controller() async {
   final controller = AppController(
@@ -377,7 +378,7 @@ void _queryPopupTests() {
     );
 
     test(
-      'a translate hotkey opens translate mode with the default size',
+      'a translate hotkey opens translate mode at the 划词翻译 size',
       () async {
         await start();
         fake.calls.clear();
@@ -386,8 +387,8 @@ void _queryPopupTests() {
 
         final args = fake.named('showPopup').single.arguments as Map;
         expect(args['mode'], 'translate');
-        expect(args.containsKey('width'), isFalse);
-        expect(args.containsKey('height'), isFalse);
+        expect(args['width'], captureTranslatePopupWidth);
+        expect(args['height'], captureTranslatePopupHeight);
       },
     );
 

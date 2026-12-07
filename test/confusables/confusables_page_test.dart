@@ -15,6 +15,7 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/features/practice/confusables/confusables_page.dart';
+import 'package:lingox/features/practice/confusables/confusables_browse.dart';
 
 const _phone = Size(390, 844);
 const _desktop = Size(1280, 800);
@@ -101,6 +102,15 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
+/// Scrolls [list] to its end after the async work has finished, so the
+/// bottom button is on screen.
+Future<void> _scrollToEnd(WidgetTester tester, Finder list) async {
+  await _settle(tester);
+  await tester.drag(list, const Offset(0, -3000));
+  await tester.pump(const Duration(seconds: 1));
+  await _settle(tester);
+}
+
 Future<void> _waitUntil(WidgetTester tester, bool Function() done) async {
   for (var i = 0; i < 500 && !done(); i++) {
     await tester.runAsync(
@@ -169,17 +179,46 @@ void main() {
     expect(_label('affect'), findsOneWidget);
 
     await tester.enterText(find.byType(EditableText), 'borrow');
+    // The search waits out its 250 ms debounce before filtering.
+    await tester.pump(const Duration(milliseconds: 300));
     await _settle(tester);
     expect(_label('borrow'), findsOneWidget);
     expect(_label('affect'), findsNothing);
 
     await tester.enterText(find.byType(EditableText), 'zzz-nothing');
+    // The search waits out its 250 ms debounce before filtering.
+    await tester.pump(const Duration(milliseconds: 300));
     await _settle(tester);
     expect(find.text('没有匹配的词组'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('加入卡片 adds a card once, then shows the duplicate toast', (
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('filter and daily-limit chips sit in one row ($size)', (
+      tester,
+    ) async {
+      final c = await _controller();
+      await _pump(tester, c, size: size);
+
+      // Review: the 每日新词组 choices share one line.
+      final five = tester.getRect(find.widgetWithText(LxChip, '5'));
+      final thirty = tester.getRect(find.widgetWithText(LxChip, '30'));
+      expect(thirty.top, five.top);
+      expect(five.width, lessThan(120));
+
+      await tester.tap(find.text('词组'));
+      await _settle(tester);
+      final chips = find.byType(LxChip);
+      expect(chips, findsWidgets);
+      final first = tester.getRect(chips.first);
+      final second = tester.getRect(chips.at(1));
+      expect(second.top, first.top, reason: 'chips are in one row');
+      expect(first.width, lessThan(160));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('加入卡片 adds a card once, then the button shows it is added', (
     tester,
   ) async {
     final c = await _controller();
@@ -188,23 +227,34 @@ void main() {
     await tester.tap(find.text('词组'));
     await _settle(tester);
     await tester.enterText(find.byType(EditableText), 'borrow');
+    // The search waits out its 250 ms debounce before filtering.
+    await tester.pump(const Duration(milliseconds: 300));
     await _settle(tester);
     await tester.tap(_label('borrow'));
     await _settle(tester);
 
+    final detailList = find.descendant(
+      of: find.byType(ConfusableDetailPage),
+      matching: find.byType(Scrollable),
+    );
+    // The detail page loads its study status asynchronously and grows, so
+    // scroll to the end once the load has finished, then tap the button.
+    await _scrollToEnd(tester, detailList);
     await tester.tap(find.text('加入卡片'));
     await _settle(tester);
-    expect(find.text('已加入卡片'), findsOneWidget);
 
-    await tester.tap(find.text('加入卡片'));
-    await _settle(tester);
-    expect(find.text('卡片已存在'), findsOneWidget);
+    // The button turns into a disabled 已加入卡片, so a second tap cannot add
+    // a duplicate. (The .exists toast is covered in confusable_card_test.dart.)
+    final added = find.widgetWithText(FButton, '已加入卡片');
+    expect(added, findsOneWidget);
+    expect(tester.widget<FButton>(added).onPress, isNull);
 
     final cards = await tester.runAsync(c.repository.listStudyCards);
-    expect(cards!.where((card) => card.front == 'borrow / lend'), hasLength(1));
-    expect(cards.singleWhere((card) => card.front == 'borrow / lend').tags, [
-      '易混词',
-    ]);
+    final confusableCards = cards!.where((card) => card.tags.contains('易混词'));
+    expect(confusableCards, hasLength(1));
+    expect(confusableCards.single.front, startsWith('辨析：'));
+    expect(confusableCards.single.front, contains('borrow'));
+    expect(confusableCards.single.tags, contains('易混词'));
     // Let the toasts time out so no timers are left pending.
     await tester.pump(const Duration(seconds: 10));
   });

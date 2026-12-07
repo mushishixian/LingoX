@@ -15,7 +15,8 @@
 //       ],
 //       "note": ["1-3 short 辨析 bullets, Chinese"],
 //       "tip": "optional 记忆口诀",
-//       "quizzes": [                   // 1 or more; sentence must contain ___
+//       "quizzes": [                   // 0 or more; empty = meaning quizzes only;
+//                                      // a sentence must contain ___
 //         {"sentence": "The cold weather might ___ your mood.",
 //          "answer": "affect",         // must be one of the group's words
 //          "explanationZh": "..."}
@@ -28,10 +29,22 @@
 //
 // PROGRESS is stored per group id (ConfusableProgress), never the content.
 
-import 'package:lingox/core/models/card_srs.dart';
+import 'package:lingox/core/practice/practice_progress.dart';
+
+/// Days of stability below which a group is fuzzy (not yet familiar).
+const int kConfusableFuzzyStability = kPracticeFuzzyStability;
 
 /// Days of stability after which a group counts as mastered.
-const double kConfusableMasteredStability = 21;
+const double kConfusableMasteredStability = kPracticeMasteredStability;
+
+/// Answers kept per group (oldest dropped first).
+const int kConfusableHistoryLength = kPracticeHistoryLength;
+
+/// The kind of a quiz answer: a sentence fill-in or a meaning choice.
+enum ConfusableQuizType { sentence, meaning }
+
+/// Familiarity shown on a group (the shared rule, see practice_progress.dart).
+typedef ConfusableLevel = FamiliarityLevel;
 
 class ConfusableWord {
   final String word;
@@ -79,7 +92,8 @@ class ConfusableQuiz {
   );
 }
 
-class ConfusableGroup {
+class ConfusableGroup implements PracticeItem {
+  @override
   final String id;
   final List<ConfusableWord> words;
   final List<String> note;
@@ -104,6 +118,7 @@ class ConfusableGroup {
   List<String> get wordStrings => [for (final w in words) w.word];
 
   /// The quiz for the [n]-th attempt (cycles through the group's quizzes).
+  /// Throws when [quizzes] is empty: use confusableQuestionFor instead.
   ConfusableQuiz quizFor(int n) => quizzes[n % quizzes.length];
 
   /// Parses one group. Throws [FormatException] when the group is invalid:
@@ -123,7 +138,6 @@ class ConfusableGroup {
       throw FormatException('$id: duplicate words');
     }
     final rawQuizzes = _list(m, 'quizzes', id);
-    if (rawQuizzes.isEmpty) throw FormatException('$id: needs a quiz');
     final quizzes = [
       for (final q in rawQuizzes)
         ConfusableQuiz.fromJson(_asMap(q, id, 'quizzes')),
@@ -163,93 +177,18 @@ class ConfusableGroup {
   }
 }
 
-/// A user's progress on one group. Never holds the group's content.
-class ConfusableProgress {
-  final String groupId;
+/// A user's progress on one group (the shared model, see practice_progress.dart).
+typedef ConfusableProgress = PracticeProgress;
 
-  /// Null until the group is answered for the first time.
-  final CardSchedule? schedule;
-  final int correct;
-  final int wrong;
+/// One answer in a group's history (the shared model).
+typedef ConfusableAnswer = PracticeAnswer;
 
-  /// `right`, `wrong` or null before the first answer.
-  final String? lastResult;
-  final bool starred;
+/// The familiarity level of a group, with its manual override applied.
+ConfusableLevel confusableLevel(ConfusableProgress? p) => familiarityLevel(p);
 
-  /// When the group was first answered (UTC, ISO-8601). Used for the daily
-  /// new-group limit.
-  final String? introducedAt;
-
-  /// Last change (UTC, ISO-8601). Also the sync timestamp.
-  final String updatedAt;
-
-  const ConfusableProgress({
-    required this.groupId,
-    this.schedule,
-    this.correct = 0,
-    this.wrong = 0,
-    this.lastResult,
-    this.starred = false,
-    this.introducedAt,
-    this.updatedAt = '',
-  });
-
-  bool get isNew => schedule == null;
-
-  /// Answers so far, used to pick which quiz comes next.
-  int get attempts => correct + wrong;
-
-  bool get mastered =>
-      (schedule?.stability ?? 0) >= kConfusableMasteredStability;
-
-  ConfusableProgress copyWith({
-    CardSchedule? schedule,
-    int? correct,
-    int? wrong,
-    String? lastResult,
-    bool? starred,
-    String? introducedAt,
-    String? updatedAt,
-  }) => ConfusableProgress(
-    groupId: groupId,
-    schedule: schedule ?? this.schedule,
-    correct: correct ?? this.correct,
-    wrong: wrong ?? this.wrong,
-    lastResult: lastResult ?? this.lastResult,
-    starred: starred ?? this.starred,
-    introducedAt: introducedAt ?? this.introducedAt,
-    updatedAt: updatedAt ?? this.updatedAt,
-  );
-
-  Map<String, dynamic> toJson() => {
-    'id': groupId,
-    'groupId': groupId,
-    'schedule': schedule?.toJson(),
-    'correct': correct,
-    'wrong': wrong,
-    'lastResult': lastResult,
-    'starred': starred,
-    'introducedAt': introducedAt,
-    'updatedAt': updatedAt,
-  };
-
-  factory ConfusableProgress.fromJson(Map<String, dynamic> m) {
-    final groupId = (m['groupId'] ?? m['id']) as String? ?? '';
-    final rawSchedule = m['schedule'];
-    return ConfusableProgress(
-      groupId: groupId,
-      schedule: rawSchedule is Map
-          ? CardSchedule.fromJson(Map<String, dynamic>.from(rawSchedule))
-          : null,
-      correct: (m['correct'] as num?)?.toInt() ?? 0,
-      wrong: (m['wrong'] as num?)?.toInt() ?? 0,
-      lastResult: m['lastResult'] as String?,
-      starred: m['starred'] == true,
-      introducedAt: m['introducedAt'] as String?,
-      updatedAt: m['updatedAt'] as String? ?? '',
-    );
-  }
-}
+/// The familiarity level from the answers and the schedule (no override).
+ConfusableLevel confusableDerivedLevel(ConfusableProgress? p) =>
+    familiarityDerivedLevel(p);
 
 String _str(Map<String, dynamic> m, String key, {String? fallback}) {
   final v = m[key];

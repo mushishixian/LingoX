@@ -310,37 +310,45 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.fromLTRB(6, 2, 6, 0),
           child: Row(
             children: [
-              _buildLogoBadge(),
+              _buildLogoBadge(lx),
               const SizedBox(width: 10),
               Text(
                 'LingoX',
-                style: context.theme.typography.xl.copyWith(
+                style: context.theme.typography.lg.copyWith(
+                  fontSize: 17,
                   fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
+                  letterSpacing: -0.35,
                   color: lx.text,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: Row(
-            children: [
-              _buildMaiMemoStatusIcon(context, lx),
-              const SizedBox(width: 8),
-              _buildSyncStatusIcon(context, lx),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        for (var i = 0; i < LxTabs.settings; i++)
+        const SizedBox(height: 18),
+        _sidebarSectionLabel(context, lx, '学习'),
+        const SizedBox(height: 6),
+        for (var i = 0; i < LxTabs.cards; i++)
           Padding(
-            padding: const EdgeInsets.only(bottom: 2),
+            padding: const EdgeInsets.only(bottom: 3),
+            child: _DesktopNavTile(
+              key: _navTileKeys[i],
+              icon: _navItems[i].icon,
+              label: _navItems[i].label,
+              selected: current == i,
+              navIndex: i,
+              hoveredNav: _hoveredNavIndex,
+              onTap: () => controller.setTab(i),
+            ),
+          ),
+        const SizedBox(height: 14),
+        _sidebarSectionLabel(context, lx, '记忆'),
+        const SizedBox(height: 6),
+        for (var i = LxTabs.cards; i < LxTabs.settings; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
             child: _DesktopNavTile(
               key: _navTileKeys[i],
               icon: _navItems[i].icon,
@@ -352,7 +360,18 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             ),
           ),
         const Spacer(),
-        Container(height: 1, color: lx.border),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Row(
+            children: [
+              Expanded(child: _buildMaiMemoStatusIcon(context, lx)),
+              const SizedBox(width: 6),
+              Expanded(child: _buildSyncStatusIcon(context, lx)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Container(height: 1, color: lx.border.withValues(alpha: 0.65)),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -386,7 +405,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 240,
+            width: 216,
             child: GlassSurface(
               glass: glass,
               elevated: false,
@@ -395,8 +414,12 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               tint: glass ? null : lx.surface,
               border: glass
                   ? null
-                  : Border(right: BorderSide(color: lx.border)),
-              padding: const EdgeInsets.fromLTRB(14, 18, 14, 16),
+                  : Border(
+                      right: BorderSide(
+                        color: lx.border.withValues(alpha: 0.75),
+                      ),
+                    ),
+              padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
               child: _DesktopNavHighlight(
                 selected: current,
                 tileKeys: _navTileKeys,
@@ -424,39 +447,91 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     );
   }
 
-  Widget _buildLogoBadge() {
-    return Image.asset(
-      'assets/brand/lingox_logo.png',
-      width: 28,
-      height: 28,
-      filterQuality: FilterQuality.medium,
+  Widget _sidebarSectionLabel(
+    BuildContext context,
+    LxColors lx,
+    String title,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Text(
+        title,
+        style: context.theme.typography.xs.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.6,
+          color: lx.textSubtle,
+        ),
+      ),
     );
   }
 
-  /// Compact status indicator: a leading icon plus a small status icon.
-  /// The full status text lives in the tooltip instead of taking sidebar width.
+  Widget _buildLogoBadge(LxColors lx) {
+    return Container(
+      width: 30,
+      height: 30,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: lx.border.withValues(alpha: 0.7)),
+      ),
+      child: Image.asset(
+        'assets/brand/lingox_logo.png',
+        filterQuality: FilterQuality.medium,
+      ),
+    );
+  }
+
+  /// Compact status pill with a subtle glowing dot and short label.
+  /// The full status text lives in the tooltip.
   Widget _statusIconTile(
     BuildContext context,
     LxColors lx, {
-    required IconData icon,
-    required IconData statusIcon,
+    required String label,
     required Color statusColor,
     required String tooltip,
     VoidCallback? onTap,
   }) {
     final tile = Container(
-      height: 28,
+      height: 30,
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: lx.surfaceMuted,
-        borderRadius: BorderRadius.circular(LxRadius.md),
+        color: lx.surfaceMuted.withValues(alpha: lx.isDark ? 0.8 : 0.75),
+        borderRadius: BorderRadius.circular(LxRadius.sm),
+        border: Border.all(color: lx.border.withValues(alpha: 0.6)),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 15, color: lx.textMuted),
-          const SizedBox(width: 3),
-          Icon(statusIcon, size: 12, color: statusColor),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: statusColor,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: statusColor.withValues(alpha: 0.35),
+                  blurRadius: 4,
+                  spreadRadius: 0.5,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.theme.typography.xs.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: lx.textMuted,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -483,10 +558,10 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     return _statusIconTile(
       context,
       lx,
-      icon: FIcons.graduationCap,
-      statusIcon: connected ? FIcons.circleCheck : FIcons.circleAlert,
+      label: '墨墨',
       statusColor: connected ? lx.success : lx.warning,
       tooltip: connected ? '墨墨 API 已配置' : '墨墨 API 未配置',
+      onTap: () => controller.setTab(LxTabs.settings),
     );
   }
 
@@ -495,23 +570,18 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     final syncing = controller.isSyncing;
     final hasError = controller.lastSyncError != null &&
         controller.lastSyncError!.isNotEmpty;
-    final IconData statusIcon;
     final Color statusColor;
     final String tooltip;
     if (syncing) {
-      statusIcon = FIcons.rotateCw;
       statusColor = lx.accent;
       tooltip = '云同步中...';
     } else if (hasError) {
-      statusIcon = FIcons.circleAlert;
       statusColor = lx.danger;
       tooltip = '云同步异常';
     } else if (loggedIn) {
-      statusIcon = FIcons.circleCheck;
       statusColor = lx.success;
-      tooltip = '云同步已就绪';
+      tooltip = '云同步已就绪（点击立即同步）';
     } else {
-      statusIcon = FIcons.circleX;
       statusColor = lx.warning;
       tooltip = '云同步未登录';
     }
@@ -519,8 +589,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     return _statusIconTile(
       context,
       lx,
-      icon: FIcons.cloud,
-      statusIcon: statusIcon,
+      label: syncing ? '同步中' : '云同步',
       statusColor: statusColor,
       tooltip: tooltip,
       onTap: () {
@@ -764,17 +833,23 @@ class _DesktopNavHighlightState extends State<_DesktopNavHighlight> {
             key: const ValueKey('desktop-nav-highlight'),
             decoration: BoxDecoration(
               color: lx.accentSoft,
-              borderRadius: BorderRadius.circular(LxRadius.md),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: lx.accent.withValues(alpha: lx.isDark ? 0.22 : 0.14),
+              ),
             ),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Container(
-                key: const ValueKey('desktop-nav-indicator'),
-                width: 3,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: lx.accent,
-                  borderRadius: BorderRadius.circular(2),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 3),
+                child: Container(
+                  key: const ValueKey('desktop-nav-indicator'),
+                  width: 3,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    color: lx.accent,
+                    borderRadius: BorderRadius.circular(LxRadius.pill),
+                  ),
                 ),
               ),
             ),
@@ -924,8 +999,8 @@ class _DesktopNavHoverState extends State<_DesktopNavHover>
             opacity: _opacity.clamp(0.0, 1.0),
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: lx.surfaceMuted,
-                borderRadius: BorderRadius.circular(LxRadius.md),
+                color: lx.surfaceMuted.withValues(alpha: lx.isDark ? 0.9 : 0.8),
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
@@ -1248,7 +1323,7 @@ class _DesktopNavTileState extends State<_DesktopNavTile>
             // Selected and hover backgrounds are painted by _DesktopNavHighlight
             // behind the tiles; a tile paints none of its own.
             child: Container(
-              height: 40,
+              height: 38,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
@@ -1275,17 +1350,17 @@ class _DesktopNavTileState extends State<_DesktopNavTile>
                         duration: _navDuration(context, 180),
                         curve: Curves.easeOutCubic,
                         builder: (context, iconColor, _) =>
-                            Icon(widget.icon, size: 18, color: iconColor),
+                            Icon(widget.icon, size: 17, color: iconColor),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: AnimatedDefaultTextStyle(
                       duration: _navDuration(context, 180),
                       curve: Curves.easeOutCubic,
                       style: context.theme.typography.sm.copyWith(
-                        fontSize: 14,
+                        fontSize: 13.5,
                         fontWeight:
                             selected ? FontWeight.w600 : FontWeight.w500,
                         color: fg,

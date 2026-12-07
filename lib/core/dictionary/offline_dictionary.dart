@@ -26,12 +26,18 @@ class DictSense {
   final String meaning;
 }
 
-/// A confusable word paired with an optional short English hint.
+/// A confusable word paired with an optional short English hint and an
+/// optional Chinese meaning resolved from the offline dictionary.
 class DictConfusable {
-  const DictConfusable({required this.word, this.hint = ''});
+  const DictConfusable({required this.word, this.hint = '', this.zh = ''});
 
   final String word;
   final String hint;
+  final String zh;
+
+  /// Preferred short gloss for display: Chinese meaning when available,
+  /// falling back to the English [hint].
+  String get displayHint => zh.isNotEmpty ? zh : hint;
 }
 
 /// A bilingual example sentence for a dictionary entry.
@@ -345,7 +351,44 @@ class OfflineDictionary {
   DictExtras? _extrasOf(String key) {
     final index = _extras?.find(utf8.encode(key)) ?? -1;
     if (index < 0) return null;
-    return _parseExtras(_extras!.lineAt(index));
+    final parsed = _parseExtras(_extras!.lineAt(index));
+    if (parsed == null || parsed.confusables.isEmpty) return parsed;
+    final enriched = <DictConfusable>[
+      for (final c in parsed.confusables)
+        DictConfusable(
+          word: c.word,
+          hint: c.hint,
+          zh: c.zh.isNotEmpty ? c.zh : _confusableZh(c.word),
+        ),
+    ];
+    return DictExtras(
+      countability: parsed.countability,
+      cefr: parsed.cefr,
+      variantType: parsed.variantType,
+      variantWord: parsed.variantWord,
+      confusables: enriched,
+      collocations: parsed.collocations,
+      synonyms: parsed.synonyms,
+      antonyms: parsed.antonyms,
+      family: parsed.family,
+      example: parsed.example,
+      phrasalMeaning: parsed.phrasalMeaning,
+      phrasalExample: parsed.phrasalExample,
+    );
+  }
+
+  /// Resolves a concise Chinese meaning for a confusable word from the local
+  /// dictionary index (falling back to its lemma when inflected).
+  String _confusableZh(String word) {
+    final key = word.trim().toLowerCase();
+    if (key.isEmpty) return '';
+    var entry = _entry(key);
+    if (entry == null) {
+      final form = _formOf(key);
+      if (form != null) entry = _entry(form.lemma);
+    }
+    if (entry == null || entry.senses.isEmpty) return '';
+    return _briefChinese(entry.senses);
   }
 
   String? _phrasalLemmaOf(String key) {
@@ -402,6 +445,24 @@ const Map<String, String> _tagLabels = {
 };
 
 final RegExp _posPrefix = RegExp(r'^([a-z]+\.)\s*');
+final RegExp _meaningSplit = RegExp(r'[,，;；]');
+
+/// Extracts a concise Chinese gloss (at most two short meanings) from the
+/// first non-empty sense of a dictionary entry.
+String _briefChinese(List<DictSense> senses) {
+  for (final s in senses) {
+    final raw = s.meaning.trim();
+    if (raw.isEmpty) continue;
+    final parts = raw
+        .split(_meaningSplit)
+        .map((p) => p.trim())
+        .where((p) => p.isNotEmpty)
+        .take(2)
+        .toList();
+    if (parts.isNotEmpty) return parts.join('、');
+  }
+  return '';
+}
 
 DictEntry? _parseEntry(String line) {
   final fields = line.split('\t');

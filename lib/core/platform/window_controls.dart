@@ -113,7 +113,8 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
     final borderColor = lx.border;
     final iconColor = lx.textMuted;
     final hoverBg = lx.surfaceMuted;
-    final inPhone = widget.phonePreview || MediaQuery.sizeOf(context).width < 768.0;
+    final inPhone =
+        widget.phonePreview || MediaQuery.sizeOf(context).width < 768.0;
 
     return Container(
       height: 36,
@@ -176,11 +177,7 @@ class _WindowsTitleBarState extends State<WindowsTitleBar> {
           _WinCaptionButton(
             hoverBg: hoverBg,
             onTap: WindowControls.minimize,
-            child: Container(
-              width: 10,
-              height: 1.4,
-              color: iconColor,
-            ),
+            child: Container(width: 10, height: 1.4, color: iconColor),
           ),
           _WinCaptionButton(
             hoverBg: hoverBg,
@@ -271,7 +268,7 @@ class _WinCaptionButtonState extends State<_WinCaptionButton> {
           duration: const Duration(milliseconds: 110),
           width: 44,
           height: 36,
-          color: _hovered ? widget.hoverBg : Colors.transparent,
+          color: _hovered ? widget.hoverBg : widget.hoverBg.withAlpha(0),
           alignment: Alignment.center,
           child: widget.builder != null
               ? widget.builder!(_hovered)

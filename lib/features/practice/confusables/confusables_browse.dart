@@ -1,14 +1,18 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/confusables/confusable_card.dart';
 import 'package:lingox/core/models/confusable_models.dart';
-import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/practice/shared/practice_browse.dart';
+import 'package:lingox/features/practice/shared/practice_widgets.dart';
 
-/// Searchable list of groups for memorizing. Tap a group for its detail.
-class ConfusableBrowseView extends StatefulWidget {
+/// Searchable list of groups for memorizing, with familiarity filters.
+/// The list is shared (PracticeBrowseView); this file supplies the 易混词
+/// row, filters and detail page. Tap a group for its detail.
+class ConfusableBrowseView extends StatelessWidget {
   const ConfusableBrowseView({
     super.key,
     required this.controller,
@@ -23,192 +27,136 @@ class ConfusableBrowseView extends StatefulWidget {
   final ValueChanged<ConfusableProgress> onProgress;
 
   @override
-  State<ConfusableBrowseView> createState() => _ConfusableBrowseViewState();
+  Widget build(BuildContext context) {
+    final repo = controller.repository;
+    return PracticeBrowseView<ConfusableGroup>(
+      items: groups,
+      progress: progress,
+      onProgress: onProgress,
+      facets: [_statusFacet],
+      searchText: confusableSearchText,
+      searchHint: '搜索单词、辨析或标签',
+      rowContent: _GroupRowContent.new,
+      openPage: (group, p, onP, cardAdded, onCardAdded) => ConfusableDetailPage(
+        controller: controller,
+        group: group,
+        progress: p,
+        onProgress: onP,
+        cardAdded: cardAdded,
+        onCardAdded: onCardAdded,
+      ),
+      loadCardIds: () => confusableCardGroupIds(repo),
+      addCard: (group) => addConfusableCard(repo, group),
+      noun: '词组',
+      emptyMessage: '还没有易混词。',
+    );
+  }
 }
 
-/// Groups whose words, notes, tags or meanings contain [query]
-/// (case-insensitive). An empty query matches everything.
+/// The one filter row: 全部, the five levels, 已收藏. Selecting a level only
+/// allows 全部加入卡片 (the starred set does not).
+final PracticeFacet<ConfusableGroup> _statusFacet = PracticeFacet([
+  const PracticeFacetValue('全部', bulkAdd: false),
+  for (final l in ConfusableLevel.values)
+    PracticeFacetValue(l.label, keep: (group, p) => confusableLevel(p) == l),
+  PracticeFacetValue(
+    '已收藏',
+    keep: (group, p) => p?.starred ?? false,
+    bulkAdd: false,
+  ),
+]);
+
+/// The text the search matches for a group: title, every word, meaning,
+/// example, note, tags and tip.
+String confusableSearchText(ConfusableGroup g) => [
+  g.title,
+  for (final w in g.words) ...[w.word, w.meaningZh, w.example],
+  ...g.note,
+  ...g.tags,
+  if (g.tip != null) g.tip!,
+].join('\n');
+
+/// Lowercase text per group id that the search matches against. Build once
+/// per groups list.
+Map<String, String> confusableSearchIndex(List<ConfusableGroup> groups) =>
+    practiceSearchIndex(groups, confusableSearchText);
+
+/// Groups matching [query] (case-insensitive, see [confusableSearchIndex]),
+/// at [level] (null = any), and only starred ones when [starredOnly].
+/// Pass [index] to reuse a search index; it is built when missing.
 List<ConfusableGroup> filterConfusableGroups(
   List<ConfusableGroup> groups,
-  String query,
-) {
-  final q = query.trim().toLowerCase();
-  if (q.isEmpty) return groups;
-  bool hit(String s) => s.toLowerCase().contains(q);
-  return [
-    for (final g in groups)
-      if (hit(g.title) ||
-          g.words.any((w) => hit(w.meaningZh) || hit(w.example)) ||
-          g.note.any(hit) ||
-          g.tags.any(hit) ||
-          (g.tip != null && hit(g.tip!)))
-        g,
-  ];
-}
+  String query, {
+  Map<String, ConfusableProgress> progress = const {},
+  ConfusableLevel? level,
+  bool starredOnly = false,
+  Map<String, String>? index,
+}) => filterPracticeItems(
+  groups,
+  query,
+  progress: progress,
+  keep: [
+    if (level != null) (g, p) => confusableLevel(p) == level,
+    if (starredOnly) (g, p) => p?.starred ?? false,
+  ],
+  index: index,
+  searchText: confusableSearchText,
+);
 
-class _ConfusableBrowseViewState extends State<ConfusableBrowseView> {
-  final _search = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _search.addListener(() => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
-
-  Future<void> _open(ConfusableGroup group) async {
-    await Navigator.of(context).push<void>(
-      PageRouteBuilder<void>(
-        pageBuilder: (routeContext, animation, secondary) =>
-            ConfusableDetailPage(
-              controller: widget.controller,
-              group: group,
-              progress: widget.progress[group.id],
-              onProgress: widget.onProgress,
-            ),
-        transitionsBuilder: (routeContext, animation, secondary, child) =>
-            FadeTransition(opacity: animation, child: child),
-        transitionDuration: const Duration(milliseconds: 180),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final compact = LxScope.of(context).compact;
-    final pad = compact ? 16.0 : 28.0;
-    final matches = filterConfusableGroups(widget.groups, _search.text);
-
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(pad, 4, pad, LxSpace.md),
-              child: FTextField(
-                control: FTextFieldControl.managed(controller: _search),
-                hint: '搜索单词、辨析或标签',
-              ),
-            ),
-            Expanded(
-              child: matches.isEmpty
-                  ? LxEmptyState(
-                      icon: FIcons.searchX,
-                      title: '没有匹配的词组',
-                      message: widget.groups.isEmpty ? '还没有易混词。' : null,
-                    )
-                  : ListView.builder(
-                      padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
-                      itemCount: matches.length,
-                      itemBuilder: (context, i) {
-                        final g = matches[i];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: LxSpace.sm),
-                          child: _GroupRow(
-                            group: g,
-                            progress: widget.progress[g.id],
-                            onTap: () => _open(g),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GroupRow extends StatelessWidget {
-  const _GroupRow({
-    required this.group,
-    required this.progress,
-    required this.onTap,
-  });
+/// The row content of a group: its words as pills, then the first note.
+class _GroupRowContent extends StatelessWidget {
+  const _GroupRowContent(this.group);
 
   final ConfusableGroup group;
-  final ConfusableProgress? progress;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final firstNote = group.note.isEmpty ? '' : group.note.first;
-    return LxCard(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: LxSpace.sm,
-                  runSpacing: LxSpace.xs,
-                  children: [
-                    for (final w in group.words)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: lx.accentSoft,
-                          borderRadius: BorderRadius.circular(LxRadius.pill),
-                        ),
-                        child: Text(
-                          w.word,
-                          style: typography.sm.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: lx.accent,
-                          ),
-                        ),
-                      ),
-                  ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: LxSpace.sm,
+          runSpacing: LxSpace.xs,
+          children: [
+            for (final w in group.words)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
                 ),
-                if (firstNote.isNotEmpty) ...[
-                  const SizedBox(height: LxSpace.sm),
-                  Text(
-                    firstNote,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: typography.xs.copyWith(color: lx.textMuted),
+                decoration: BoxDecoration(
+                  color: lx.accentSoft,
+                  borderRadius: BorderRadius.circular(LxRadius.pill),
+                ),
+                child: Text(
+                  w.word,
+                  style: typography.sm.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: lx.accent,
                   ),
-                ],
-              ],
-            ),
-          ),
-          if (progress?.starred ?? false)
-            Padding(
-              padding: const EdgeInsets.only(left: LxSpace.sm),
-              child: Icon(FIcons.star, size: 16, color: lx.warning),
-            ),
-          if (progress?.mastered ?? false)
-            Padding(
-              padding: const EdgeInsets.only(left: LxSpace.sm),
-              child: Icon(FIcons.circleCheck, size: 16, color: lx.success),
-            ),
-          Padding(
-            padding: const EdgeInsets.only(left: LxSpace.xs),
-            child: Icon(FIcons.chevronRight, size: 18, color: lx.textSubtle),
+                ),
+              ),
+          ],
+        ),
+        if (firstNote.isNotEmpty) ...[
+          const SizedBox(height: LxSpace.sm),
+          Text(
+            firstNote,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: typography.xs.copyWith(color: lx.textMuted),
           ),
         ],
-      ),
+      ],
     );
   }
 }
 
-/// One group in full: comparison table, notes, memory tip, star and 加入卡片.
+/// One group in full: study status, comparison table, notes, memory tip,
+/// star and 加入卡片.
 class ConfusableDetailPage extends StatefulWidget {
   const ConfusableDetailPage({
     super.key,
@@ -216,6 +164,8 @@ class ConfusableDetailPage extends StatefulWidget {
     required this.group,
     required this.progress,
     required this.onProgress,
+    this.cardAdded = false,
+    this.onCardAdded,
   });
 
   final AppController controller;
@@ -223,14 +173,26 @@ class ConfusableDetailPage extends StatefulWidget {
   final ConfusableProgress? progress;
   final ValueChanged<ConfusableProgress> onProgress;
 
+  /// Whether the group already has a study card.
+  final bool cardAdded;
+
+  /// Called after a card is added for this group.
+  final VoidCallback? onCardAdded;
+
   @override
   State<ConfusableDetailPage> createState() => _ConfusableDetailPageState();
 }
 
 class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
   late ConfusableProgress? _progress = widget.progress;
+  late bool _cardAdded = widget.cardAdded;
 
   LingoRepository get _repo => widget.controller.repository;
+
+  void _saved(ConfusableProgress saved) {
+    setState(() => _progress = saved);
+    widget.onProgress(saved);
+  }
 
   Future<void> _toggleStar() async {
     final base = _progress ?? ConfusableProgress(groupId: widget.group.id);
@@ -238,29 +200,28 @@ class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
       base.copyWith(starred: !base.starred),
     );
     if (!mounted) return;
-    setState(() => _progress = saved);
-    widget.onProgress(saved);
+    _saved(saved);
   }
 
   Future<void> _addCard() async {
     try {
-      await _repo.addStudyCard(
-        source: 'manual',
-        sourceLabel: '易混词',
-        category: WritingIssueCategory.vocabulary,
-        front: widget.group.title,
-        back: widget.group.comparisonText,
-        tags: const ['易混词'],
-      );
+      final result = await addConfusableCard(_repo, widget.group);
       if (!mounted) return;
-      showFToast(
-        context: context,
-        icon: const Icon(FIcons.check),
-        title: const Text('已加入卡片'),
-      );
-    } on DuplicateStudyCardException {
+      // An existing card for this group also means the group is in the set.
+      setState(() => _cardAdded = true);
+      widget.onCardAdded?.call();
+      if (result == ConfusableCardResult.added) {
+        showFToast(
+          context: context,
+          icon: const Icon(FIcons.check),
+          title: const Text('已加入卡片'),
+        );
+      } else {
+        showFToast(context: context, title: const Text('卡片已存在'));
+      }
+    } catch (_) {
       if (!mounted) return;
-      showFToast(context: context, title: const Text('卡片已存在'));
+      showFToast(context: context, title: const Text('加入失败'));
     }
   }
 
@@ -307,6 +268,16 @@ class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           LxCard(
+                            padding: const EdgeInsets.all(LxSpace.lg),
+                            child: PracticeStudyStatus(
+                              itemId: group.id,
+                              progress: _progress,
+                              save: _repo.saveConfusableProgress,
+                              onSaved: _saved,
+                            ),
+                          ),
+                          const SizedBox(height: LxSpace.lg),
+                          LxCard(
                             padding: const EdgeInsets.all(LxSpace.md),
                             child: _ComparisonTable(words: group.words),
                           ),
@@ -352,8 +323,8 @@ class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
                           const SizedBox(height: LxSpace.xl),
                           FButton(
                             variant: FButtonVariant.outline,
-                            onPress: _addCard,
-                            child: const Text('加入卡片'),
+                            onPress: _cardAdded ? null : _addCard,
+                            child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
                           ),
                         ],
                       ),

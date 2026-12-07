@@ -2304,6 +2304,43 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
       ),
+      LxCard(
+        muted: true,
+        child: Row(
+          children: [
+            Icon(FIcons.bookOpen, size: 16, color: lx.textSubtle),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '致谢',
+                    style: _ts(context, size: 13.5, weight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '易混词：LanguageTool（LGPL）',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '例句：Tatoeba（CC BY 2.0 FR）',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '短语：common-english-phrasal-verbs、'
+                    'generated-english-phrasal-verbs、'
+                    'Oxford Phrase List（nalgeon/words）',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     ];
   }
 

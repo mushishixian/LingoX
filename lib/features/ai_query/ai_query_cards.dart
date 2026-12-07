@@ -201,23 +201,169 @@ class _DictForQuestion extends StatelessWidget {
   }
 }
 
-class _LoadingCard extends StatelessWidget {
-  const _LoadingCard();
+/// The query in flight: the answer streams in with a caret and suggested
+/// cards appear one by one. It sits where the result card will be, and keeps
+/// the same card shape so the swap to the final result does not move things.
+class _StreamingQueryCard extends StatelessWidget {
+  final String question;
+  final ValueListenable<AiStreamUpdate?> stream;
+  final VoidCallback onStop;
+
+  const _StreamingQueryCard({
+    required this.question,
+    required this.stream,
+    required this.onStop,
+  });
 
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
     return LxCard(
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const FCircularProgress(size: FCircularProgressSizeVariant.sm),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '正在查询，通常需要几秒钟...',
-              style: _aqText(context, size: 14, color: lx.textMuted),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Pill(label: 'AI 作答中', fg: lx.accent, bg: lx.accentSoft),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  question,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: _aqText(
+                    context,
+                    size: 15,
+                    color: lx.text,
+                    weight: FontWeight.w600,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          ValueListenableBuilder<AiStreamUpdate?>(
+            valueListenable: stream,
+            builder: (context, update, _) {
+              final text = update?.text ?? '';
+              final items = update?.items ?? const <Map<String, dynamic>>[];
+              if (text.isEmpty && items.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    children: [
+                      const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '正在查询，通常需要几秒钟...',
+                          style: _aqText(context, size: 14, color: lx.textMuted),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (text.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          _answerSpan(
+                            text,
+                            base: _aqText(
+                              context,
+                              size: 15,
+                              color: lx.text,
+                              height: 1.6,
+                            ),
+                            heading: lx.accent,
+                          ),
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: AiStreamingCaret(color: lx.accent),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (items.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    const LxSectionTitle('推荐卡片'),
+                    for (var i = 0; i < items.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 8),
+                      _StreamedCardPreview(item: items[i]),
+                    ],
+                  ],
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.ghost,
+              onPress: onStop,
+              child: const Text('停止'),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A suggested card that has arrived but whose tile is not final yet: the
+/// question and answer, read-only.
+class _StreamedCardPreview extends StatelessWidget {
+  final Map<String, dynamic> item;
+
+  const _StreamedCardPreview({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final question = item['question']?.toString().trim() ?? '';
+    final answer = item['answer']?.toString().trim() ?? '';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            question,
+            style: _aqText(
+              context,
+              size: 14,
+              color: lx.text,
+              weight: FontWeight.w600,
+              height: 1.45,
+            ),
+          ),
+          if (answer.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              answer,
+              style: _aqText(context, size: 13, color: lx.textMuted, height: 1.5),
+            ),
+          ],
         ],
       ),
     );

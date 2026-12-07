@@ -37,7 +37,9 @@ bool _hasNounSense(DictEntry entry) =>
 String _formatConfusables(List<DictConfusable> items, {int max = 3}) {
   return items
       .take(max)
-      .map((c) => c.hint.isEmpty ? c.word : '${c.word} (${c.hint})')
+      .map(
+        (c) => c.displayHint.isEmpty ? c.word : '${c.word} (${c.displayHint})',
+      )
       .join(' · ');
 }
 
@@ -126,9 +128,7 @@ class DictEntryView extends StatelessWidget {
         _DictPill(label: '牛津3000', fg: lx.textMuted, bg: lx.surfaceMuted),
     ];
 
-    final forms = [
-      for (final e in entry.forms.entries) '${e.key} ${e.value}',
-    ];
+    final forms = [for (final e in entry.forms.entries) (e.key, e.value)];
 
     return LxSelectable(
       child: Column(
@@ -165,10 +165,7 @@ class DictEntryView extends StatelessWidget {
           ],
           if (lookup.inflectionNote != null) ...[
             const SizedBox(height: 8),
-            Text(
-              lookup.inflectionNote!,
-              style: style(13, lx.textMuted),
-            ),
+            Text(lookup.inflectionNote!, style: style(13, lx.textMuted)),
           ],
           if (entry.senses.isNotEmpty) ...[
             const SizedBox(height: 10),
@@ -195,13 +192,6 @@ class DictEntryView extends StatelessWidget {
               ),
             ],
           ],
-          if (!compact && forms.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Text(
-              forms.join(' · '),
-              style: style(13, lx.textMuted, height: 1.5),
-            ),
-          ],
           if (extras != null && extras.confusables.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -209,39 +199,71 @@ class DictEntryView extends StatelessWidget {
               style: style(13, lx.warning, height: 1.45),
             ),
           ],
+          if (!compact &&
+              (forms.isNotEmpty ||
+                  (extras != null &&
+                      (extras.collocations.isNotEmpty ||
+                          extras.synonyms.isNotEmpty ||
+                          extras.antonyms.isNotEmpty ||
+                          extras.family.isNotEmpty)))) ...[
+            const SizedBox(height: 12),
+            // Word forms and related words: one row per kind, a fixed label
+            // column, and items that never break in the middle.
+            _ExtraPanel(
+              labelStyle: style(12.5, lx.textMuted, weight: FontWeight.w600),
+              rows: [
+                if (forms.isNotEmpty)
+                  _ExtraRow('词形', [
+                    for (final (label, word) in forms)
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$label ',
+                            style: style(12.5, lx.textMuted, height: 1.5),
+                          ),
+                          TextSpan(
+                            text: word,
+                            style: style(
+                              14,
+                              lx.text,
+                              weight: FontWeight.w500,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ]),
+                if (extras != null && extras.collocations.isNotEmpty)
+                  _ExtraRow('搭配', [
+                    for (final c in extras.collocations)
+                      TextSpan(text: c, style: style(14, lx.text, height: 1.5)),
+                  ]),
+                if (extras != null && extras.synonyms.isNotEmpty)
+                  _ExtraRow('近义', [
+                    for (final w in extras.synonyms)
+                      TextSpan(text: w, style: style(14, lx.text, height: 1.5)),
+                  ]),
+                if (extras != null && extras.antonyms.isNotEmpty)
+                  _ExtraRow('反义', [
+                    for (final w in extras.antonyms)
+                      TextSpan(text: w, style: style(14, lx.text, height: 1.5)),
+                  ]),
+                if (extras != null && extras.family.isNotEmpty)
+                  _ExtraRow('词族', [
+                    for (final w in extras.family)
+                      TextSpan(text: w, style: style(14, lx.text, height: 1.5)),
+                  ]),
+              ],
+            ),
+          ],
           if (!compact && extras != null) ...[
-            if (extras.collocations.isNotEmpty)
-              _ExtraMetaLine(
-                label: '搭配',
-                value: extras.collocations.join(' · '),
-                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
-                valueStyle: style(13, lx.text, height: 1.5),
-              ),
-            if (extras.synonyms.isNotEmpty)
-              _ExtraMetaLine(
-                label: '近义',
-                value: extras.synonyms.join(', '),
-                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
-                valueStyle: style(13, lx.textMuted, height: 1.5),
-              ),
-            if (extras.antonyms.isNotEmpty)
-              _ExtraMetaLine(
-                label: '反义',
-                value: extras.antonyms.join(', '),
-                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
-                valueStyle: style(13, lx.textMuted, height: 1.5),
-              ),
-            if (extras.family.isNotEmpty)
-              _ExtraMetaLine(
-                label: '词族',
-                value: extras.family.join(' · '),
-                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
-                valueStyle: style(13, lx.textMuted, height: 1.5),
-              ),
             if (extras.example != null) ...[
               const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: lx.surfaceMuted,
                   borderRadius: BorderRadius.circular(LxRadius.sm),
@@ -264,7 +286,10 @@ class DictEntryView extends StatelessWidget {
             ] else if (extras.phrasalExample.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: lx.surfaceMuted,
                   borderRadius: BorderRadius.circular(LxRadius.sm),
@@ -282,32 +307,57 @@ class DictEntryView extends StatelessWidget {
   }
 }
 
-class _ExtraMetaLine extends StatelessWidget {
+class _ExtraRow {
   final String label;
-  final String value;
-  final TextStyle labelStyle;
-  final TextStyle valueStyle;
+  final List<InlineSpan> items;
 
-  const _ExtraMetaLine({
-    required this.label,
-    required this.value,
-    required this.labelStyle,
-    required this.valueStyle,
-  });
+  const _ExtraRow(this.label, this.items);
+}
+
+/// The word-forms / collocations / synonyms block: a soft panel with one row
+/// per kind. Labels sit in a fixed column; items wrap as whole units.
+class _ExtraPanel extends StatelessWidget {
+  final List<_ExtraRow> rows;
+  final TextStyle labelStyle;
+
+  const _ExtraPanel({required this.rows, required this.labelStyle});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final lx = LxColors.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 36),
-            child: Text(label, style: labelStyle),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: Text(value, style: valueStyle)),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(rows[i].label, style: labelStyle),
+                  ),
+                ),
+                Expanded(
+                  child: Wrap(
+                    spacing: 14,
+                    runSpacing: 2,
+                    children: [
+                      for (final item in rows[i].items) Text.rich(item),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

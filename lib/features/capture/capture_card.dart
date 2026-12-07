@@ -105,7 +105,7 @@ CaptureCardDraft captureCardDraftFromDict(
           : (extras.countability == 'CU' ? 'n. 可数/不可数 [C/U]' : null));
   final confusablesLine = extras == null || extras.confusables.isEmpty
       ? null
-      : '易混淆：${extras.confusables.take(3).map((c) => c.hint.isEmpty ? c.word : '${c.word} (${c.hint})').join(' · ')}';
+      : '易混淆：${extras.confusables.take(3).map((c) => c.displayHint.isEmpty ? c.word : '${c.word} (${c.displayHint})').join(' · ')}';
   final aiExample = ai == null ? null : _exampleQuote(ai);
   final offlineExample = aiExample == null && extras?.example != null
       ? '> ${extras!.example!.en}\n> ${extras.example!.zh}'

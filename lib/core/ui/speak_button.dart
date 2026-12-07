@@ -50,7 +50,7 @@ class LxSpeakButton extends StatelessWidget {
       builder: (context, speakingId, _) {
         final active = speakingId == key;
         final fg = active ? lx.accent : lx.textMuted;
-        final bg = active ? lx.accentSoft : const Color(0x00000000);
+        final bg = active ? lx.accentSoft : lx.accentSoft.withAlpha(0);
 
         Widget button = Semantics(
           button: true,

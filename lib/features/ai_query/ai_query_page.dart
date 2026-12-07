@@ -11,6 +11,7 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -114,6 +115,15 @@ class _AiQueryPageState extends State<AiQueryPage> {
   /// Dictionary hit for the query in flight; shown above the loading card.
   DictLookup? _pendingDict;
 
+  /// Question of the query in flight.
+  String _pendingQuestion = '';
+
+  /// Live answer and cards of the query in flight.
+  final ValueNotifier<AiStreamUpdate?> _stream = ValueNotifier(null);
+
+  /// Cancels the query in flight (stop button, or leaving the page).
+  AiCancelToken? _cancel;
+
   /// Refreshes the history sheet while it is open.
   VoidCallback? _sheetRefresh;
 
@@ -139,6 +149,8 @@ class _AiQueryPageState extends State<AiQueryPage> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _cancel?.cancel();
+    _stream.dispose();
     _inputController.dispose();
     _inputFocus.dispose();
     _mainScroll.dispose();
@@ -282,17 +294,29 @@ class _AiQueryPageState extends State<AiQueryPage> {
     // The dictionary answers first (offline, instant); the AI runs after its
     // card is on screen.
     final dict = _lookupDict(question);
+    final cancel = AiCancelToken();
+    _cancel = cancel;
+    _stream.value = null;
     setState(() {
       _loading = true;
       _pendingDict = dict;
+      _pendingQuestion = question;
     });
 
     final result = await widget.controller.aiClient.query(
       settings: settings,
       modes: settings.aiQueryModes,
       question: question,
+      onUpdate: (update) {
+        if (mounted && identical(_cancel, cancel)) _stream.value = update;
+      },
+      cancel: cancel,
     );
     if (!mounted) return;
+    // Stopped by the user or the page was replaced: _stopQuery already reset
+    // the loading state, and a cancelled call must not be saved.
+    if (cancel.isCancelled) return;
+    _cancel = null;
 
     if (result == null && dict != null) {
       // The dictionary still has the word: keep it as a record. Only a failed
@@ -344,6 +368,17 @@ class _AiQueryPageState extends State<AiQueryPage> {
         createdAt: now.toIso8601String(),
       ),
     );
+  }
+
+  /// The user pressed 停止: drops the stream and leaves the loading state.
+  void _stopQuery() {
+    _cancel?.cancel();
+    _cancel = null;
+    _stream.value = null;
+    setState(() {
+      _loading = false;
+      _pendingDict = null;
+    });
   }
 
   /// Dictionary hit for [question], or null when it is not an English term,
@@ -679,7 +714,11 @@ class _AiQueryPageState extends State<AiQueryPage> {
             _DictCard(lookup: _pendingDict!),
             const SizedBox(height: 12),
           ],
-          const _LoadingCard(),
+          _StreamingQueryCard(
+            question: _pendingQuestion,
+            stream: _stream,
+            onStop: _stopQuery,
+          ),
         ],
         const SizedBox(height: 12),
         if (current == null)

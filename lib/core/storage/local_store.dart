@@ -16,6 +16,8 @@ abstract final class LocalCollection {
   static const vocab = 'vocab';
   static const cards = 'cards';
   static const confusableProgress = 'confusable_progress';
+  static const phraseProgress = 'phrase_progress';
+  static const irregularProgress = 'irregular_progress';
 
   static const all = <String>[
     sessions,
@@ -26,6 +28,8 @@ abstract final class LocalCollection {
     vocab,
     cards,
     confusableProgress,
+    phraseProgress,
+    irregularProgress,
   ];
 
   /// The kv key the JSON file (and web localStorage) stores a collection under.

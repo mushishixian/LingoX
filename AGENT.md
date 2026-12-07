@@ -98,3 +98,11 @@
 - **Server**: `ubuntu@43.153.142.217:/var/www/lingox/` (SSH key only) → `https://pb.mushishixian.space/lingox/`, next to PocketBase.
 - **Windows installer AppId** in `windows/installer/lingox.iss` must never change.
 
+## 5. Testing: test what you changed
+Running the whole project's checks is slow here (the repo sits on the Windows drive; a full `flutter analyze` takes ~2 min and the full `flutter test` ~45 s), so **verify only the code you modified**. Subagents follow the same rule.
+- **Analyze** only the files or folders you changed: `flutter analyze lib/features/practice/phrases test/phrases`, not a bare `flutter analyze`.
+- **Test** only the tests that cover your change: your feature's test folder or files, plus tests of shared code you touched directly (e.g. changing `lib/core/storage/` also runs the persistence and sync tests). Example: `flutter test test/phrases test/english_practice_page_test.dart`.
+- **Run each check once** at the end, and once more after a fix. No full-suite runs "to be safe", no background monitors or wait loops.
+- **Add or update tests** for the behaviour you changed, in the matching `test/` folder; that is what gets run.
+- **Parallel work:** when several agents edit the repo at once, a compile error in another agent's files is not yours; don't wait on it or fix it, and keep to your own paths.
+- **Before a release** (`tools/release.sh`), the person releasing decides whether a wider run is needed.

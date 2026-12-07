@@ -878,6 +878,13 @@ class AppSettings {
   final bool srsFuzz;
   final String srsParams;
   final int srsDayStartHour;
+  /// Confusable groups introduced per day: 5 | 10 | 20 | 30 (see
+  /// kConfusableNewPerDayOptions in lib/core/confusables/confusable_queue.dart).
+  final int confusableNewPerDay;
+  /// Phrases introduced per day: same choices as confusableNewPerDay.
+  final int phraseNewPerDay;
+  /// Irregular verbs introduced per day: same choices as confusableNewPerDay.
+  final int irregularNewPerDay;
   final String srsNewOrder;
   final bool srsShowIntervals;
   final bool srsTypeAnswer;
@@ -966,6 +973,9 @@ class AppSettings {
     this.srsFuzz = true,
     this.srsParams = '',
     this.srsDayStartHour = 4,
+    this.confusableNewPerDay = 10,
+    this.phraseNewPerDay = 10,
+    this.irregularNewPerDay = 10,
     this.srsNewOrder = 'oldest',
     this.srsShowIntervals = true,
     this.srsTypeAnswer = true,
@@ -1070,6 +1080,9 @@ class AppSettings {
     bool? srsFuzz,
     String? srsParams,
     int? srsDayStartHour,
+    int? confusableNewPerDay,
+    int? phraseNewPerDay,
+    int? irregularNewPerDay,
     String? srsNewOrder,
     bool? srsShowIntervals,
     bool? srsTypeAnswer,
@@ -1140,6 +1153,9 @@ class AppSettings {
     srsFuzz: srsFuzz ?? this.srsFuzz,
     srsParams: srsParams ?? this.srsParams,
     srsDayStartHour: srsDayStartHour ?? this.srsDayStartHour,
+    confusableNewPerDay: confusableNewPerDay ?? this.confusableNewPerDay,
+    phraseNewPerDay: phraseNewPerDay ?? this.phraseNewPerDay,
+    irregularNewPerDay: irregularNewPerDay ?? this.irregularNewPerDay,
     srsNewOrder: srsNewOrder ?? this.srsNewOrder,
     srsShowIntervals: srsShowIntervals ?? this.srsShowIntervals,
     srsTypeAnswer: srsTypeAnswer ?? this.srsTypeAnswer,
@@ -1218,6 +1234,9 @@ class AppSettings {
     'srsFuzz': srsFuzz,
     'srsParams': srsParams,
     'srsDayStartHour': srsDayStartHour,
+    'confusableNewPerDay': confusableNewPerDay,
+    'phraseNewPerDay': phraseNewPerDay,
+    'irregularNewPerDay': irregularNewPerDay,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
@@ -1282,6 +1301,9 @@ class AppSettings {
     'srsFuzz': srsFuzz,
     'srsParams': srsParams,
     'srsDayStartHour': srsDayStartHour,
+    'confusableNewPerDay': confusableNewPerDay,
+    'phraseNewPerDay': phraseNewPerDay,
+    'irregularNewPerDay': irregularNewPerDay,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
@@ -1428,6 +1450,24 @@ class AppSettings {
       srsFuzz: m['srsFuzz'] as bool? ?? true,
       srsParams: m['srsParams'] as String? ?? '',
       srsDayStartHour: (m['srsDayStartHour'] as num?)?.toInt() ?? 4,
+      confusableNewPerDay:
+          const [5, 10, 20, 30].contains(
+            (m['confusableNewPerDay'] as num?)?.toInt(),
+          )
+          ? (m['confusableNewPerDay'] as num).toInt()
+          : 10,
+      phraseNewPerDay:
+          const [5, 10, 20, 30].contains(
+            (m['phraseNewPerDay'] as num?)?.toInt(),
+          )
+          ? (m['phraseNewPerDay'] as num).toInt()
+          : 10,
+      irregularNewPerDay:
+          const [5, 10, 20, 30].contains(
+            (m['irregularNewPerDay'] as num?)?.toInt(),
+          )
+          ? (m['irregularNewPerDay'] as num).toInt()
+          : 10,
       srsNewOrder: m['srsNewOrder'] as String? ?? 'oldest',
       srsShowIntervals: m['srsShowIntervals'] as bool? ?? true,
       srsTypeAnswer: m['srsTypeAnswer'] as bool? ?? true,

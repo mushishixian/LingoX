@@ -1,0 +1,8387 @@
+{
+ "source": "irregular_verbs",
+ "items": [
+  {
+   "id": "be",
+   "base": "be",
+   "past": [
+    "was",
+    "were"
+   ],
+   "pastParticiple": [
+    "been"
+   ],
+   "phonetics": {
+    "base": "/bi:/",
+    "past": "/wɒz/"
+   },
+   "meaningZh": "是，表示",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I felt as if I were in a dream.",
+     "zh": "我感觉就像做梦一样。",
+     "form": "past"
+    },
+    {
+     "en": "He has been ill in bed for four days.",
+     "zh": "他已卧病在床四天了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ late for the 7:30 bus.",
+     "hint": "be",
+     "answer": "was",
+     "accepted": [
+      "was"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 was。句意：他错过了7点30分的车。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He has ___ secretly in love with her.",
+     "hint": "be",
+     "answer": "been",
+     "accepted": [
+      "been"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 been。句意：他一直暗恋着她。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ the last one to see Tom.",
+     "hint": "be",
+     "answer": "was",
+     "accepted": [
+      "was"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 was。句意：我是见汤姆的最后一个。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "have",
+   "base": "have",
+   "past": [
+    "had"
+   ],
+   "pastParticiple": [
+    "had"
+   ],
+   "phonetics": {
+    "base": "/hæv/"
+   },
+   "meaningZh": "有，怀有；已经",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I was the one who had to tell Tom.",
+     "zh": "该由我告诉汤姆。",
+     "form": "past"
+    },
+    {
+     "en": "She has had to stay here.",
+     "zh": "她不得不待在这儿。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ to stay in bed all day.",
+     "hint": "have",
+     "answer": "had",
+     "accepted": [
+      "had"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 had。句意：我不得不一整天都呆在床上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He has ___ a crush on her.",
+     "hint": "have",
+     "answer": "had",
+     "accepted": [
+      "had"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 had。句意：他一直暗恋着她。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "It ___ to be Tom that did that.",
+     "hint": "have",
+     "answer": "had",
+     "accepted": [
+      "had"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 had。句意：一定是湯姆做的。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "do",
+   "base": "do",
+   "past": [
+    "did"
+   ],
+   "pastParticiple": [
+    "done"
+   ],
+   "phonetics": {
+    "base": "/du:/",
+    "pp": "/dʌn/"
+   },
+   "meaningZh": "做，进行",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I did it the way he told me to.",
+     "zh": "我照他说的做了。",
+     "form": "past"
+    },
+    {
+     "en": "I will get the work done in a week.",
+     "zh": "我会一周内完成这个工作的。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "How in the world ___ you do it?",
+     "hint": "do",
+     "answer": "did",
+     "accepted": [
+      "did"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 did。句意：你到底是怎么做的？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "It will be ___ just as you wish.",
+     "hint": "do",
+     "answer": "done",
+     "accepted": [
+      "done"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 done。句意：完全按您想的来。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "It had to be Tom that ___ that.",
+     "hint": "do",
+     "answer": "did",
+     "accepted": [
+      "did"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 did。句意：一定是湯姆做的。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "say",
+   "base": "say",
+   "past": [
+    "said"
+   ],
+   "pastParticiple": [
+    "said"
+   ],
+   "phonetics": {
+    "base": "/sei/",
+    "past": "/sed/",
+    "pp": "/sed/"
+   },
+   "meaningZh": "说，讲",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I'd love to find out why she said so.",
+     "zh": "我很想找出她为什么这么说的原因。",
+     "form": "past"
+    },
+    {
+     "en": "It is said that treasure is buried in this area.",
+     "zh": "据说这个区域埋着财宝。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "\"I saw her five days ago,\" he ___.",
+     "hint": "say",
+     "answer": "said",
+     "accepted": [
+      "said"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 said。句意：他说：“我五天前见过她。”"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The teacher can't have ___ such a thing.",
+     "hint": "say",
+     "answer": "said",
+     "accepted": [
+      "said"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 said。句意：老师不可能说过这样的事。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ he didn't like his new job.",
+     "hint": "say",
+     "answer": "said",
+     "accepted": [
+      "said"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 said。句意：汤姆说他不喜欢他的新工作。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "go",
+   "base": "go",
+   "past": [
+    "went"
+   ],
+   "pastParticiple": [
+    "gone"
+   ],
+   "phonetics": {
+    "base": "/gou/",
+    "pp": "/gɒn/"
+   },
+   "meaningZh": "去，走；对付，忍受",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "We went all out to get the job done.",
+     "zh": "我们全力以赴来完成工作。",
+     "form": "past"
+    },
+    {
+     "en": "Although I enjoy bowling, I haven't gone bowling recently.",
+     "zh": "虽然我享受打保龄球，但是我最近没有去打保龄球。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ for a walk in the park.",
+     "hint": "go",
+     "answer": "went",
+     "accepted": [
+      "went"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 went。句意：我去公园散了步。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I thought Tom and Mary had ___ mad.",
+     "hint": "go",
+     "answer": "gone",
+     "accepted": [
+      "gone"
+     ],
+     "form": "pp",
+     "explanationZh": "had 后面用过去分词 gone。句意：我本以为汤姆和玛丽疯了呢。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ out in spite of the rain.",
+     "hint": "go",
+     "answer": "went",
+     "accepted": [
+      "went"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 went。句意：尽管下着雨，他还是出去了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "get",
+   "base": "get",
+   "past": [
+    "got"
+   ],
+   "pastParticiple": [
+    "got",
+    "gotten"
+   ],
+   "phonetics": {
+    "base": "/get/",
+    "past": "/gɒt/",
+    "pp": "/gɒt/"
+   },
+   "meaningZh": "得到，获得；到达，成为",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He got a broken jaw and lost some teeth.",
+     "zh": "他磕碎了下巴，掉了几颗牙。",
+     "form": "past"
+    },
+    {
+     "en": "My business has at last gotten on the right track.",
+     "zh": "我的生意终于走上了正轨。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ married at the age of 17.",
+     "hint": "get",
+     "answer": "got",
+     "accepted": [
+      "got"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 got。句意：她十七岁结婚。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom has ___ his own problems.",
+     "hint": "get",
+     "answer": "got",
+     "accepted": [
+      "got",
+      "gotten"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 got。句意：汤姆有他自己的问题。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ his wife to mend his shirt.",
+     "hint": "get",
+     "answer": "got",
+     "accepted": [
+      "got"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 got。句意：他让他的妻子补好衬衫。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "make",
+   "base": "make",
+   "past": [
+    "made"
+   ],
+   "pastParticiple": [
+    "made"
+   ],
+   "phonetics": {
+    "base": "/meik/",
+    "past": "/meid/",
+    "pp": "/meid/"
+   },
+   "meaningZh": "制造，安排；开始，前进",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He broke his word, which made his wife angry.",
+     "zh": "他失信了，这让他妻子生气。",
+     "form": "past"
+    },
+    {
+     "en": "He was made a fool of by his neighbors.",
+     "zh": "他被他的邻居们愚弄了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ up my mind to go there.",
+     "hint": "make",
+     "answer": "made",
+     "accepted": [
+      "made"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 made。句意：我决定去那里。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He has ___ a fortune through hard work.",
+     "hint": "make",
+     "answer": "made",
+     "accepted": [
+      "made"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 made。句意：他通过努力挣了大笔钱。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ up my mind to study harder.",
+     "hint": "make",
+     "answer": "made",
+     "accepted": [
+      "made"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 made。句意：我决定更努力地学习。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "know",
+   "base": "know",
+   "past": [
+    "knew"
+   ],
+   "pastParticiple": [
+    "known"
+   ],
+   "phonetics": {
+    "base": "/nəu/",
+    "pp": "/nəun/"
+   },
+   "meaningZh": "知道，了解",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Everyone knew Tom was the one who did it.",
+     "zh": "大家都知道是汤姆做的",
+     "form": "past"
+    },
+    {
+     "en": "If I'd known the truth, I'd have told you.",
+     "zh": "如果我知道真相，我就告诉你了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I asked him if he ___ her address.",
+     "hint": "know",
+     "answer": "knew",
+     "accepted": [
+      "knew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 knew。句意：我问他是否知道她的住址。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I have ___ her for two years.",
+     "hint": "know",
+     "answer": "known",
+     "accepted": [
+      "known"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 known。句意：我认识她两年了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "It seems that no one ___ the truth.",
+     "hint": "know",
+     "answer": "knew",
+     "accepted": [
+      "knew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 knew。句意：貌似没有人知道真相。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "see",
+   "base": "see",
+   "past": [
+    "saw"
+   ],
+   "pastParticiple": [
+    "seen"
+   ],
+   "phonetics": {
+    "base": "/si:/",
+    "past": "/sɒ:/"
+   },
+   "meaningZh": "看见，查看；看，观看",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I was calm until I saw the syringe.",
+     "zh": "看到针管儿之前我一直都很淡定。",
+     "form": "past"
+    },
+    {
+     "en": "I have not seen him for a long time.",
+     "zh": "我很久没见过他了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He spoke to me when he ___ me.",
+     "hint": "see",
+     "answer": "saw",
+     "accepted": [
+      "saw"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 saw。句意：他看到我的时候和我说话。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "A full moon can be ___ tonight.",
+     "hint": "see",
+     "answer": "seen",
+     "accepted": [
+      "seen"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 seen。句意：今晚能看到满月。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "\"I ___ her five days ago,\" he said.",
+     "hint": "see",
+     "answer": "saw",
+     "accepted": [
+      "saw"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 saw。句意：他说：“我五天前见过她。”"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "take",
+   "base": "take",
+   "past": [
+    "took"
+   ],
+   "pastParticiple": [
+    "taken"
+   ],
+   "phonetics": {
+    "base": "/teik/",
+    "pp": "/'teikən/"
+   },
+   "meaningZh": "拿，取；吃掉对方棋子，抓住",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He took a taxi to get there in time.",
+     "zh": "他打出租车以及时赶到。",
+     "form": "past"
+    },
+    {
+     "en": "Tom hasn't taken a bath in a long time.",
+     "zh": "汤姆很长时间没洗澡了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ a quick look at the magazine.",
+     "hint": "take",
+     "answer": "took",
+     "accepted": [
+      "took"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 took。句意：他迅速瞥了一眼杂志。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He denied having ___ part in the crime.",
+     "hint": "take",
+     "answer": "taken",
+     "accepted": [
+      "taken"
+     ],
+     "form": "pp",
+     "explanationZh": "having 后面用过去分词 taken。句意：他否认参与了犯罪。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She ___ care of the poor little bird.",
+     "hint": "take",
+     "answer": "took",
+     "accepted": [
+      "took"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 took。句意：她照顾可怜的小鸟。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "think",
+   "base": "think",
+   "past": [
+    "thought"
+   ],
+   "pastParticiple": [
+    "thought"
+   ],
+   "phonetics": {
+    "base": "/θiŋk/",
+    "past": "/θɒ:t/",
+    "pp": "/θɒ:t/"
+   },
+   "meaningZh": "想，考虑；思考，料想",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I thought that Tom was going to be here.",
+     "zh": "我以为汤姆要来这里呢。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ Tom was going to be here.",
+     "hint": "think",
+     "answer": "thought",
+     "accepted": [
+      "thought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 thought。句意：我以为汤姆要来这里呢。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ Tom and Mary had gone mad.",
+     "hint": "think",
+     "answer": "thought",
+     "accepted": [
+      "thought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 thought。句意：我本以为汤姆和玛丽疯了呢。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "come",
+   "base": "come",
+   "past": [
+    "came"
+   ],
+   "pastParticiple": [
+    "come"
+   ],
+   "phonetics": {
+    "base": "/kʌm/",
+    "pp": "/kʌm/"
+   },
+   "meaningZh": "过来，来；喂",
+   "level": "A1",
+   "pattern": "ABA",
+   "examples": [
+    {
+     "en": "I came to warn you not to do that.",
+     "zh": "我来警告你别那样做。",
+     "form": "past"
+    },
+    {
+     "en": "Is it OK for me to come in now?",
+     "zh": "我现在进来方便么？",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ to Tokyo when she was 18.",
+     "hint": "come",
+     "answer": "came",
+     "accepted": [
+      "came"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 came。句意：她18岁的时候来到东京。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The price of rice has ___ down.",
+     "hint": "come",
+     "answer": "come",
+     "accepted": [
+      "come"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 come。句意：米价下跌了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I'm very sorry I ___ home so late.",
+     "hint": "come",
+     "answer": "came",
+     "accepted": [
+      "came"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 came。句意：我很抱歉那么晚回家。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABA"
+   ]
+  },
+  {
+   "id": "give",
+   "base": "give",
+   "past": [
+    "gave"
+   ],
+   "pastParticiple": [
+    "given"
+   ],
+   "phonetics": {
+    "base": "/giv/",
+    "pp": "/'givən/"
+   },
+   "meaningZh": "弹性，适应性；给，授予",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Thank you for the present you gave my son.",
+     "zh": "谢谢你送给我儿子礼物。",
+     "form": "past"
+    },
+    {
+     "en": "I was given a nice watch by my uncle.",
+     "zh": "我叔叔给了我一块漂亮的手表。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ me food and money as well.",
+     "hint": "give",
+     "answer": "gave",
+     "accepted": [
+      "gave"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 gave。句意：他给了我食物和钱。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The prize won't be ___ to her.",
+     "hint": "give",
+     "answer": "given",
+     "accepted": [
+      "given"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 given。句意：奖项是不会授给她的。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ Mary a kiss on both cheeks.",
+     "hint": "give",
+     "answer": "gave",
+     "accepted": [
+      "gave"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 gave。句意：汤姆亲吻了玛丽的两颊。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "find",
+   "base": "find",
+   "past": [
+    "found"
+   ],
+   "pastParticiple": [
+    "found"
+   ],
+   "phonetics": {
+    "base": "/faind/",
+    "past": "/faund/",
+    "pp": "/faund/"
+   },
+   "meaningZh": "发现，感到；裁决",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I kept the $20 I found in the street.",
+     "zh": "我留着在街上发现的20美元。",
+     "form": "past"
+    },
+    {
+     "en": "This is the room where the body was found.",
+     "zh": "这就是发现尸体的房间。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ a dead body on the beach.",
+     "hint": "find",
+     "answer": "found",
+     "accepted": [
+      "found"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 found。句意：汤姆在海边发现了具尸体。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The missing cat has not been ___ yet.",
+     "hint": "find",
+     "answer": "found",
+     "accepted": [
+      "found"
+     ],
+     "form": "pp",
+     "explanationZh": "been 后面用过去分词 found。句意：失踪的猫还没被找到。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He finally ___ out how to make it.",
+     "hint": "find",
+     "answer": "found",
+     "accepted": [
+      "found"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 found。句意：他终于弄清楚怎么搞定这事了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "tell",
+   "base": "tell",
+   "past": [
+    "told"
+   ],
+   "pastParticiple": [
+    "told"
+   ],
+   "phonetics": {
+    "base": "/tel/",
+    "past": "/təuld/",
+    "pp": "/təuld/"
+   },
+   "meaningZh": "告诉，说；讲述，泄密",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I did it the way he told me to.",
+     "zh": "我照他说的做了。",
+     "form": "past"
+    },
+    {
+     "en": "If I'd known the truth, I'd have told you.",
+     "zh": "如果我知道真相，我就告诉你了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ me to be kind to others.",
+     "hint": "tell",
+     "answer": "told",
+     "accepted": [
+      "told"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 told。句意：他叫我对别人好一点。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom needs to be ___ what to do.",
+     "hint": "tell",
+     "answer": "told",
+     "accepted": [
+      "told"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 told。句意：汤姆需要被告知怎么做。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ me he would go to Venice.",
+     "hint": "tell",
+     "answer": "told",
+     "accepted": [
+      "told"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 told。句意：他告诉过我他会去威尼斯。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "put",
+   "base": "put",
+   "past": [
+    "put"
+   ],
+   "pastParticiple": [
+    "put"
+   ],
+   "phonetics": {
+    "base": "/put/",
+    "past": "/put/",
+    "pp": "/put/"
+   },
+   "meaningZh": "放，摆；出发，航行",
+   "level": "A1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "Tom put a lot of honey on his toast.",
+     "zh": "汤姆往他的面包片上放了许多蜂蜜。",
+     "form": "past"
+    },
+    {
+     "en": "They demanded the king be put to death at once.",
+     "zh": "他们要求马上把国王处死。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ on her hat to go out.",
+     "hint": "put",
+     "answer": "put",
+     "accepted": [
+      "put"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 put。句意：她戴上了帽子准备出去。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The party was ___ off for a week.",
+     "hint": "put",
+     "answer": "put",
+     "accepted": [
+      "put"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 put。句意：派对延期了一周。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I've already ___ Tom to work on it.",
+     "hint": "put",
+     "answer": "put",
+     "accepted": [
+      "put"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 put。句意：我已经让汤姆去做它了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "work",
+   "base": "work",
+   "past": [
+    "worked"
+   ],
+   "pastParticiple": [
+    "worked",
+    "wrought"
+   ],
+   "phonetics": {
+    "base": "/wə:k/",
+    "past": "/wə:kt/",
+    "pp": "/wə:kt/"
+   },
+   "meaningZh": "工作，劳动；做，运转",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I worked as a piano tuner for many years.",
+     "zh": "我做钢琴调音师很多年了。",
+     "form": "past"
+    },
+    {
+     "en": "The entire sales staff has worked around the clock for a week.",
+     "zh": "全体销售人员通宵达旦地工作了一周。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ hard to make his child happy.",
+     "hint": "work",
+     "answer": "worked",
+     "accepted": [
+      "worked"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 worked。句意：他为了孩子的幸福，拼命的工作。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He regrets not having ___ harder at school.",
+     "hint": "work",
+     "answer": "worked",
+     "accepted": [
+      "worked"
+     ],
+     "form": "pp",
+     "explanationZh": "having 后面用过去分词 worked。句意：他后悔在校时没用功读书。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ last night without taking a break.",
+     "hint": "work",
+     "answer": "worked",
+     "accepted": [
+      "worked"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 worked。句意：他昨晚都在工作，彻夜未眠。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "mean",
+   "base": "mean",
+   "past": [
+    "meant"
+   ],
+   "pastParticiple": [
+    "meant"
+   ],
+   "phonetics": {
+    "base": "/mi:n/",
+    "past": "/ment/",
+    "pp": "/ment/"
+   },
+   "meaningZh": "低劣的，卑贱的；意谓，想要",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I knew exactly what Tom meant.",
+     "zh": "我知道汤姆是什么意思。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ it as a joke, but nobody laughed.",
+     "hint": "mean",
+     "answer": "meant",
+     "accepted": [
+      "meant"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 meant。句意：汤姆认为那是个玩笑，但是没人笑。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom didn't understand what Mary really ___.",
+     "hint": "mean",
+     "answer": "meant",
+     "accepted": [
+      "meant"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 meant。句意：汤姆不知道玛丽真实的意思。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "become",
+   "base": "become",
+   "past": [
+    "became"
+   ],
+   "pastParticiple": [
+    "become"
+   ],
+   "phonetics": {
+    "base": "/bi'kʌm/",
+    "pp": "/bi'kʌm/"
+   },
+   "meaningZh": "变成，变得；适合",
+   "level": "A1",
+   "pattern": "ABA",
+   "examples": [
+    {
+     "en": "I like children. That's why I became a teacher.",
+     "zh": "我喜欢孩子。这就是为什么我成为了教师。",
+     "form": "past"
+    },
+    {
+     "en": "The older we become, the worse our memory gets.",
+     "zh": "我们越老，记忆力就越差。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ an orphan when he was ten.",
+     "hint": "become",
+     "answer": "became",
+     "accepted": [
+      "became"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 became。句意：十岁时他就成了孤儿。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "My brother has ___ a priest.",
+     "hint": "become",
+     "answer": "become",
+     "accepted": [
+      "become"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 become。句意：我的兄弟已经成为了牧师。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She liked tennis and ___ a tennis coach.",
+     "hint": "become",
+     "answer": "became",
+     "accepted": [
+      "became"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 became。句意：她喜欢网球并成为了一个网球教练。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABA"
+   ]
+  },
+  {
+   "id": "leave",
+   "base": "leave",
+   "past": [
+    "left"
+   ],
+   "pastParticiple": [
+    "left"
+   ],
+   "phonetics": {
+    "base": "/li:v/",
+    "past": "/left/",
+    "pp": "/left/"
+   },
+   "meaningZh": "许可，告别；离开，剩下",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He had no idea why his wife left him.",
+     "zh": "他不知道为什么他的妻子要离开他。",
+     "form": "past"
+    },
+    {
+     "en": "Sir, you have left your lighter on the table.",
+     "zh": "先生，您把您的打火机留在桌子上了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ in the blink of an eye.",
+     "hint": "leave",
+     "answer": "left",
+     "accepted": [
+      "left"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 left。句意：他一转眼就跑了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "How many tickets do you have ___?",
+     "hint": "leave",
+     "answer": "left",
+     "accepted": [
+      "left"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 left。句意：你还剩下几张票？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She ___ her son a lot of money.",
+     "hint": "leave",
+     "answer": "left",
+     "accepted": [
+      "left"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 left。句意：她留了很多钱给她儿子。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "feel",
+   "base": "feel",
+   "past": [
+    "felt"
+   ],
+   "pastParticiple": [
+    "felt"
+   ],
+   "phonetics": {
+    "base": "/fi:l/",
+    "past": "/felt/",
+    "pp": "/felt/"
+   },
+   "meaningZh": "感觉，觉得；有知觉，摸索",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I felt as if I were in a dream.",
+     "zh": "我感觉就像做梦一样。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ an impulse to cry out loud.",
+     "hint": "feel",
+     "answer": "felt",
+     "accepted": [
+      "felt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 felt。句意：我突然好想大叫。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ in his pocket for his wallet.",
+     "hint": "feel",
+     "answer": "felt",
+     "accepted": [
+      "felt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 felt。句意：他在口袋里摸着找他的钱包。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "show",
+   "base": "show",
+   "past": [
+    "showed"
+   ],
+   "pastParticiple": [
+    "shown"
+   ],
+   "phonetics": {
+    "base": "/ʃəu/"
+   },
+   "meaningZh": "显示，表现；表示，展现",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He showed me the manuscript of his new play.",
+     "zh": "他给我看了他最新剧的底稿。",
+     "form": "past"
+    },
+    {
+     "en": "The date of manufacture is shown on the lid.",
+     "zh": "生产日期在盖子上。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ up at about 2:30.",
+     "hint": "show",
+     "answer": "showed",
+     "accepted": [
+      "showed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 showed。句意：汤姆两点半左右到的。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You should have ___ him the device.",
+     "hint": "show",
+     "answer": "shown",
+     "accepted": [
+      "shown"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 shown。句意：你应该给他看看这装置。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "A DNA test ___ he was innocent.",
+     "hint": "show",
+     "answer": "showed",
+     "accepted": [
+      "showed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 showed。句意：DNA检测表明，他是无辜的。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "keep",
+   "base": "keep",
+   "past": [
+    "kept"
+   ],
+   "pastParticiple": [
+    "kept"
+   ],
+   "phonetics": {
+    "base": "/ki:p/",
+    "past": "/kept/",
+    "pp": "/kept/"
+   },
+   "meaningZh": "生计，维持；保持，保存",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I kept the $20 I found in the street.",
+     "zh": "我留着在街上发现的20美元。",
+     "form": "past"
+    },
+    {
+     "en": "How long can it be kept going with 100 dollars?",
+     "zh": "用100美元可以支持多久？",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ me waiting for half an hour.",
+     "hint": "keep",
+     "answer": "kept",
+     "accepted": [
+      "kept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 kept。句意：她让我等了半小时。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I was ___ waiting for nearly half an hour.",
+     "hint": "keep",
+     "answer": "kept",
+     "accepted": [
+      "kept"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 kept。句意：我等了接近半小时。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I'm sorry I've ___ you waiting so long.",
+     "hint": "keep",
+     "answer": "kept",
+     "accepted": [
+      "kept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 kept。句意：让您等了很久，我很抱歉。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "let",
+   "base": "let",
+   "past": [
+    "let"
+   ],
+   "pastParticiple": [
+    "let"
+   ],
+   "phonetics": {
+    "base": "/let/",
+    "past": "/let/",
+    "pp": "/let/"
+   },
+   "meaningZh": "让，假设；出租，被承包",
+   "level": "A1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "Tom let us know he needs to do that.",
+     "zh": "汤姆让我们知道他需要做。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "___ me know if I need to change.",
+     "hint": "let",
+     "answer": "let",
+     "accepted": [
+      "let"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 let。句意：让我知道我是否需要改变。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "___ me have a look at those photos.",
+     "hint": "let",
+     "answer": "let",
+     "accepted": [
+      "let"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 let。句意：让我看看那些照片。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "begin",
+   "base": "begin",
+   "past": [
+    "began"
+   ],
+   "pastParticiple": [
+    "begun"
+   ],
+   "phonetics": {
+    "base": "/bi'gin/"
+   },
+   "meaningZh": "开始",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Tom closed his eyes and began to count sheep.",
+     "zh": "汤姆闭上了眼睛开始数羊。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ to look for a job.",
+     "hint": "begin",
+     "answer": "began",
+     "accepted": [
+      "began"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 began。句意：他开始找工作了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The opening ceremony of the Olympics has already ___.",
+     "hint": "begin",
+     "answer": "begun",
+     "accepted": [
+      "begun"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 begun。句意：奥运会已经开幕了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "My baby ___ crying, asking for milk.",
+     "hint": "begin",
+     "answer": "began",
+     "accepted": [
+      "began"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 began。句意：我的宝宝开始哭了，他想要吃奶。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "bring",
+   "base": "bring",
+   "past": [
+    "brought"
+   ],
+   "pastParticiple": [
+    "brought"
+   ],
+   "phonetics": {
+    "base": "/briŋ/"
+   },
+   "meaningZh": "带来，产生；生产",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "The girl brought me a red and a white rose.",
+     "zh": "女孩给了我一枝红玫瑰和一枝白玫瑰。",
+     "form": "past"
+    },
+    {
+     "en": "The revolution has brought about many changes.",
+     "zh": "这场革命已经带来了很多改变。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I want my dinner ___ to my room.",
+     "hint": "bring",
+     "answer": "brought",
+     "accepted": [
+      "brought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 brought。句意：我想要我的晚餐送到房间里来。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She was ___ up by her grandmother.",
+     "hint": "bring",
+     "answer": "brought",
+     "accepted": [
+      "brought"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 brought。句意：她是由她的祖母带大的。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You'll never guess what Tom ___ with him.",
+     "hint": "bring",
+     "answer": "brought",
+     "accepted": [
+      "brought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 brought。句意：你永远猜不到汤姆带来了什么。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "hear",
+   "base": "hear",
+   "past": [
+    "heard"
+   ],
+   "pastParticiple": [
+    "heard"
+   ],
+   "phonetics": {
+    "base": "/hiə/"
+   },
+   "meaningZh": "听到，倾听；听见，听",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "When I heard the news, I wanted to cry.",
+     "zh": "当我听到这个消息时，我想哭。",
+     "form": "past"
+    },
+    {
+     "en": "I thought Tom had heard us.",
+     "zh": "我觉得汤姆听说过我们。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Have you ever ___ of such a thing?",
+     "hint": "hear",
+     "answer": "heard",
+     "accepted": [
+      "heard"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 heard。句意：你听说过这样的事吗？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "A strange sound was ___ from behind the door.",
+     "hint": "hear",
+     "answer": "heard",
+     "accepted": [
+      "heard"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 heard。句意：奇怪的声音从门后传来。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I've never ___ her speak ill of others.",
+     "hint": "hear",
+     "answer": "heard",
+     "accepted": [
+      "heard"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 heard。句意：我从没听过她说别人坏话。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "run",
+   "base": "run",
+   "past": [
+    "ran"
+   ],
+   "pastParticiple": [
+    "run"
+   ],
+   "phonetics": {
+    "base": "/rʌn/",
+    "pp": "/rʌn/"
+   },
+   "meaningZh": "跑，赛跑；奔跑，跑步",
+   "level": "A1",
+   "pattern": "ABA",
+   "examples": [
+    {
+     "en": "I ran into my aunt by chance in Europe.",
+     "zh": "我在欧洲偶遇了姑母。",
+     "form": "past"
+    },
+    {
+     "en": "I think I can run as fast as Tom.",
+     "zh": "我认为我能跑得跟汤姆一样快。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ as fast as he could.",
+     "hint": "run",
+     "answer": "ran",
+     "accepted": [
+      "ran"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ran。句意：他跑得能有多快就有多快。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She discovered that she had ___ out of salt.",
+     "hint": "run",
+     "answer": "run",
+     "accepted": [
+      "run"
+     ],
+     "form": "pp",
+     "explanationZh": "had 后面用过去分词 run。句意：她发现她已经断盐了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ into Tom at the supermarket.",
+     "hint": "run",
+     "answer": "ran",
+     "accepted": [
+      "ran"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ran。句意：我在超市碰到了汤姆。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABA"
+   ]
+  },
+  {
+   "id": "write",
+   "base": "write",
+   "past": [
+    "wrote"
+   ],
+   "pastParticiple": [
+    "written"
+   ],
+   "phonetics": {
+    "base": "/rait/",
+    "pp": "/'ritn/"
+   },
+   "meaningZh": "书写，著述；写，写字",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He wrote this book at the age of twenty.",
+     "zh": "他在20岁的时候写了这本书。",
+     "form": "past"
+    },
+    {
+     "en": "I received a letter written in English yesterday.",
+     "zh": "昨天，我收到一封用英语写的信。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ to me from time to time.",
+     "hint": "write",
+     "answer": "wrote",
+     "accepted": [
+      "wrote"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wrote。句意：他有时会给我写信。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Once he had ___ the letter, he sent it.",
+     "hint": "write",
+     "answer": "written",
+     "accepted": [
+      "written"
+     ],
+     "form": "pp",
+     "explanationZh": "had 后面用过去分词 written。句意：信一写好，他就把它寄了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ a book about a jungle adventure.",
+     "hint": "write",
+     "answer": "wrote",
+     "accepted": [
+      "wrote"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wrote。句意：他写了一本关于丛林冒险的书。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "pay",
+   "base": "pay",
+   "past": [
+    "paid"
+   ],
+   "pastParticiple": [
+    "paid"
+   ],
+   "phonetics": {
+    "base": "/pei/",
+    "past": "/peid/",
+    "pp": "/peid/"
+   },
+   "meaningZh": "薪资，付款；支付，付清",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Tom paid me back the money he owed me.",
+     "zh": "汤姆把欠我的钱还给我了。",
+     "form": "past"
+    },
+    {
+     "en": "Are you being paid for doing this?",
+     "zh": "是有人花钱让你做这事吗？",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ two thousand yen for the book.",
+     "hint": "pay",
+     "answer": "paid",
+     "accepted": [
+      "paid"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 paid。句意：我用两千日元买了这本书。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "We won't get ___ extra for doing this.",
+     "hint": "pay",
+     "answer": "paid",
+     "accepted": [
+      "paid"
+     ],
+     "form": "pp",
+     "explanationZh": "get 后面用过去分词 paid。句意：我们做这事没有额外报酬。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Mary ___ five dollars for her lunch.",
+     "hint": "pay",
+     "answer": "paid",
+     "accepted": [
+      "paid"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 paid。句意：玛丽用5美元买了午饭。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "meet",
+   "base": "meet",
+   "past": [
+    "met"
+   ],
+   "pastParticiple": [
+    "met"
+   ],
+   "phonetics": {
+    "base": "/mi:t/",
+    "past": "/met/",
+    "pp": "/met/"
+   },
+   "meaningZh": "会，集会；适宜的，合适的",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He is the man you met the other day.",
+     "zh": "他是你前些时候见过的那个人。",
+     "form": "past"
+    },
+    {
+     "en": "Having met the girl before, I recognized her at once.",
+     "zh": "因为曾遇见过那个女孩，我马上就认出来了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The delegations of both countries ___ in Geneva.",
+     "hint": "meet",
+     "answer": "met",
+     "accepted": [
+      "met"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 met。句意：两国代表团在日内瓦会面。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I couldn't remember ever having ___ her.",
+     "hint": "meet",
+     "answer": "met",
+     "accepted": [
+      "met"
+     ],
+     "form": "pp",
+     "explanationZh": "having 后面用过去分词 met。句意：我不记得曾经见过她。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ him on my way home.",
+     "hint": "meet",
+     "answer": "met",
+     "accepted": [
+      "met"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 met。句意：我在回家的路上遇到了他。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "sit",
+   "base": "sit",
+   "past": [
+    "sat"
+   ],
+   "pastParticiple": [
+    "sat"
+   ],
+   "phonetics": {
+    "base": "/sit/",
+    "past": "/sæt/",
+    "pp": "/sæt/"
+   },
+   "meaningZh": "坐，就座；使就座，骑",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Tom went over and sat down next to Mary.",
+     "zh": "汤姆来了，坐到了玛丽的边上。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He and his friend ___ on the bench.",
+     "hint": "sit",
+     "answer": "sat",
+     "accepted": [
+      "sat"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sat。句意：他和他朋友坐在长凳上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom came and ___ down next to Mary.",
+     "hint": "sit",
+     "answer": "sat",
+     "accepted": [
+      "sat"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sat。句意：汤姆来了，坐到了玛丽的边上。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "stand",
+   "base": "stand",
+   "past": [
+    "stood"
+   ],
+   "pastParticiple": [
+    "stood"
+   ],
+   "phonetics": {
+    "base": "/stænd/"
+   },
+   "meaningZh": "站立，站住；站，立",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Tom stood up from his chair.",
+     "zh": "汤姆从椅子上站了起来。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ in front of the mirror.",
+     "hint": "stand",
+     "answer": "stood",
+     "accepted": [
+      "stood"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stood。句意：她站在镜子前。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The house ___ out because of its unusual shape.",
+     "hint": "stand",
+     "answer": "stood",
+     "accepted": [
+      "stood"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stood。句意：那房子因为其少有的形状被突显出来。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "lose",
+   "base": "lose",
+   "past": [
+    "lost"
+   ],
+   "pastParticiple": [
+    "lost"
+   ],
+   "phonetics": {
+    "base": "/lu:z/",
+    "past": "/lɒst/",
+    "pp": "/lɒst/"
+   },
+   "meaningZh": "遗失，损失；受损失，失败",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "We lost sight of the man in the crowd.",
+     "zh": "在人群中，我们失去了那个男人的踪影。",
+     "form": "past"
+    },
+    {
+     "en": "Tom told me that he had lost his textbook.",
+     "zh": "汤姆告诉我他丢了课本。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I bought a pen, but I ___ it.",
+     "hint": "lose",
+     "answer": "lost",
+     "accepted": [
+      "lost"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lost。句意：我买了一支钢笔，但我把它丢了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I am ___. Can you help me, please?",
+     "hint": "lose",
+     "answer": "lost",
+     "accepted": [
+      "lost"
+     ],
+     "form": "pp",
+     "explanationZh": "am 后面用过去分词 lost。句意：我迷路了，能不能请您帮我一下？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom told me that he'd ___ his textbook.",
+     "hint": "lose",
+     "answer": "lost",
+     "accepted": [
+      "lost"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lost。句意：汤姆告诉我他丢了课本。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "learn",
+   "base": "learn",
+   "past": [
+    "learned",
+    "learnt"
+   ],
+   "pastParticiple": [
+    "learned",
+    "learnt"
+   ],
+   "phonetics": {
+    "base": "/lə:n/",
+    "past": "/'lə:nid/",
+    "pp": "/'lə:nid/"
+   },
+   "meaningZh": "学习，认识到",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Tom learned to ride a bike when he was ten.",
+     "zh": "汤姆在10岁的时候就学骑了自行车。",
+     "form": "past"
+    },
+    {
+     "en": "It was an advantage having learned Chinese while I was in school.",
+     "zh": "在学校时我学了中文是个优势。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The students ___ many poems by heart.",
+     "hint": "learn",
+     "answer": "learned",
+     "accepted": [
+      "learned",
+      "learnt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 learned。句意：学生们用心学习了很多首诗。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "We will have ___ English for five years next year.",
+     "hint": "learn",
+     "answer": "learned",
+     "accepted": [
+      "learned",
+      "learnt"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 learned。句意：到明年我们学英语就有5年了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ how to do that from his grandfather.",
+     "hint": "learn",
+     "answer": "learned",
+     "accepted": [
+      "learned",
+      "learnt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 learned。句意：汤姆从他祖父那里学会了怎么做。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "understand",
+   "base": "understand",
+   "past": [
+    "understood"
+   ],
+   "pastParticiple": [
+    "understood"
+   ],
+   "phonetics": {
+    "base": "/.ʌndə'stænd/",
+    "past": "/.ʌndə'stud/",
+    "pp": "/.ʌndə'stud/"
+   },
+   "meaningZh": "理解，了解；懂得，认为",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Nobody understood why the elephant suddenly turned on its owner.",
+     "zh": "没有人明白为什么大象突然攻击了它的主人。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Only a few people ___ me.",
+     "hint": "understand",
+     "answer": "understood",
+     "accepted": [
+      "understood"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 understood。句意：只有一些人了解我。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Only a few people ___ me.",
+     "hint": "understand",
+     "answer": "understood",
+     "accepted": [
+      "understood"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 understood。句意：只有个别人才懂了我的意思。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "read",
+   "base": "read",
+   "past": [
+    "read"
+   ],
+   "pastParticiple": [
+    "read"
+   ],
+   "phonetics": {
+    "base": "/ri:d/",
+    "past": "/ri:d/",
+    "pp": "/ri:d/"
+   },
+   "meaningZh": "读，阅读；有学问的",
+   "level": "A1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "Why do you need to read such a book?",
+     "zh": "为什么你要读这样一本书？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "This book is hard for me to ___.",
+     "hint": "read",
+     "answer": "read",
+     "accepted": [
+      "read"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 read。句意：这本书对我来说很难读。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Arabic is ___ from right to left.",
+     "hint": "read",
+     "answer": "read",
+     "accepted": [
+      "read"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 read。句意：阿拉伯语要从右往左读。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I have more books than I can ___.",
+     "hint": "read",
+     "answer": "read",
+     "accepted": [
+      "read"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 read。句意：我拥有的书比我能读的书多。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "fall",
+   "base": "fall",
+   "past": [
+    "fell"
+   ],
+   "pastParticiple": [
+    "fallen"
+   ],
+   "phonetics": {
+    "base": "/fɒ:l/",
+    "past": "/fel/",
+    "pp": "/'fɒ:lən/"
+   },
+   "meaningZh": "落下，瀑布；倒下，来临",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He lost his balance and fell off the ladder.",
+     "zh": "他失去了平衡，从梯子上摔了下来。",
+     "form": "past"
+    },
+    {
+     "en": "Has she ever fallen in love?",
+     "zh": "她曾经坠入过爱河吗 ?",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ into a vat of sulfuric acid.",
+     "hint": "fall",
+     "answer": "fell",
+     "accepted": [
+      "fell"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fell。句意：Tom 摔倒进一桶硫酸中"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The price of rice has ___.",
+     "hint": "fall",
+     "answer": "fallen",
+     "accepted": [
+      "fallen"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 fallen。句意：米价下跌了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ asleep while I was watching TV.",
+     "hint": "fall",
+     "answer": "fell",
+     "accepted": [
+      "fell"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fell。句意：我看电视时睡着了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "speak",
+   "base": "speak",
+   "past": [
+    "spoke"
+   ],
+   "pastParticiple": [
+    "spoken"
+   ],
+   "phonetics": {
+    "base": "/spi:k/",
+    "past": "/spəuk/",
+    "pp": "/'spəukən/"
+   },
+   "meaningZh": "说，说话；讲，说出",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "The man sitting next to me spoke to me.",
+     "zh": "坐在我旁边的男人跟我说话了。",
+     "form": "past"
+    },
+    {
+     "en": "I've just spoken to your French teacher and he says you're doing well in his class.",
+     "zh": "我刚跟你的法语老师谈过话，他说你在课堂上表现得很好。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ to me when he saw me.",
+     "hint": "speak",
+     "answer": "spoke",
+     "accepted": [
+      "spoke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spoke。句意：他看到我的时候和我说话。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "English is ___ in America.",
+     "hint": "speak",
+     "answer": "spoken",
+     "accepted": [
+      "spoken"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 spoken。句意：在美国说英语。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "A stranger ___ to me on the bus.",
+     "hint": "speak",
+     "answer": "spoke",
+     "accepted": [
+      "spoke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spoke。句意：在公车上，一个陌生人和我说了话。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "cost",
+   "base": "cost",
+   "past": [
+    "cost"
+   ],
+   "pastParticiple": [
+    "cost"
+   ],
+   "phonetics": {
+    "base": "/kɒst/",
+    "past": "/kɒst/",
+    "pp": "/kɒst/"
+   },
+   "meaningZh": "代价，价值；花费",
+   "level": "A1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "A cup of coffee cost 200 yen in those days.",
+     "zh": "那时候一杯咖啡要200日元。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I must help her at any ___.",
+     "hint": "cost",
+     "answer": "cost",
+     "accepted": [
+      "cost"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 cost。句意：我必须不惜一切代价帮助她。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "How much do a dozen eggs ___?",
+     "hint": "cost",
+     "answer": "cost",
+     "accepted": [
+      "cost"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 cost。句意：一打鸡蛋多少钱？"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "spend",
+   "base": "spend",
+   "past": [
+    "spent"
+   ],
+   "pastParticiple": [
+    "spent"
+   ],
+   "phonetics": {
+    "base": "/spend/",
+    "past": "/spent/",
+    "pp": "/spent/"
+   },
+   "meaningZh": "花费，浪费；用尽",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I spent the best part of the day reading.",
+     "zh": "我在阅读中度过了一天中最美好的部分。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ more than three years in jail.",
+     "hint": "spend",
+     "answer": "spent",
+     "accepted": [
+      "spent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spent。句意：湯姆蹲了三年多的監獄。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ all night cramming for the test.",
+     "hint": "spend",
+     "answer": "spent",
+     "accepted": [
+      "spent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spent。句意：他通宵备考。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "buy",
+   "base": "buy",
+   "past": [
+    "bought"
+   ],
+   "pastParticiple": [
+    "bought"
+   ],
+   "phonetics": {
+    "base": "/bai/"
+   },
+   "meaningZh": "买，获得",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I bought a few eggs and a little milk.",
+     "zh": "我买了几个鸡蛋和一点牛奶。",
+     "form": "past"
+    },
+    {
+     "en": "I wish I had bought a ticket for the concert.",
+     "zh": "我当初要是买音乐会的票就好了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ a pen, but I lost it.",
+     "hint": "buy",
+     "answer": "bought",
+     "accepted": [
+      "bought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bought。句意：我买了一支钢笔，但我把它丢了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He asked me what I had ___.",
+     "hint": "buy",
+     "answer": "bought",
+     "accepted": [
+      "bought"
+     ],
+     "form": "pp",
+     "explanationZh": "had 后面用过去分词 bought。句意：他问我买了什么。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He forgot that he ___ her a present.",
+     "hint": "buy",
+     "answer": "bought",
+     "accepted": [
+      "bought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bought。句意：他忘记给她买过一个礼物了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "grow",
+   "base": "grow",
+   "past": [
+    "grew"
+   ],
+   "pastParticiple": [
+    "grown"
+   ],
+   "phonetics": {
+    "base": "/grəu/",
+    "pp": "/grəun/"
+   },
+   "meaningZh": "种植，使长满；生长，变成",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "The boy grew up to be a great statesman.",
+     "zh": "这个孩子长大后成为了一个伟大的政治家。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ a beard to look more mature.",
+     "hint": "grow",
+     "answer": "grew",
+     "accepted": [
+      "grew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 grew。句意：他留了胡子，为了让自己看起来更成熟。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ up in a small town.",
+     "hint": "grow",
+     "answer": "grew",
+     "accepted": [
+      "grew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 grew。句意：我在一个小镇长大。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "win",
+   "base": "win",
+   "past": [
+    "won"
+   ],
+   "pastParticiple": [
+    "won"
+   ],
+   "phonetics": {
+    "base": "/win/"
+   },
+   "meaningZh": "赢得，打胜；获胜，达到",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "We were all surprised when Tom ___ the race.",
+     "hint": "win",
+     "answer": "won",
+     "accepted": [
+      "won"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 won。句意：当汤姆赢了比赛，我们都很惊讶。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "If I ___ the lottery, I'd buy a new car.",
+     "hint": "win",
+     "answer": "won",
+     "accepted": [
+      "won"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 won。句意：如果我中了彩票，我会买辆新车。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "send",
+   "base": "send",
+   "past": [
+    "sent"
+   ],
+   "pastParticiple": [
+    "sent"
+   ],
+   "phonetics": {
+    "base": "/send/"
+   },
+   "meaningZh": "发送，使进入；寄信，派人",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Once he had written the letter, he sent it.",
+     "zh": "信一写好，他就把它寄了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She wants to know who ___ the flowers.",
+     "hint": "send",
+     "answer": "sent",
+     "accepted": [
+      "sent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sent。句意：她想知道是谁送的花。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom was ___ back to Boston.",
+     "hint": "send",
+     "answer": "sent",
+     "accepted": [
+      "sent"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 sent。句意：汤姆被送回了波士顿"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The apples Tom ___ me were delicious.",
+     "hint": "send",
+     "answer": "sent",
+     "accepted": [
+      "sent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sent。句意：汤姆送我的苹果好好吃。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "build",
+   "base": "build",
+   "past": [
+    "built"
+   ],
+   "pastParticiple": [
+    "built"
+   ],
+   "phonetics": {
+    "base": "/bild/",
+    "past": "/bilt/",
+    "pp": "/bilt/"
+   },
+   "meaningZh": "建立，建筑；构造，体格",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Is it true that you built this house by yourself?",
+     "zh": "你真是自己造了这栋房子吗？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Rome was not ___ in a day.",
+     "hint": "build",
+     "answer": "built",
+     "accepted": [
+      "built"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 built。句意：罗马不是一天建成的。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Rome was not ___ in a day.",
+     "hint": "build",
+     "answer": "built",
+     "accepted": [
+      "built"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 built。句意：冰冻三尺，非一日之寒。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "cut",
+   "base": "cut",
+   "past": [
+    "cut"
+   ],
+   "pastParticiple": [
+    "cut"
+   ],
+   "phonetics": {
+    "base": "/kʌt/",
+    "past": "/kʌt/",
+    "pp": "/kʌt/"
+   },
+   "meaningZh": "切口，割伤；经切割的，缩减的",
+   "level": "A1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "She had scarcely finished speaking when he cut in.",
+     "zh": "她几乎没有说完话，就被他打断了。",
+     "form": "past"
+    },
+    {
+     "en": "All the apple trees were cut down.",
+     "zh": "所有苹果树都被砍倒了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I used a knife to ___ the cake.",
+     "hint": "cut",
+     "answer": "cut",
+     "accepted": [
+      "cut"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 cut。句意：我是用刀切蛋糕的。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "A lot of trees were ___ down.",
+     "hint": "cut",
+     "answer": "cut",
+     "accepted": [
+      "cut"
+     ],
+     "form": "pp",
+     "explanationZh": "were 后面用过去分词 cut。句意：很多树被砍倒。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ down a tree in his garden.",
+     "hint": "cut",
+     "answer": "cut",
+     "accepted": [
+      "cut"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 cut。句意：他在花园里砍了一棵树。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "draw",
+   "base": "draw",
+   "past": [
+    "drew"
+   ],
+   "pastParticiple": [
+    "drawn"
+   ],
+   "phonetics": {
+    "base": "/drɒ:/",
+    "past": "/dru:/",
+    "pp": "/drɒ:n/"
+   },
+   "meaningZh": "拉，拖；拖拉，挨近",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "She drew a circle on a piece of paper with a pencil.",
+     "zh": "她用铅笔在纸上画了一个圈。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ out the money from the bank.",
+     "hint": "draw",
+     "answer": "drew",
+     "accepted": [
+      "drew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 drew。句意：她从银行取了钱。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ an apple.",
+     "hint": "draw",
+     "answer": "drew",
+     "accepted": [
+      "drew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 drew。句意：湯姆畫了一顆蘋果。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sell",
+   "base": "sell",
+   "past": [
+    "sold"
+   ],
+   "pastParticiple": [
+    "sold"
+   ],
+   "phonetics": {
+    "base": "/sel/",
+    "past": "/səuld/",
+    "pp": "/səuld/"
+   },
+   "meaningZh": "卖，背叛；销售",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Milk is sold by the pint.",
+     "zh": "牛奶论品脱卖。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ his gun to Mary.",
+     "hint": "sell",
+     "answer": "sold",
+     "accepted": [
+      "sold"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sold。句意：汤姆把他的枪卖给了玛丽。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Beer is ___ by the pint.",
+     "hint": "sell",
+     "answer": "sold",
+     "accepted": [
+      "sold"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 sold。句意：啤酒论品脱卖。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ Mary his car.",
+     "hint": "sell",
+     "answer": "sold",
+     "accepted": [
+      "sold"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sold。句意：汤姆把他的汽车卖给了玛丽。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "light",
+   "base": "light",
+   "past": [
+    "lit"
+   ],
+   "pastParticiple": [
+    "lit"
+   ],
+   "phonetics": {
+    "base": "/lait/",
+    "past": "/lit/",
+    "pp": "/lit/"
+   },
+   "meaningZh": "光，光亮；轻的，少量的",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "When the lights went out, Tom ___ a candle.",
+     "hint": "light",
+     "answer": "lit",
+     "accepted": [
+      "lit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lit。句意：灯灭了，汤姆点起了蜡烛。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The lightning ___ up the sky.",
+     "hint": "light",
+     "answer": "lit",
+     "accepted": [
+      "lit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lit。句意：闪电照亮了天空。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "lie",
+   "base": "lie",
+   "past": [
+    "lay"
+   ],
+   "pastParticiple": [
+    "lain"
+   ],
+   "phonetics": {
+    "base": "/lai/",
+    "past": "/lei/"
+   },
+   "meaningZh": "谎言，假象；躺着，说谎",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Salmon lay their eggs in fresh water.",
+     "zh": "鲑鱼在淡水中产卵。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "A beautiful lake ___ just beyond the forest.",
+     "hint": "lie",
+     "answer": "lay",
+     "accepted": [
+      "lay"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lay。句意：森林外有一个美丽的湖泊。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The boy ___ listening to the radio.",
+     "hint": "lie",
+     "answer": "lay",
+     "accepted": [
+      "lay"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lay。句意：男孩躺着听收音机。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "drive",
+   "base": "drive",
+   "past": [
+    "drove"
+   ],
+   "pastParticiple": [
+    "driven"
+   ],
+   "phonetics": {
+    "base": "/draiv/",
+    "past": "/drəuv/",
+    "pp": "/'drivn/"
+   },
+   "meaningZh": "驾车，快车道；开车，驱使",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ the car.",
+     "hint": "drive",
+     "answer": "drove",
+     "accepted": [
+      "drove"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 drove。句意：汤姆开的车。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "We were ___ to the wall.",
+     "hint": "drive",
+     "answer": "driven",
+     "accepted": [
+      "driven"
+     ],
+     "form": "pp",
+     "explanationZh": "were 后面用过去分词 driven。句意：我们被逼得走投无路了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "break",
+   "base": "break",
+   "past": [
+    "broke"
+   ],
+   "pastParticiple": [
+    "broken"
+   ],
+   "phonetics": {
+    "base": "/breik/",
+    "past": "/brəuk/",
+    "pp": "/'brəukən/"
+   },
+   "meaningZh": "休息，中断；打破，弄破",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "When I opened the door, I broke the lock.",
+     "zh": "我开门的时候弄坏了锁。",
+     "form": "past"
+    },
+    {
+     "en": "He got a broken jaw and lost some teeth.",
+     "zh": "他磕碎了下巴，掉了几颗牙。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The horse ___ its neck when it fell.",
+     "hint": "break",
+     "answer": "broke",
+     "accepted": [
+      "broke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 broke。句意：马倒下时脖子断了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The air conditioner in the lab is ___.",
+     "hint": "break",
+     "answer": "broken",
+     "accepted": [
+      "broken"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 broken。句意：实验室里的空调坏了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ a string on my guitar.",
+     "hint": "break",
+     "answer": "broke",
+     "accepted": [
+      "broke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 broke。句意：我弄断了我吉他的一根弦。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "wear",
+   "base": "wear",
+   "past": [
+    "wore"
+   ],
+   "pastParticiple": [
+    "worn"
+   ],
+   "phonetics": {
+    "base": "/wєə/",
+    "pp": "/wɒ:n/"
+   },
+   "meaningZh": "穿着，戴；留(须，发等)",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Tom is wearing the same clothes he wore yesterday.",
+     "zh": "湯姆穿著昨天穿的衣服。",
+     "form": "past"
+    },
+    {
+     "en": "I've worn holes in my socks.",
+     "zh": "我把襪子穿破了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom is wearing what he ___ yesterday.",
+     "hint": "wear",
+     "answer": "wore",
+     "accepted": [
+      "wore"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wore。句意：湯姆穿著昨天穿的衣服。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "His clothes are ___ out.",
+     "hint": "wear",
+     "answer": "worn",
+     "accepted": [
+      "worn"
+     ],
+     "form": "pp",
+     "explanationZh": "are 后面用过去分词 worn。句意：他的衣服穿坏了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The girl ___ a yellow ribbon in her hair.",
+     "hint": "wear",
+     "answer": "wore",
+     "accepted": [
+      "wore"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wore。句意：那女孩的头发上绑了一根黄丝带。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "eat",
+   "base": "eat",
+   "past": [
+    "ate"
+   ],
+   "pastParticiple": [
+    "eaten"
+   ],
+   "phonetics": {
+    "base": "/i:t/"
+   },
+   "meaningZh": "吃，腐蚀",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He ate all of the apple.",
+     "zh": "他把整个苹果都吃了。",
+     "form": "past"
+    },
+    {
+     "en": "I've just eaten some sushi and drunk a beer.",
+     "zh": "我剛才吃了壽司喝了啤酒。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I just ___ sushi and drank beer.",
+     "hint": "eat",
+     "answer": "ate",
+     "accepted": [
+      "ate"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ate。句意：我剛才吃了壽司喝了啤酒。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You'd better not have ___ the cake.",
+     "hint": "eat",
+     "answer": "eaten",
+     "accepted": [
+      "eaten"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 eaten。句意：你最好不要吃了蛋糕。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ lunch in a hurry.",
+     "hint": "eat",
+     "answer": "ate",
+     "accepted": [
+      "ate"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ate。句意：我匆忙地吃了午飯。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "teach",
+   "base": "teach",
+   "past": [
+    "taught"
+   ],
+   "pastParticiple": [
+    "taught"
+   ],
+   "phonetics": {
+    "base": "/ti:tʃ/",
+    "past": "/tɒ:t/",
+    "pp": "/tɒ:t/"
+   },
+   "meaningZh": "教，讲授；教书，教学",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "She taught me how to swim.",
+     "zh": "她教我如何游泳。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ me how to write a poem.",
+     "hint": "teach",
+     "answer": "taught",
+     "accepted": [
+      "taught"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 taught。句意：她教我如何写诗。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "My parents ___ me to respect my elders.",
+     "hint": "teach",
+     "answer": "taught",
+     "accepted": [
+      "taught"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 taught。句意：我的父母教育我应该尊敬老人。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "choose",
+   "base": "choose",
+   "past": [
+    "chose"
+   ],
+   "pastParticiple": [
+    "chosen"
+   ],
+   "phonetics": {
+    "base": "/tʃu:z/",
+    "pp": "/'tʃouzn/"
+   },
+   "meaningZh": "选择，宁愿；作出选择，愿意",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Have you chosen a major yet?",
+     "zh": "你选好专业了吗",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ every word with care.",
+     "hint": "choose",
+     "answer": "chose",
+     "accepted": [
+      "chose"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 chose。句意：他选每个词都深思熟虑。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You or I will be ___.",
+     "hint": "choose",
+     "answer": "chosen",
+     "accepted": [
+      "chosen"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 chosen。句意：你或者我会被选中。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You ___ this job yourself, right?",
+     "hint": "choose",
+     "answer": "chose",
+     "accepted": [
+      "chose"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 chose。句意：你自己选择了这份工作，是吗？"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "forget",
+   "base": "forget",
+   "past": [
+    "forgot"
+   ],
+   "pastParticiple": [
+    "forgotten"
+   ],
+   "phonetics": {
+    "base": "/fə'get/",
+    "pp": "/fə'gɒtn/"
+   },
+   "meaningZh": "忘记，忽略",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I forgot to put a stamp on the envelope.",
+     "zh": "我忘记在信封上贴邮票了。",
+     "form": "past"
+    },
+    {
+     "en": "I think that Liszt's \"Forgotten Waltz No.3\" is a hidden masterpiece.",
+     "zh": "我觉得李斯特的《被遗忘的圆舞曲第三首》是个被埋没的名曲。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ to bring my I.D. card.",
+     "hint": "forget",
+     "answer": "forgot",
+     "accepted": [
+      "forgot"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forgot。句意：我忘了帶我的身份證。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I might have ___ the key.",
+     "hint": "forget",
+     "answer": "forgotten",
+     "accepted": [
+      "forgotten"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 forgotten。句意：我可能把钥匙忘了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I'm sorry, I ___ to do my homework.",
+     "hint": "forget",
+     "answer": "forgot",
+     "accepted": [
+      "forgot"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forgot。句意：对不起，我忘了作业这回事了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "spring",
+   "base": "spring",
+   "past": [
+    "sprang"
+   ],
+   "pastParticiple": [
+    "sprung"
+   ],
+   "phonetics": {
+    "base": "/spriŋ/",
+    "pp": "/sprʌŋ/"
+   },
+   "meaningZh": "春天，弹簧；春天的",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "fly",
+   "base": "fly",
+   "past": [
+    "flew"
+   ],
+   "pastParticiple": [
+    "flown"
+   ],
+   "phonetics": {
+    "base": "/flai/"
+   },
+   "meaningZh": "苍蝇，两翼昆虫；飞，飞翔",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ a kite with his son.",
+     "hint": "fly",
+     "answer": "flew",
+     "accepted": [
+      "flew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 flew。句意：他和他的儿子放风筝了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The birds ___ to the south.",
+     "hint": "fly",
+     "answer": "flew",
+     "accepted": [
+      "flew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 flew。句意：群鸟南翔。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sing",
+   "base": "sing",
+   "past": [
+    "sang"
+   ],
+   "pastParticiple": [
+    "sung"
+   ],
+   "phonetics": {
+    "base": "/siŋ/",
+    "pp": "/sʌŋ/"
+   },
+   "meaningZh": "唱，唱歌；歌颂",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "She sang better than him.",
+     "zh": "她唱得比他好。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "If you ___, they'd kick you out of the bar.",
+     "hint": "sing",
+     "answer": "sang",
+     "accepted": [
+      "sang"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sang。句意：如果你唱歌了，他们就会把你踢出酒吧。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I heard the song ___ in French.",
+     "hint": "sing",
+     "answer": "sung",
+     "accepted": [
+      "sung"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 sung。句意：我听过这首歌的法语版。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ some old songs.",
+     "hint": "sing",
+     "answer": "sang",
+     "accepted": [
+      "sang"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sang。句意：他唱了些老歌。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sleep",
+   "base": "sleep",
+   "past": [
+    "slept"
+   ],
+   "pastParticiple": [
+    "slept"
+   ],
+   "phonetics": {
+    "base": "/sli:p/"
+   },
+   "meaningZh": "睡眠，静止；睡觉",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I often slept on that bench when I was homeless.",
+     "zh": "当我无家可归的时候，我常在那张长椅上睡觉。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He was snoring loudly while he ___.",
+     "hint": "sleep",
+     "answer": "slept",
+     "accepted": [
+      "slept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 slept。句意：他睡着的时候，打呼声很响。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She ___ for a few hours.",
+     "hint": "sleep",
+     "answer": "slept",
+     "accepted": [
+      "slept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 slept。句意：她睡了几小时。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "drink",
+   "base": "drink",
+   "past": [
+    "drank"
+   ],
+   "pastParticiple": [
+    "drunk"
+   ],
+   "phonetics": {
+    "base": "/driŋk/",
+    "pp": "/drʌŋk/"
+   },
+   "meaningZh": "饮料，酒；喝，喝酒",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Tom drank the entire bottle of wine by himself.",
+     "zh": "汤姆独自喝了一整瓶酒。",
+     "form": "past"
+    },
+    {
+     "en": "I've just eaten some sushi and drunk a beer.",
+     "zh": "我剛才吃了壽司喝了啤酒。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I think that I ___ too much.",
+     "hint": "drink",
+     "answer": "drank",
+     "accepted": [
+      "drank"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 drank。句意：我想我喝得太多了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom got ___ with his friends in the park.",
+     "hint": "drink",
+     "answer": "drunk",
+     "accepted": [
+      "drunk"
+     ],
+     "form": "pp",
+     "explanationZh": "got 后面用过去分词 drunk。句意：汤姆和他的朋友们在公园喝醉了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I didn't know he ___ so much.",
+     "hint": "drink",
+     "answer": "drank",
+     "accepted": [
+      "drank"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 drank。句意：我不知道他喝那么多酒。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "ride",
+   "base": "ride",
+   "past": [
+    "rode"
+   ],
+   "pastParticiple": [
+    "ridden"
+   ],
+   "phonetics": {
+    "base": "/raid/"
+   },
+   "meaningZh": "骑马，乘坐；骑，压迫",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ a horse for the first time yesterday.",
+     "hint": "ride",
+     "answer": "rode",
+     "accepted": [
+      "rode"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 rode。句意：昨天我第一次骑了马。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "shoe",
+   "base": "shoe",
+   "past": [
+    "shod"
+   ],
+   "pastParticiple": [
+    "shod"
+   ],
+   "phonetics": {
+    "base": "/ʃu:/",
+    "past": "/ʃɔd/",
+    "pp": "/ʃɔd/"
+   },
+   "meaningZh": "鞋，靴；为马钉蹄铁",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "mistake",
+   "base": "mistake",
+   "past": [
+    "mistook"
+   ],
+   "pastParticiple": [
+    "mistaken"
+   ],
+   "phonetics": {
+    "base": "/mis'teik/",
+    "pp": "/mis'teikən/"
+   },
+   "meaningZh": "错误，误会；犯错，误认",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ me for an Englishman.",
+     "hint": "mistake",
+     "answer": "mistook",
+     "accepted": [
+      "mistook"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 mistook。句意：他误认为我是一个英国人。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "To put it bluntly, he's ___.",
+     "hint": "mistake",
+     "answer": "mistaken",
+     "accepted": [
+      "mistaken"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 mistaken。句意：坦率地说，他错了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "They ___ him for his brother.",
+     "hint": "mistake",
+     "answer": "mistook",
+     "accepted": [
+      "mistook"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 mistook。句意：他们错把他当成他的兄弟。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "wake",
+   "base": "wake",
+   "past": [
+    "woke"
+   ],
+   "pastParticiple": [
+    "woken"
+   ],
+   "phonetics": {
+    "base": "/weik/"
+   },
+   "meaningZh": "叫醒，激发；醒来，醒着",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "We woke up very early in order to see the sunrise.",
+     "zh": "我们起得很早为了看到日出。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ up with a headache this morning.",
+     "hint": "wake",
+     "answer": "woke",
+     "accepted": [
+      "woke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 woke。句意：今天早晨被头给疼醒了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "It's much better to be ___ by the birds than by an alarm.",
+     "hint": "wake",
+     "answer": "woken",
+     "accepted": [
+      "woken"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 woken。句意：被闹钟唤醒没有被鸟唤醒的好。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ up when the telephone rang.",
+     "hint": "wake",
+     "answer": "woke",
+     "accepted": [
+      "woke"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 woke。句意：当电话铃响的时候，汤姆醒了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "swim",
+   "base": "swim",
+   "past": [
+    "swam"
+   ],
+   "pastParticiple": [
+    "swum"
+   ],
+   "phonetics": {
+    "base": "/swim/"
+   },
+   "meaningZh": "游泳，漂浮；游，浸",
+   "level": "A1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "We swam in the lake.",
+     "zh": "我们在湖里游了泳。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ until he could swim no more.",
+     "hint": "swim",
+     "answer": "swam",
+     "accepted": [
+      "swam"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 swam。句意：他游到不能游为止。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom and Mary ___ together every morning.",
+     "hint": "swim",
+     "answer": "swam",
+     "accepted": [
+      "swam"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 swam。句意：湯姆和瑪莉每天早上都一起游泳。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "pen",
+   "base": "pen",
+   "past": [
+    "penned",
+    "pent"
+   ],
+   "pastParticiple": [
+    "penned"
+   ],
+   "phonetics": {
+    "base": "/pen/",
+    "past": "/pend/",
+    "pp": "/pend/"
+   },
+   "meaningZh": "钢笔，笔；写，关入栏中",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "spell",
+   "base": "spell",
+   "past": [
+    "spelt"
+   ],
+   "pastParticiple": [
+    "spelt"
+   ],
+   "phonetics": {
+    "base": "/spel/"
+   },
+   "meaningZh": "符咒，魅力；拼写，拼成",
+   "level": "A1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "hold",
+   "base": "hold",
+   "past": [
+    "held"
+   ],
+   "pastParticiple": [
+    "held"
+   ],
+   "phonetics": {
+    "base": "/həuld/",
+    "past": "/held/",
+    "pp": "/held/"
+   },
+   "meaningZh": "把握，把持力；保存，握住",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Tom and Mary admired the scenery as they held hands.",
+     "zh": "汤姆和玛丽手牵着手，一起欣赏风景。",
+     "form": "past"
+    },
+    {
+     "en": "The conference is to be held in Tokyo the day after tomorrow.",
+     "zh": "会议将在后天于东京举行。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ on firmly to the branch.",
+     "hint": "hold",
+     "answer": "held",
+     "accepted": [
+      "held"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 held。句意：他紧紧抓住树枝。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He was ___ in captivity.",
+     "hint": "hold",
+     "answer": "held",
+     "accepted": [
+      "held"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 held。句意：他被囚禁了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ my breath and waited.",
+     "hint": "hold",
+     "answer": "held",
+     "accepted": [
+      "held"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 held。句意：我屏住了呼吸等待着。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "lead",
+   "base": "lead",
+   "past": [
+    "led"
+   ],
+   "pastParticiple": [
+    "led"
+   ],
+   "phonetics": {
+    "base": "/li:d. led/",
+    "past": "/led/",
+    "pp": "/led/"
+   },
+   "meaningZh": "铅，铅条；引导，带领",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ a hard life after that.",
+     "hint": "lead",
+     "answer": "led",
+     "accepted": [
+      "led"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 led。句意：自那以后他便过起了艰难的生活。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "hit",
+   "base": "hit",
+   "past": [
+    "hit"
+   ],
+   "pastParticiple": [
+    "hit"
+   ],
+   "phonetics": {
+    "base": "/hit/",
+    "past": "/hit/",
+    "pp": "/hit/"
+   },
+   "meaningZh": "打击，打；碰撞，打中",
+   "level": "A2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "I tried to hit Tom, but he ducked.",
+     "zh": "我要去打汤姆，但是他避开了。",
+     "form": "past"
+    },
+    {
+     "en": "I almost got hit by a truck.",
+     "zh": "我差点被卡车撞到。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Every one of her songs was a ___.",
+     "hint": "hit",
+     "answer": "hit",
+     "accepted": [
+      "hit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hit。句意：她的每首歌都长期备受欢迎。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Have you ever been ___ by a car?",
+     "hint": "hit",
+     "answer": "hit",
+     "accepted": [
+      "hit"
+     ],
+     "form": "pp",
+     "explanationZh": "been 后面用过去分词 hit。句意：你被车撞过吗?"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Every one of his songs was a ___.",
+     "hint": "hit",
+     "answer": "hit",
+     "accepted": [
+      "hit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hit。句意：他的每首歌都长期备受欢迎。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "catch",
+   "base": "catch",
+   "past": [
+    "caught"
+   ],
+   "pastParticiple": [
+    "caught"
+   ],
+   "phonetics": {
+    "base": "/kætʃ/",
+    "past": "/kɒ:t/",
+    "pp": "/kɒ:t/"
+   },
+   "meaningZh": "捕捉，陷阱；赶上，感染",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "A fox isn't caught twice in the same snare.",
+     "zh": "一只狐狸不会两次掉入同一个陷阱里。",
+     "form": "past"
+    },
+    {
+     "en": "Japan has caught up with America in some fields.",
+     "zh": "日本在某些领域赶上了美国。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The child ___ the cat by the tail.",
+     "hint": "catch",
+     "answer": "caught",
+     "accepted": [
+      "caught"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 caught。句意：孩子抓住了猫的尾巴。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Ouch! My finger got ___ in the door.",
+     "hint": "catch",
+     "answer": "caught",
+     "accepted": [
+      "caught"
+     ],
+     "form": "pp",
+     "explanationZh": "got 后面用过去分词 caught。句意：好痛！被门夹到手指了！"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The fish he ___ yesterday is still alive.",
+     "hint": "catch",
+     "answer": "caught",
+     "accepted": [
+      "caught"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 caught。句意：他昨天抓住的鱼一直还活着。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "deal",
+   "base": "deal",
+   "past": [
+    "dealt"
+   ],
+   "pastParticiple": [
+    "dealt"
+   ],
+   "phonetics": {
+    "base": "/di:l/"
+   },
+   "meaningZh": "交易，协定；处理，应付",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I've ___ with this store for years.",
+     "hint": "deal",
+     "answer": "dealt",
+     "accepted": [
+      "dealt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dealt。句意：我数年来都和这家商店做生意。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "rise",
+   "base": "rise",
+   "past": [
+    "rose"
+   ],
+   "pastParticiple": [
+    "risen"
+   ],
+   "phonetics": {
+    "base": "/raiz/",
+    "past": "/rəuz/",
+    "pp": "/'rizən/"
+   },
+   "meaningZh": "上升，增加；升起，起身",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She has a ___ in her hand.",
+     "hint": "rise",
+     "answer": "rose",
+     "accepted": [
+      "rose"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 rose。句意：她手里拿着一朵玫瑰。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The river's water level has ___.",
+     "hint": "rise",
+     "answer": "risen",
+     "accepted": [
+      "risen"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 risen。句意：河的水位上升了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The girl brought me a red and a white ___.",
+     "hint": "rise",
+     "answer": "rose",
+     "accepted": [
+      "rose"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 rose。句意：女孩给了我一枝红玫瑰和一枝白玫瑰。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "fight",
+   "base": "fight",
+   "past": [
+    "fought"
+   ],
+   "pastParticiple": [
+    "fought"
+   ],
+   "phonetics": {
+    "base": "/fait/"
+   },
+   "meaningZh": "打架，争吵；对抗",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He fought against racial discrimination.",
+     "zh": "他反对种族歧视。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "They ___ for the sake of their country.",
+     "hint": "fight",
+     "answer": "fought",
+     "accepted": [
+      "fought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fought。句意：他们为祖国而战斗。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The two teams ___ very hard.",
+     "hint": "fight",
+     "answer": "fought",
+     "accepted": [
+      "fought"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fought。句意：两队打了场硬仗。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "throw",
+   "base": "throw",
+   "past": [
+    "threw"
+   ],
+   "pastParticiple": [
+    "thrown"
+   ],
+   "phonetics": {
+    "base": "/θrəu/"
+   },
+   "meaningZh": "投，掷；丢，抛",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I threw away my shoes.",
+     "zh": "我把自己的鞋子扔掉了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ away a bunch of old letters.",
+     "hint": "throw",
+     "answer": "threw",
+     "accepted": [
+      "threw"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 threw。句意：他扔了很多旧信件。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ a stone at the bird.",
+     "hint": "throw",
+     "answer": "threw",
+     "accepted": [
+      "threw"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 threw。句意：我扔了块石头打向鸟儿。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "shake",
+   "base": "shake",
+   "past": [
+    "shook"
+   ],
+   "pastParticiple": [
+    "shaken"
+   ],
+   "phonetics": {
+    "base": "/ʃeik/",
+    "pp": "/'ʃeikən/"
+   },
+   "meaningZh": "摇动，震动；动摇，使震动",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "The young man put out his hand and I shook it.",
+     "zh": "年轻人伸出他的手，接着我和他握了手。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ hands with his friend.",
+     "hint": "shake",
+     "answer": "shook",
+     "accepted": [
+      "shook"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shook。句意：他和他的朋友握手。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The buildings ___ in the earthquake.",
+     "hint": "shake",
+     "answer": "shook",
+     "accepted": [
+      "shook"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shook。句意：建筑物在地震中摇晃。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "dream",
+   "base": "dream",
+   "past": [
+    "dreamed",
+    "dreamt"
+   ],
+   "pastParticiple": [
+    "dreamed",
+    "dreamt"
+   ],
+   "phonetics": {
+    "base": "/dri:m/"
+   },
+   "meaningZh": "梦，空想；做梦，想象",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Have you ever dreamed about me?",
+     "zh": "你梦见过我吗？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ that she was a princess.",
+     "hint": "dream",
+     "answer": "dreamed",
+     "accepted": [
+      "dreamed",
+      "dreamt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dreamed。句意：她梦见她是一个公主。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ of being a hero.",
+     "hint": "dream",
+     "answer": "dreamed",
+     "accepted": [
+      "dreamed",
+      "dreamt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dreamed。句意：他梦想着成为一名英雄。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "beat",
+   "base": "beat",
+   "past": [
+    "beat"
+   ],
+   "pastParticiple": [
+    "beaten"
+   ],
+   "phonetics": {
+    "base": "/bi:t/",
+    "past": "/bi:t/",
+    "pp": "/'bi:tn/"
+   },
+   "meaningZh": "心跳(声)，打；拍打，打败",
+   "level": "A2",
+   "pattern": "AAB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Don't ___ about the bush.",
+     "hint": "beat",
+     "answer": "beat",
+     "accepted": [
+      "beat"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 beat。句意：不要拐彎抹角。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Don't ___ around the bush.",
+     "hint": "beat",
+     "answer": "beat",
+     "accepted": [
+      "beat"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 beat。句意：不要拐彎抹角。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAB"
+   ]
+  },
+  {
+   "id": "bear",
+   "base": "bear",
+   "past": [
+    "bore"
+   ],
+   "pastParticiple": [
+    "born"
+   ],
+   "phonetics": {
+    "base": "/bєə/",
+    "past": "/bɒ:/",
+    "pp": "/bɒ:n/"
+   },
+   "meaningZh": "熊；忍受，支承",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "That house is the place where I was born.",
+     "zh": "那房子是我出生的地方。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I know that Tom was ___ in Boston.",
+     "hint": "bear",
+     "answer": "born",
+     "accepted": [
+      "born"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 born。句意：我知道湯姆在波士頓出生。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "This is the town where he was ___.",
+     "hint": "bear",
+     "answer": "born",
+     "accepted": [
+      "born"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 born。句意：这是他出生的城市。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "wind",
+   "base": "wind",
+   "past": [
+    "winded",
+    "wound"
+   ],
+   "pastParticiple": [
+    "wound"
+   ],
+   "phonetics": {
+    "base": "/wind/",
+    "past": "/wu:nd/",
+    "pp": "/wu:nd/"
+   },
+   "meaningZh": "风，气息；使通风，嗅出",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom was bleeding heavily from a gunshot ___.",
+     "hint": "wind",
+     "answer": "wound",
+     "accepted": [
+      "wound"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wound。句意：汤姆的枪伤伤口导致了大出血。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He cleansed the ___ before putting on a bandage.",
+     "hint": "wind",
+     "answer": "wound",
+     "accepted": [
+      "wound"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wound。句意：他先清洗了伤口，再绑上绷带。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "hurt",
+   "base": "hurt",
+   "past": [
+    "hurt"
+   ],
+   "pastParticiple": [
+    "hurt"
+   ],
+   "phonetics": {
+    "base": "/hə:t/",
+    "past": "/hə:t/",
+    "pp": "/hə:t/"
+   },
+   "meaningZh": "伤害，创伤；(使)伤心，危害",
+   "level": "A2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "She hurt her foot when she fell off her bicycle.",
+     "zh": "她在从自行车上摔下来时伤到了脚。",
+     "form": "past"
+    },
+    {
+     "en": "A hundred people were hurt in a train wreck.",
+     "zh": "一百多个人在一个火车事故中受了伤。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I don't want to ___ his feelings.",
+     "hint": "hurt",
+     "answer": "hurt",
+     "accepted": [
+      "hurt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hurt。句意：我並不想傷害他的感情。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Please be careful not to get ___.",
+     "hint": "hurt",
+     "answer": "hurt",
+     "accepted": [
+      "hurt"
+     ],
+     "form": "pp",
+     "explanationZh": "get 后面用过去分词 hurt。句意：请小心不要受伤了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I wonder if I ___ Tom's feelings.",
+     "hint": "hurt",
+     "answer": "hurt",
+     "accepted": [
+      "hurt"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hurt。句意：我不知道我是不是伤害了汤姆的感情。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "speed",
+   "base": "speed",
+   "past": [
+    "sped"
+   ],
+   "pastParticiple": [
+    "speeded"
+   ],
+   "phonetics": {
+    "base": "/spi:d/"
+   },
+   "meaningZh": "速率，速度；加速，超速",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "hide",
+   "base": "hide",
+   "past": [
+    "hid"
+   ],
+   "pastParticiple": [
+    "hidden"
+   ],
+   "phonetics": {
+    "base": "/haid/",
+    "pp": "/'hidn/"
+   },
+   "meaningZh": "兽皮，迹象；藏，隐瞒",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "He hid it behind the door.",
+     "zh": "他把它藏在了门后。",
+     "form": "past"
+    },
+    {
+     "en": "I think that Liszt's \"Forgotten Waltz No.3\" is a hidden masterpiece.",
+     "zh": "我觉得李斯特的《被遗忘的圆舞曲第三首》是个被埋没的名曲。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ himself behind a large rock.",
+     "hint": "hide",
+     "answer": "hid",
+     "accepted": [
+      "hid"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hid。句意：他藏到一个大石头后面了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "How much money do you have ___ under your bed?",
+     "hint": "hide",
+     "answer": "hidden",
+     "accepted": [
+      "hidden"
+     ],
+     "form": "pp",
+     "explanationZh": "have 后面用过去分词 hidden。句意：你在你的床下面藏了多少钱？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ in the tall grass.",
+     "hint": "hide",
+     "answer": "hid",
+     "accepted": [
+      "hid"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hid。句意：我躲在高草丛里了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "ring",
+   "base": "ring",
+   "past": [
+    "rang"
+   ],
+   "pastParticiple": [
+    "rung"
+   ],
+   "phonetics": {
+    "base": "/riŋ/",
+    "pp": "/rʌŋ/"
+   },
+   "meaningZh": "环，环形物；包围，套住",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "I was in the bath when the phone rang.",
+     "zh": "在我洗澡的时候，电话响了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I was watching TV when the phone ___.",
+     "hint": "ring",
+     "answer": "rang",
+     "accepted": [
+      "rang"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 rang。句意：电话响的时候，我在看电视。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The bell hasn't ___ yet.",
+     "hint": "ring",
+     "answer": "rung",
+     "accepted": [
+      "rung"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 rung。句意：钟还没响。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "When the phone ___, I was watching TV.",
+     "hint": "ring",
+     "answer": "rang",
+     "accepted": [
+      "rang"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 rang。句意：电话响的时候，我在看电视。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "feed",
+   "base": "feed",
+   "past": [
+    "fed"
+   ],
+   "pastParticiple": [
+    "fed"
+   ],
+   "phonetics": {
+    "base": "/fi:d/",
+    "past": "/fed/",
+    "pp": "/fed/"
+   },
+   "meaningZh": "饲料，一餐；喂，饲养",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Have you already fed the horses?",
+     "zh": "你喂过马了吗？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I'm ___ up with eating in restaurants.",
+     "hint": "feed",
+     "answer": "fed",
+     "accepted": [
+      "fed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fed。句意：我受夠了在餐館吃飯。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The Amazon is ___ by a large number of tributaries.",
+     "hint": "feed",
+     "answer": "fed",
+     "accepted": [
+      "fed"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 fed。句意：亚马逊河有很多支流。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I'm ___ up with this weather.",
+     "hint": "feed",
+     "answer": "fed",
+     "accepted": [
+      "fed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fed。句意：我受够了这天气。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "blow",
+   "base": "blow",
+   "past": [
+    "blew"
+   ],
+   "pastParticiple": [
+    "blown"
+   ],
+   "phonetics": {
+    "base": "/bləu/",
+    "pp": "/bləun/"
+   },
+   "meaningZh": "吹，打击；风吹，吹响",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "Immediately after it caught fire, the chemical factory blew up.",
+     "zh": "化学工厂一着火就爆炸了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ out all the candles on the cake.",
+     "hint": "blow",
+     "answer": "blew",
+     "accepted": [
+      "blew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 blew。句意：汤姆吹灭了蛋糕上的所有蜡烛。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She had her hat ___ off by the wind.",
+     "hint": "blow",
+     "answer": "blown",
+     "accepted": [
+      "blown"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 blown。句意：她的帽子被风吹掉了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Part of the roof ___ off.",
+     "hint": "blow",
+     "answer": "blew",
+     "accepted": [
+      "blew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 blew。句意：屋頂有一部分被刮走了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "burn",
+   "base": "burn",
+   "past": [
+    "burned"
+   ],
+   "pastParticiple": [
+    "burnt"
+   ],
+   "phonetics": {
+    "base": "/bə:n/",
+    "pp": "/bə:nt/"
+   },
+   "meaningZh": "烧，烧毁；燃烧，发热",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "The potato was so hot that it burned my mouth.",
+     "zh": "土豆太热，以至于烫到了我的嘴。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Ten houses were ___ down.",
+     "hint": "burn",
+     "answer": "burned",
+     "accepted": [
+      "burned"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 burned。句意：十間房屋被燒毀了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Three bulbs have ___ out.",
+     "hint": "burn",
+     "answer": "burned",
+     "accepted": [
+      "burned"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 burned。句意：三个灯泡烧坏了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "shut",
+   "base": "shut",
+   "past": [
+    "shut"
+   ],
+   "pastParticiple": [
+    "shut"
+   ],
+   "phonetics": {
+    "base": "/ʃʌʃ/",
+    "past": "/ʃʌʃ/",
+    "pp": "/ʃʌʃ/"
+   },
+   "meaningZh": "关闭；关上，闭起",
+   "level": "A2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "Just pull the door shut. It'll lock by itself.",
+     "zh": "只要推门就好了。它自己会锁上的。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "May I trouble you to ___ the window?",
+     "hint": "shut",
+     "answer": "shut",
+     "accepted": [
+      "shut"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shut。句意：可以麻烦你把窗关了吗？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Keep your mouth ___ and your eyes open.",
+     "hint": "shut",
+     "answer": "shut",
+     "accepted": [
+      "shut"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shut。句意：闭嘴看着。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "steal",
+   "base": "steal",
+   "past": [
+    "stole"
+   ],
+   "pastParticiple": [
+    "stolen"
+   ],
+   "phonetics": {
+    "base": "/sti:l/",
+    "past": "/stəul/",
+    "pp": "/'stəulən/"
+   },
+   "meaningZh": "剽窃，偷偷地做",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "My camera was stolen on the train.",
+     "zh": "我的照相机在火车上被偷了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Someone ___ my wallet on the train.",
+     "hint": "steal",
+     "answer": "stole",
+     "accepted": [
+      "stole"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stole。句意：有人在火车上偷了我的钱包。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He accused me of having ___ his watch.",
+     "hint": "steal",
+     "answer": "stolen",
+     "accepted": [
+      "stolen"
+     ],
+     "form": "pp",
+     "explanationZh": "having 后面用过去分词 stolen。句意：他指控我偷了他的手表。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "That man ___ my wallet.",
+     "hint": "steal",
+     "answer": "stole",
+     "accepted": [
+      "stole"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stole。句意：那男人偷了我的钱包。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "wet",
+   "base": "wet",
+   "past": [
+    "wet"
+   ],
+   "pastParticiple": [
+    "wet"
+   ],
+   "phonetics": {
+    "base": "/wet/",
+    "past": "/wet/",
+    "pp": "/wet/"
+   },
+   "meaningZh": "湿气，潮湿；湿的，潮的",
+   "level": "A2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "The weather was not only cold, but also wet.",
+     "zh": "天气又冷又湿。",
+     "form": "past"
+    },
+    {
+     "en": "She got wet to the skin.",
+     "zh": "她渾身濕透了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Don't tell anyone that I ___ the bed.",
+     "hint": "wet",
+     "answer": "wet",
+     "accepted": [
+      "wet"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wet。句意：别告诉任何人我尿床了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I don't mind if I get ___.",
+     "hint": "wet",
+     "answer": "wet",
+     "accepted": [
+      "wet"
+     ],
+     "form": "pp",
+     "explanationZh": "get 后面用过去分词 wet。句意：我不介意被弄濕。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He dried his ___ clothes by the fire.",
+     "hint": "wet",
+     "answer": "wet",
+     "accepted": [
+      "wet"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wet。句意：他在火旁烘干他的湿衣服。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "smell",
+   "base": "smell",
+   "past": [
+    "smelled"
+   ],
+   "pastParticiple": [
+    "smelt"
+   ],
+   "phonetics": {
+    "base": "/smel/",
+    "pp": "/smelt/"
+   },
+   "meaningZh": "味道，气味；闻，探出",
+   "level": "A2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The room ___ of tobacco.",
+     "hint": "smell",
+     "answer": "smelled",
+     "accepted": [
+      "smelled"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 smelled。句意：房里有股烟味。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The room ___ of tobacco.",
+     "hint": "smell",
+     "answer": "smelled",
+     "accepted": [
+      "smelled"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 smelled。句意：房里闻起来有股烟味。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "lend",
+   "base": "lend",
+   "past": [
+    "lent"
+   ],
+   "pastParticiple": [
+    "lent"
+   ],
+   "phonetics": {
+    "base": "/lend/",
+    "past": "/lent/",
+    "pp": "/lent/"
+   },
+   "meaningZh": "借，贷款给；贷款",
+   "level": "A2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ my friend some money.",
+     "hint": "lend",
+     "answer": "lent",
+     "accepted": [
+      "lent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lent。句意：我借给了朋友一些钱。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ him a CD.",
+     "hint": "lend",
+     "answer": "lent",
+     "accepted": [
+      "lent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 lent。句意：我借给他一盘CD。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "set",
+   "base": "set",
+   "past": [
+    "set"
+   ],
+   "pastParticiple": [
+    "set"
+   ],
+   "phonetics": {
+    "base": "/set/",
+    "past": "/set/",
+    "pp": "/set/"
+   },
+   "meaningZh": "日落，同伙；放，安置",
+   "level": "B1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "You should set a good example to your children.",
+     "zh": "你应该给你的孩子们树立好的榜样。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "We ___ a trap to catch a fox.",
+     "hint": "set",
+     "answer": "set",
+     "accepted": [
+      "set"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 set。句意：我们设了个陷阱来抓狐狸。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The diamond was ___ in a gold ring.",
+     "hint": "set",
+     "answer": "set",
+     "accepted": [
+      "set"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 set。句意：钻石被镶在一个金戒指上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She ___ out on a trip last week.",
+     "hint": "set",
+     "answer": "set",
+     "accepted": [
+      "set"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 set。句意：她上週去旅行了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "prove",
+   "base": "prove",
+   "past": [
+    "proved"
+   ],
+   "pastParticiple": [
+    "proved",
+    "proven"
+   ],
+   "phonetics": {
+    "base": "/pru:v/"
+   },
+   "meaningZh": "证明，查验；证明是",
+   "level": "B1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "A connection between personality and blood type has not been scientifically ___.",
+     "hint": "prove",
+     "answer": "proven",
+     "accepted": [
+      "proved",
+      "proven"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 proven。句意：科学上，血型和性格的关联性没有被证明。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "shoot",
+   "base": "shoot",
+   "past": [
+    "shot"
+   ],
+   "pastParticiple": [
+    "shot"
+   ],
+   "phonetics": {
+    "base": "/ʃu:t/",
+    "past": "/ʃɒt/",
+    "pp": "/ʃɒt/"
+   },
+   "meaningZh": "射击，狩猎；射中，损毁",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I shot the horse because it had trouble breathing.",
+     "zh": "我枪杀了那匹马，因为他已呼吸困难。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ an arrow at the deer.",
+     "hint": "shoot",
+     "answer": "shot",
+     "accepted": [
+      "shot"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shot。句意：他射了鹿一箭。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "My friend was ___.",
+     "hint": "shoot",
+     "answer": "shot",
+     "accepted": [
+      "shot"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 shot。句意：我的一位朋友被枪杀。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The hunter ___ and killed the fox.",
+     "hint": "shoot",
+     "answer": "shot",
+     "accepted": [
+      "shot"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shot。句意：猎人射死了狐狸。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "lay",
+   "base": "lay",
+   "past": [
+    "laid"
+   ],
+   "pastParticiple": [
+    "laid"
+   ],
+   "phonetics": {
+    "base": "/lei/",
+    "past": "/leid/",
+    "pp": "/leid/"
+   },
+   "meaningZh": "放置，产；下蛋，打赌",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Many workers were ___ off at that plant.",
+     "hint": "lay",
+     "answer": "laid",
+     "accepted": [
+      "laid"
+     ],
+     "form": "pp",
+     "explanationZh": "were 后面用过去分词 laid。句意：那个工厂开除了很多工人。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "hang",
+   "base": "hang",
+   "past": [
+    "hung"
+   ],
+   "pastParticiple": [
+    "hung"
+   ],
+   "phonetics": {
+    "base": "/hæŋ/",
+    "past": "/hʌŋ/",
+    "pp": "/hʌŋ/"
+   },
+   "meaningZh": "悬挂，诀窍；附着，装饰",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He hung a lamp from the ceiling.",
+     "zh": "他把一盏灯挂在了天花板上。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ the shirt on the coat hanger.",
+     "hint": "hang",
+     "answer": "hung",
+     "accepted": [
+      "hung"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hung。句意：我把襯衣掛在了衣架上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "His pictures were ___ on the wall.",
+     "hint": "hang",
+     "answer": "hung",
+     "accepted": [
+      "hung"
+     ],
+     "form": "pp",
+     "explanationZh": "were 后面用过去分词 hung。句意：他的画被悬挂在墙上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I ___ my hat on the peg.",
+     "hint": "hang",
+     "answer": "hung",
+     "accepted": [
+      "hung"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 hung。句意：我把我的帽子掛在掛鉤上。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "stick",
+   "base": "stick",
+   "past": [
+    "stuck"
+   ],
+   "pastParticiple": [
+    "stuck"
+   ],
+   "phonetics": {
+    "base": "/stik/",
+    "past": "/stʌk/",
+    "pp": "/stʌk/"
+   },
+   "meaningZh": "棍，棒；插进，刺入",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "You've got something stuck in your teeth.",
+     "zh": "牙齿卡了点东西。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ a fork in my arm.",
+     "hint": "stick",
+     "answer": "stuck",
+     "accepted": [
+      "stuck"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stuck。句意：湯姆用叉子戳我的手臂。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Some chewing gum was ___ to the sole of Tom's shoe.",
+     "hint": "stick",
+     "answer": "stuck",
+     "accepted": [
+      "stuck"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 stuck。句意：汤姆的鞋底粘了口香糖。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You have something ___ in your teeth.",
+     "hint": "stick",
+     "answer": "stuck",
+     "accepted": [
+      "stuck"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 stuck。句意：牙齿卡了点东西。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "spread",
+   "base": "spread",
+   "past": [
+    "spread"
+   ],
+   "pastParticiple": [
+    "spread"
+   ],
+   "phonetics": {
+    "base": "/spred/",
+    "past": "/spred/",
+    "pp": "/spred/"
+   },
+   "meaningZh": "传播，散布；双唇展开的，伸展的",
+   "level": "B1",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ the butter on the bread.",
+     "hint": "spread",
+     "answer": "spread",
+     "accepted": [
+      "spread"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spread。句意：她把奶油塗在麵包上。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The news of his death ___ around.",
+     "hint": "spread",
+     "answer": "spread",
+     "accepted": [
+      "spread"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 spread。句意：他去世的消息傳遍各地。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "string",
+   "base": "string",
+   "past": [
+    "strung"
+   ],
+   "pastParticiple": [
+    "strung"
+   ],
+   "phonetics": {
+    "base": "/striŋ/",
+    "past": "/strʌŋ/",
+    "pp": "/strʌŋ/"
+   },
+   "meaningZh": "线，细绳；串起，成串",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "bend",
+   "base": "bend",
+   "past": [
+    "bent"
+   ],
+   "pastParticiple": [
+    "bent"
+   ],
+   "phonetics": {
+    "base": "/bend/",
+    "past": "/bent/",
+    "pp": "/bent/"
+   },
+   "meaningZh": "变弯曲，屈服；使弯曲，使屈服",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ over backward to please his wife.",
+     "hint": "bend",
+     "answer": "bent",
+     "accepted": [
+      "bent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bent。句意：他竭尽全力地讨好他老婆。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ down and picked up a handful of sand.",
+     "hint": "bend",
+     "answer": "bent",
+     "accepted": [
+      "bent"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bent。句意：汤姆弯下腰，捧起了一把沙子。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "quit",
+   "base": "quit",
+   "past": [
+    "quit"
+   ],
+   "pastParticiple": [
+    "quit"
+   ],
+   "phonetics": {
+    "base": "/kwit/",
+    "past": "/kwit/",
+    "pp": "/kwit/"
+   },
+   "meaningZh": "离开，辞职；放弃，使解除",
+   "level": "B1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "He quit smoking for the sake of his health.",
+     "zh": "他为了健康，戒烟了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Do you want to know why I ___?",
+     "hint": "quit",
+     "answer": "quit",
+     "accepted": [
+      "quit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 quit。句意：您想知道为什么我要离开吗？"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I would rather ___ than work under him.",
+     "hint": "quit",
+     "answer": "quit",
+     "accepted": [
+      "quit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 quit。句意：与其让我在他手下干，我宁愿辞职。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "sink",
+   "base": "sink",
+   "past": [
+    "sank"
+   ],
+   "pastParticiple": [
+    "sunk",
+    "sunken"
+   ],
+   "phonetics": {
+    "base": "/siŋk/",
+    "pp": "/sʌŋk/"
+   },
+   "meaningZh": "藏垢的场所，沟渠；下沉，沉没",
+   "level": "B1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "They ___ ten enemy ships.",
+     "hint": "sink",
+     "answer": "sank",
+     "accepted": [
+      "sank"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 sank。句意：他们使10艘敌船沉了"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "freeze",
+   "base": "freeze",
+   "past": [
+    "froze"
+   ],
+   "pastParticiple": [
+    "frozen"
+   ],
+   "phonetics": {
+    "base": "/fri:z/",
+    "pp": "/'frəuzn/"
+   },
+   "meaningZh": "冻结，冷冻；使结冰，使冻住",
+   "level": "B1",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "We were nearly frozen to death.",
+     "zh": "我们几乎被冻死了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The weather was so cold that the lake ___ over.",
+     "hint": "freeze",
+     "answer": "froze",
+     "accepted": [
+      "froze"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 froze。句意：天冷得足以让湖结冰。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The meat is ___.",
+     "hint": "freeze",
+     "answer": "frozen",
+     "accepted": [
+      "frozen"
+     ],
+     "form": "pp",
+     "explanationZh": "is 后面用过去分词 frozen。句意：肉冻住了。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "The lake was ___.",
+     "hint": "freeze",
+     "answer": "frozen",
+     "accepted": [
+      "frozen"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 frozen。句意：湖冻冰了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "bite",
+   "base": "bite",
+   "past": [
+    "bit"
+   ],
+   "pastParticiple": [
+    "bit"
+   ],
+   "phonetics": {
+    "base": "/bait/",
+    "past": "/bit/",
+    "pp": "/bit/"
+   },
+   "meaningZh": "咬，一口；刺痛，穿透",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "Can you tell us a bit more about that?",
+     "zh": "能再告诉我一点吗？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She has a ___ of a bad temper.",
+     "hint": "bite",
+     "answer": "bit",
+     "accepted": [
+      "bit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bit。句意：她脾气有点坏。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I don't care if it's a ___ cold.",
+     "hint": "bite",
+     "answer": "bit",
+     "accepted": [
+      "bit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bit。句意：稍微冷点儿不要紧。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "shine",
+   "base": "shine",
+   "past": [
+    "shone"
+   ],
+   "pastParticiple": [
+    "shone"
+   ],
+   "phonetics": {
+    "base": "/ʃain/"
+   },
+   "meaningZh": "光泽，阳光；使发光",
+   "level": "B1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "upset",
+   "base": "upset",
+   "past": [
+    "upset"
+   ],
+   "pastParticiple": [
+    "upset"
+   ],
+   "phonetics": {
+    "base": "/ʌp'set/",
+    "past": "/ʌp'set/",
+    "pp": "/ʌp'set/"
+   },
+   "meaningZh": "弄翻的，混乱的；弄翻，颠覆",
+   "level": "B1",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom didn't seem to be very ___.",
+     "hint": "upset",
+     "answer": "upset",
+     "accepted": [
+      "upset"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 upset。句意：汤姆似乎没有很难过。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom knew that Mary was ___.",
+     "hint": "upset",
+     "answer": "upset",
+     "accepted": [
+      "upset"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 upset。句意：汤姆知道玛丽不高兴。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Don't get an ___ stomach by eating too much.",
+     "hint": "upset",
+     "answer": "upset",
+     "accepted": [
+      "upset"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 upset。句意：不要因为吃得太多而扰乱胃的正常消化。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "seek",
+   "base": "seek",
+   "past": [
+    "sought"
+   ],
+   "pastParticiple": [
+    "sought"
+   ],
+   "phonetics": {
+    "base": "/si:k/",
+    "past": "/sɒ:t/",
+    "pp": "/sɒ:t/"
+   },
+   "meaningZh": "寻求，寻找；搜索",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "arise",
+   "base": "arise",
+   "past": [
+    "arose"
+   ],
+   "pastParticiple": [
+    "arisen"
+   ],
+   "phonetics": {
+    "base": "/ə'raiz/"
+   },
+   "meaningZh": "站立，出现",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "A new difficulty has ___.",
+     "hint": "arise",
+     "answer": "arisen",
+     "accepted": [
+      "arisen"
+     ],
+     "form": "pp",
+     "explanationZh": "has 后面用过去分词 arisen。句意：出现了新困难。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "strike",
+   "base": "strike",
+   "past": [
+    "struck"
+   ],
+   "pastParticiple": [
+    "struck"
+   ],
+   "phonetics": {
+    "base": "/straik/",
+    "past": "/strʌk/",
+    "pp": "/strʌk/"
+   },
+   "meaningZh": "罢工，打击；打，撞击",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "I was struck by lightning.",
+     "zh": "我被雷劈了。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The typhoon ___ the Kanto district.",
+     "hint": "strike",
+     "answer": "struck",
+     "accepted": [
+      "struck"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 struck。句意：台风袭击了关东地区。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "His house was ___ by lightning.",
+     "hint": "strike",
+     "answer": "struck",
+     "accepted": [
+      "struck"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 struck。句意：他的房子遭到雷擊。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He ___ a match.",
+     "hint": "strike",
+     "answer": "struck",
+     "accepted": [
+      "struck"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 struck。句意：他劃了一根火柴。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "undertake",
+   "base": "undertake",
+   "past": [
+    "undertook"
+   ],
+   "pastParticiple": [
+    "undertaken"
+   ],
+   "phonetics": {
+    "base": "/.ʌndə'teik/"
+   },
+   "meaningZh": "试图，从事",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "tear",
+   "base": "tear",
+   "past": [
+    "tore"
+   ],
+   "pastParticiple": [
+    "torn"
+   ],
+   "phonetics": {
+    "base": "/tiə. tєə/",
+    "pp": "/tɒ:n/"
+   },
+   "meaningZh": "泪滴，眼泪；流泪，撕破",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [
+    {
+     "en": "The girl tore the cloth.",
+     "zh": "那个女孩把布撕了。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ the ticket to bits.",
+     "hint": "tear",
+     "answer": "tore",
+     "accepted": [
+      "tore"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 tore。句意：湯姆把票撕碎。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Nobody's going to shed any tears if that old building gets ___ down.",
+     "hint": "tear",
+     "answer": "torn",
+     "accepted": [
+      "torn"
+     ],
+     "form": "pp",
+     "explanationZh": "gets 后面用过去分词 torn。句意：没有人会为这个旧建筑物的拆除而落泪。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "She ___ the letter into pieces.",
+     "hint": "tear",
+     "answer": "tore",
+     "accepted": [
+      "tore"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 tore。句意：她把信成碎片。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "withdraw",
+   "base": "withdraw",
+   "past": [
+    "withdrew"
+   ],
+   "pastParticiple": [
+    "withdrawn"
+   ],
+   "phonetics": {
+    "base": "/wið'drɒ:/",
+    "pp": "/wið'drɔ:n/"
+   },
+   "meaningZh": "撤回，取回；撤退，离开",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Foreign investors ___ their money from America.",
+     "hint": "withdraw",
+     "answer": "withdrew",
+     "accepted": [
+      "withdrew"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 withdrew。句意：外国投资者从美国收回他们的钱。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "cast",
+   "base": "cast",
+   "past": [
+    "cast"
+   ],
+   "pastParticiple": [
+    "cast"
+   ],
+   "phonetics": {
+    "base": "/kɑ:st. kæst/",
+    "past": "/kɑ:st. kæst/",
+    "pp": "/kɑ:st. kæst/"
+   },
+   "meaningZh": "演员阵容，投掷；投，掷",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "slide",
+   "base": "slide",
+   "past": [
+    "slid"
+   ],
+   "pastParticiple": [
+    "slid"
+   ],
+   "phonetics": {
+    "base": "/slaid/"
+   },
+   "meaningZh": "滑，滑道；使滑动，偷偷放入",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "load",
+   "base": "load",
+   "past": [
+    "loaded"
+   ],
+   "pastParticiple": [
+    "laden",
+    "loaded"
+   ],
+   "phonetics": {
+    "base": "/ləud/",
+    "past": "/'ləudid/",
+    "pp": "/'ləudid/"
+   },
+   "meaningZh": "负荷，担子；装载，装填",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The old man ___ his mule with bags full of sand.",
+     "hint": "load",
+     "answer": "loaded",
+     "accepted": [
+      "loaded"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 loaded。句意：老人在骡子的背上放上了一个个装满了沙的袋子。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "input",
+   "base": "input",
+   "past": [
+    "input"
+   ],
+   "pastParticiple": [
+    "input"
+   ],
+   "phonetics": {
+    "base": "/'input/",
+    "past": "/'input/",
+    "pp": "/'input/"
+   },
+   "meaningZh": "输入，输入电路",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "bid",
+   "base": "bid",
+   "past": [
+    "bade"
+   ],
+   "pastParticiple": [
+    "bid"
+   ],
+   "phonetics": {
+    "base": "/bid/",
+    "pp": "/bid/"
+   },
+   "meaningZh": "出价；命令，吩咐",
+   "level": "B2",
+   "pattern": "ABA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "How much did you ___?",
+     "hint": "bid",
+     "answer": "bid",
+     "accepted": [
+      "bid"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 bid。句意：你出價多少？"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABA"
+   ]
+  },
+  {
+   "id": "dig",
+   "base": "dig",
+   "past": [
+    "dug"
+   ],
+   "pastParticiple": [
+    "dug"
+   ],
+   "phonetics": {
+    "base": "/dig/",
+    "past": "/dʌg/",
+    "pp": "/dʌg/"
+   },
+   "meaningZh": "挖，翻土；挖掘",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ a hole.",
+     "hint": "dig",
+     "answer": "dug",
+     "accepted": [
+      "dug"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dug。句意：他挖了一个洞。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "overcome",
+   "base": "overcome",
+   "past": [
+    "overcame"
+   ],
+   "pastParticiple": [
+    "overcome"
+   ],
+   "phonetics": {
+    "base": "/.əuvə'kʌm/",
+    "pp": "/.əuvə'kʌm/"
+   },
+   "meaningZh": "战胜，克服；得胜",
+   "level": "B2",
+   "pattern": "ABA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "How to ___ the high value of the yen is a big problem.",
+     "hint": "overcome",
+     "answer": "overcome",
+     "accepted": [
+      "overcome"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 overcome。句意：如何克服日元升高是个大问题。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABA"
+   ]
+  },
+  {
+   "id": "split",
+   "base": "split",
+   "past": [
+    "split"
+   ],
+   "pastParticiple": [
+    "split"
+   ],
+   "phonetics": {
+    "base": "/split/",
+    "past": "/split/",
+    "pp": "/split/"
+   },
+   "meaningZh": "劈开，裂片；劈开的",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Let's ___ the bill today.",
+     "hint": "split",
+     "answer": "split",
+     "accepted": [
+      "split"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 split。句意：今天我们AA制吧。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "sweep",
+   "base": "sweep",
+   "past": [
+    "swept"
+   ],
+   "pastParticiple": [
+    "swept"
+   ],
+   "phonetics": {
+    "base": "/swi:p/",
+    "past": "/swept/",
+    "pp": "/swept/"
+   },
+   "meaningZh": "扫除，打扫；掸去，猛拉",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "A cold front ___ over Europe.",
+     "hint": "sweep",
+     "answer": "swept",
+     "accepted": [
+      "swept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 swept。句意：一股寒流侵袭了欧洲。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "bet",
+   "base": "bet",
+   "past": [
+    "bet"
+   ],
+   "pastParticiple": [
+    "bet"
+   ],
+   "phonetics": {
+    "base": "/bet/",
+    "past": "/bet/",
+    "pp": "/bet/"
+   },
+   "meaningZh": "打赌，赌注",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I ___ he doesn't make it.",
+     "hint": "bet",
+     "answer": "bet",
+     "accepted": [
+      "bet"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bet。句意：我打赌他没搞定。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom made a ___ with Mary.",
+     "hint": "bet",
+     "answer": "bet",
+     "accepted": [
+      "bet"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bet。句意：湯姆跟瑪麗打了箇賭。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "rid",
+   "base": "rid",
+   "past": [
+    "rid"
+   ],
+   "pastParticiple": [
+    "rid"
+   ],
+   "phonetics": {
+    "base": "/rid/",
+    "past": "/rid/",
+    "pp": "/rid/"
+   },
+   "meaningZh": "免除，使获自由",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "I'm going to get rid of all this stuff.",
+     "zh": "我要摆脱这一切。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "You must get ___ of that bad habit.",
+     "hint": "rid",
+     "answer": "rid",
+     "accepted": [
+      "rid"
+     ],
+     "form": "pp",
+     "explanationZh": "get 后面用过去分词 rid。句意：你必须改掉这个坏习惯。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "I want to get ___ of it.",
+     "hint": "rid",
+     "answer": "rid",
+     "accepted": [
+      "rid"
+     ],
+     "form": "pp",
+     "explanationZh": "get 后面用过去分词 rid。句意：我想擺脫它。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "undergo",
+   "base": "undergo",
+   "past": [
+    "underwent"
+   ],
+   "pastParticiple": [
+    "undergone"
+   ],
+   "phonetics": {
+    "base": "/.ʌndə'gəu/"
+   },
+   "meaningZh": "遭受，经历",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "swear",
+   "base": "swear",
+   "past": [
+    "swore"
+   ],
+   "pastParticiple": [
+    "sworn"
+   ],
+   "phonetics": {
+    "base": "/swєə/",
+    "pp": "/swɒ:n/"
+   },
+   "meaningZh": "发誓，咒骂；诅咒",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "forgive",
+   "base": "forgive",
+   "past": [
+    "forgave"
+   ],
+   "pastParticiple": [
+    "forgiven"
+   ],
+   "phonetics": {
+    "base": "/fə'giv/"
+   },
+   "meaningZh": "原谅，宽恕",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ the boy for his rudeness.",
+     "hint": "forgive",
+     "answer": "forgave",
+     "accepted": [
+      "forgave"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forgave。句意：她原谅了男孩的粗鲁。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Some people shouldn't be ___.",
+     "hint": "forgive",
+     "answer": "forgiven",
+     "accepted": [
+      "forgiven"
+     ],
+     "form": "pp",
+     "explanationZh": "be 后面用过去分词 forgiven。句意：有些人不应该原谅。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "They ___ him for his crimes.",
+     "hint": "forgive",
+     "answer": "forgave",
+     "accepted": [
+      "forgave"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forgave。句意：他们原谅了他的罪行。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "melt",
+   "base": "melt",
+   "past": [
+    "melted"
+   ],
+   "pastParticiple": [
+    "melted",
+    "molten"
+   ],
+   "phonetics": {
+    "base": "/melt/"
+   },
+   "meaningZh": "熔化，熔化物；(使)熔化，(使)溶解",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Pour ___ butter over the popcorn.",
+     "hint": "melt",
+     "answer": "melted",
+     "accepted": [
+      "melted"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 melted。句意：將融化了的奶油倒入爆米花中。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "broadcast",
+   "base": "broadcast",
+   "past": [
+    "broadcast"
+   ],
+   "pastParticiple": [
+    "broadcast"
+   ],
+   "phonetics": {
+    "base": "/'brɒ:dkæst/",
+    "past": "/'brɒ:dkæst/",
+    "pp": "/'brɒ:dkæst/"
+   },
+   "meaningZh": "广播，传播；广播的",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "rebuild",
+   "base": "rebuild",
+   "past": [
+    "rebuilt"
+   ],
+   "pastParticiple": [
+    "rebuilt"
+   ],
+   "phonetics": {
+    "base": "/ri'bild/"
+   },
+   "meaningZh": "改建，重建",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "forecast",
+   "base": "forecast",
+   "past": [
+    "forecast"
+   ],
+   "pastParticiple": [
+    "forecast"
+   ],
+   "phonetics": {
+    "base": "/'fɒ:kɑ:st/",
+    "past": "/'fɒ:kɑ:st/",
+    "pp": "/'fɒ:kɑ:st/"
+   },
+   "meaningZh": "预想，预测；预报",
+   "level": "B2",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "What's the weather forecast for tomorrow?",
+     "zh": "明天的天气预报怎么说？",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "The weather ___ is not reliable at all.",
+     "hint": "forecast",
+     "answer": "forecast",
+     "accepted": [
+      "forecast"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forecast。句意：天气预报一点也不可靠。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Now it's time for the weather ___.",
+     "hint": "forecast",
+     "answer": "forecast",
+     "accepted": [
+      "forecast"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 forecast。句意：现在是天气预报的时间。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "forbid",
+   "base": "forbid",
+   "past": [
+    "forbade"
+   ],
+   "pastParticiple": [
+    "forbidden"
+   ],
+   "phonetics": {
+    "base": "/fə'bid/",
+    "pp": "/fə'bidn/"
+   },
+   "meaningZh": "禁止，不准",
+   "level": "B2",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "dive",
+   "base": "dive",
+   "past": [
+    "dived",
+    "dove"
+   ],
+   "pastParticiple": [
+    "dived"
+   ],
+   "phonetics": {
+    "base": "/daiv/"
+   },
+   "meaningZh": "潜水，跳水；俯冲，猛冲",
+   "level": "B2",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "She dived into the swimming pool.",
+     "zh": "她跳入了游泳池。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "A white ___ is on the roof.",
+     "hint": "dive",
+     "answer": "dove",
+     "accepted": [
+      "dived",
+      "dove"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dove。句意：屋顶上有只白鸽。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "There's a white ___ on the roof.",
+     "hint": "dive",
+     "answer": "dove",
+     "accepted": [
+      "dived",
+      "dove"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 dove。句意：屋顶上有只白鸽。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "bind",
+   "base": "bind",
+   "past": [
+    "bound"
+   ],
+   "pastParticiple": [
+    "bound"
+   ],
+   "phonetics": {
+    "base": "/baind/",
+    "past": "/baund/",
+    "pp": "/baund/"
+   },
+   "meaningZh": "绑，约束；凝固，有约束力",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "He is bound to succeed.",
+     "zh": "他一定会成功。",
+     "form": "pp"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He's ___ to forget.",
+     "hint": "bind",
+     "answer": "bound",
+     "accepted": [
+      "bound"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bound。句意：他准会忘。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "We are ___ to each other by a close friendship.",
+     "hint": "bind",
+     "answer": "bound",
+     "accepted": [
+      "bound"
+     ],
+     "form": "pp",
+     "explanationZh": "are 后面用过去分词 bound。句意：友谊紧紧联系着我们。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "You're ___ to fail.",
+     "hint": "bind",
+     "answer": "bound",
+     "accepted": [
+      "bound"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 bound。句意：你注定失败。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "swing",
+   "base": "swing",
+   "past": [
+    "swung"
+   ],
+   "pastParticiple": [
+    "swung"
+   ],
+   "phonetics": {
+    "base": "/swiŋ/"
+   },
+   "meaningZh": "摇摆，振幅；悬挂，旋转",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "spin",
+   "base": "spin",
+   "past": [
+    "spun"
+   ],
+   "pastParticiple": [
+    "spun"
+   ],
+   "phonetics": {
+    "base": "/spin/",
+    "past": "/spʌn/",
+    "pp": "/spʌn/"
+   },
+   "meaningZh": "旋转，自旋；纺织，纺",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "flee",
+   "base": "flee",
+   "past": [
+    "fled"
+   ],
+   "pastParticiple": [
+    "fled"
+   ],
+   "phonetics": {
+    "base": "/fli:/"
+   },
+   "meaningZh": "逃避，逃跑；逃，消失",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He resigned and ___ the country.",
+     "hint": "flee",
+     "answer": "fled",
+     "accepted": [
+      "fled"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 fled。句意：他辞职后逃离了这个国家。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "burst",
+   "base": "burst",
+   "past": [
+    "burst"
+   ],
+   "pastParticiple": [
+    "burst"
+   ],
+   "phonetics": {
+    "base": "/bə:st/",
+    "past": "/bə:st/",
+    "pp": "/bə:st/"
+   },
+   "meaningZh": "破裂，突发；爆裂，充满",
+   "level": "C1",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "They all ___ out laughing.",
+     "hint": "burst",
+     "answer": "burst",
+     "accepted": [
+      "burst"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 burst。句意：他们都哈哈大笑起来。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom ___ into tears.",
+     "hint": "burst",
+     "answer": "burst",
+     "accepted": [
+      "burst"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 burst。句意：汤姆泪流满面。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "grave",
+   "base": "grave",
+   "past": [
+    "graven"
+   ],
+   "pastParticiple": [
+    "graven"
+   ],
+   "phonetics": {
+    "base": "/greiv/",
+    "past": "/'greivən/",
+    "pp": "/'greivən/"
+   },
+   "meaningZh": "墓穴，坟墓；庄重的，严肃的",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "leap",
+   "base": "leap",
+   "past": [
+    "leapt"
+   ],
+   "pastParticiple": [
+    "leapt"
+   ],
+   "phonetics": {
+    "base": "/li:p/"
+   },
+   "meaningZh": "跳跃，剧增；突然经过",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "breed",
+   "base": "breed",
+   "past": [
+    "bred"
+   ],
+   "pastParticiple": [
+    "bred"
+   ],
+   "phonetics": {
+    "base": "/bri:d/"
+   },
+   "meaningZh": "种类，品种；养育，引起",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "cling",
+   "base": "cling",
+   "past": [
+    "clung"
+   ],
+   "pastParticiple": [
+    "clung"
+   ],
+   "phonetics": {
+    "base": "/kliŋ/"
+   },
+   "meaningZh": "粘紧，附着",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Some people ___ to tree branches for several hours to avoid being washed away by the floodwaters.",
+     "hint": "cling",
+     "answer": "clung",
+     "accepted": [
+      "clung"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 clung。句意：为了不被洪水冲走，有的人紧紧地抱着树干长达数个钟头。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "oversee",
+   "base": "oversee",
+   "past": [
+    "oversaw"
+   ],
+   "pastParticiple": [
+    "overseen"
+   ],
+   "phonetics": {
+    "base": "/.əuvə'si:/",
+    "past": "/'əuvə'sɔ:/"
+   },
+   "meaningZh": "向下看，了望",
+   "level": "C1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "creep",
+   "base": "creep",
+   "past": [
+    "crept"
+   ],
+   "pastParticiple": [
+    "crept"
+   ],
+   "phonetics": {
+    "base": "/kri:p/"
+   },
+   "meaningZh": "爬，徐行；蔓延，潜行",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "He ___ out of the room very carefully to avoid waking her up.",
+     "hint": "creep",
+     "answer": "crept",
+     "accepted": [
+      "crept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 crept。句意：他很小心地溜出房间，以免惊醒她。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "shed",
+   "base": "shed",
+   "past": [
+    "shed"
+   ],
+   "pastParticiple": [
+    "shed"
+   ],
+   "phonetics": {
+    "base": "/ʃed/",
+    "past": "/ʃed/",
+    "pp": "/ʃed/"
+   },
+   "meaningZh": "车棚，小屋；使流出，放射",
+   "level": "C1",
+   "pattern": "AAA",
+   "examples": [
+    {
+     "en": "Nobody's going to shed any tears if that old building gets torn down.",
+     "zh": "没有人会为这个旧建筑物的拆除而落泪。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "You need to ___ some pounds.",
+     "hint": "shed",
+     "answer": "shed",
+     "accepted": [
+      "shed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shed。句意：你需要甩掉几磅。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "Tom hid in the ___.",
+     "hint": "shed",
+     "answer": "shed",
+     "accepted": [
+      "shed"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 shed。句意：汤姆躲在棚里。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "shrink",
+   "base": "shrink",
+   "past": [
+    "shrank"
+   ],
+   "pastParticiple": [
+    "shrunk",
+    "shrunken"
+   ],
+   "phonetics": {
+    "base": "/ʃriŋk/"
+   },
+   "meaningZh": "收缩，萎缩；退缩，缩小",
+   "level": "C1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "weave",
+   "base": "weave",
+   "past": [
+    "wove"
+   ],
+   "pastParticiple": [
+    "woven"
+   ],
+   "phonetics": {
+    "base": "/wi:v/",
+    "pp": "/'wəuvən/"
+   },
+   "meaningZh": "编法，织法；编织，组合",
+   "level": "C1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "strive",
+   "base": "strive",
+   "past": [
+    "strove"
+   ],
+   "pastParticiple": [
+    "striven"
+   ],
+   "phonetics": {
+    "base": "/straiv/"
+   },
+   "meaningZh": "努力，奋斗",
+   "level": "C1",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "bleed",
+   "base": "bleed",
+   "past": [
+    "bled"
+   ],
+   "pastParticiple": [
+    "bled"
+   ],
+   "phonetics": {
+    "base": "/bli:d/"
+   },
+   "meaningZh": "流血，悲痛；使出血，榨取",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "uphold",
+   "base": "uphold",
+   "past": [
+    "upheld"
+   ],
+   "pastParticiple": [
+    "upheld"
+   ],
+   "phonetics": {
+    "base": "/ʌp'həuld/",
+    "past": "/ʌp'held/",
+    "pp": "/ʌp'held/"
+   },
+   "meaningZh": "支撑，赞成",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "grind",
+   "base": "grind",
+   "past": [
+    "ground"
+   ],
+   "pastParticiple": [
+    "ground"
+   ],
+   "phonetics": {
+    "base": "/graind/",
+    "past": "/graund/",
+    "pp": "/graund/"
+   },
+   "meaningZh": "磨，碾；磨擦，磨碎",
+   "level": "C1",
+   "pattern": "ABB",
+   "examples": [
+    {
+     "en": "The runner jumped over the hole in the ground.",
+     "zh": "那个赛跑运动员跃过了地面上的洞。",
+     "form": "past"
+    }
+   ],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "You can dig dirt from the ___.",
+     "hint": "grind",
+     "answer": "ground",
+     "accepted": [
+      "ground"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ground。句意：你可以在地上挖土。"
+    },
+    {
+     "type": "sentence",
+     "sentence": "He has the habit of spitting on the ___.",
+     "hint": "grind",
+     "answer": "ground",
+     "accepted": [
+      "ground"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 ground。句意：他有个随地吐痰的习惯。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "knit",
+   "base": "knit",
+   "past": [
+    "knit"
+   ],
+   "pastParticiple": [
+    "knitted"
+   ],
+   "phonetics": {
+    "base": "/nit/",
+    "past": "/nit/"
+   },
+   "meaningZh": "编织，结合",
+   "level": "",
+   "pattern": "AAB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ him a sweater.",
+     "hint": "knit",
+     "answer": "knit",
+     "accepted": [
+      "knit"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 knit。句意：她给他织了件毛衣。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "AAB"
+   ]
+  },
+  {
+   "id": "fling",
+   "base": "fling",
+   "past": [
+    "flung"
+   ],
+   "pastParticiple": [
+    "flung"
+   ],
+   "phonetics": {
+    "base": "/fliŋ/"
+   },
+   "meaningZh": "投掷，急冲；投，丢下",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "thrust",
+   "base": "thrust",
+   "past": [
+    "thrust"
+   ],
+   "pastParticiple": [
+    "thrust"
+   ],
+   "phonetics": {
+    "base": "/θrʌst/",
+    "past": "/θrʌst/",
+    "pp": "/θrʌst/"
+   },
+   "meaningZh": "插，戳；插入，猛推",
+   "level": "",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "awake",
+   "base": "awake",
+   "past": [
+    "awoke"
+   ],
+   "pastParticiple": [
+    "awoken"
+   ],
+   "phonetics": {
+    "base": "/ə'weik/"
+   },
+   "meaningZh": "醒着的；唤醒，唤起",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "swell",
+   "base": "swell",
+   "past": [
+    "swelled"
+   ],
+   "pastParticiple": [
+    "swollen"
+   ],
+   "phonetics": {
+    "base": "/swel/",
+    "pp": "/'swəulən/"
+   },
+   "meaningZh": "增大，隆起的部分；优秀的，一流的",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "My hands and legs are ___.",
+     "hint": "swell",
+     "answer": "swollen",
+     "accepted": [
+      "swollen"
+     ],
+     "form": "pp",
+     "explanationZh": "are 后面用过去分词 swollen。句意：我的手和腳都腫了。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "spit",
+   "base": "spit",
+   "past": [
+    "spat"
+   ],
+   "pastParticiple": [
+    "spat"
+   ],
+   "phonetics": {
+    "base": "/spit/",
+    "past": "/spæt/",
+    "pp": "/spæt/"
+   },
+   "meaningZh": "唾液，唾吐；吐出，降小雨",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "kneel",
+   "base": "kneel",
+   "past": [
+    "knelt"
+   ],
+   "pastParticiple": [
+    "knelt"
+   ],
+   "phonetics": {
+    "base": "/ni:l/"
+   },
+   "meaningZh": "跪下",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "weep",
+   "base": "weep",
+   "past": [
+    "wept"
+   ],
+   "pastParticiple": [
+    "wept"
+   ],
+   "phonetics": {
+    "base": "/wi:p/"
+   },
+   "meaningZh": "哭，哭泣；流泪，哀悼",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "She ___ the entire night.",
+     "hint": "weep",
+     "answer": "wept",
+     "accepted": [
+      "wept"
+     ],
+     "form": "past",
+     "explanationZh": "用过去式 wept。句意：她一整晚都在哭。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "stride",
+   "base": "stride",
+   "past": [
+    "strode"
+   ],
+   "pastParticiple": [
+    "strode"
+   ],
+   "phonetics": {
+    "base": "/straid/"
+   },
+   "meaningZh": "大步，步幅；迈大步走，跨过",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "tread",
+   "base": "tread",
+   "past": [
+    "trod"
+   ],
+   "pastParticiple": [
+    "trodden"
+   ],
+   "phonetics": {
+    "base": "/tred/",
+    "pp": "/'trɔdn/"
+   },
+   "meaningZh": "踏，步态；行走，交尾",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "offset",
+   "base": "offset",
+   "past": [
+    "offset"
+   ],
+   "pastParticiple": [
+    "offset"
+   ],
+   "phonetics": {
+    "base": "/'ɒ:fset/",
+    "past": "/'ɒ:fset/",
+    "pp": "/'ɒ:fset/"
+   },
+   "meaningZh": "抵消，旁系；弥补，胶印",
+   "level": "",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "undo",
+   "base": "undo",
+   "past": [
+    "undid"
+   ],
+   "pastParticiple": [
+    "undone"
+   ],
+   "phonetics": {
+    "base": "/.ʌn'du:/",
+    "pp": "/.ʌn'dʌn/"
+   },
+   "meaningZh": "解开，取消；松开",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "Some things are better left ___.",
+     "hint": "undo",
+     "answer": "undone",
+     "accepted": [
+      "undone"
+     ],
+     "form": "pp",
+     "explanationZh": "用过去分词 undone。句意：有些事不做更好。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sew",
+   "base": "sew",
+   "past": [
+    "sewed"
+   ],
+   "pastParticiple": [
+    "sewn"
+   ],
+   "phonetics": {
+    "base": "/səu/"
+   },
+   "meaningZh": "缝纫，缝合",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sow",
+   "base": "sow",
+   "past": [
+    "sowed"
+   ],
+   "pastParticiple": [
+    "sown"
+   ],
+   "phonetics": {
+    "base": "/sau. səu/"
+   },
+   "meaningZh": "母猪，懒胖女人；播种，散布",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "saw",
+   "base": "saw",
+   "past": [
+    "sawed"
+   ],
+   "pastParticiple": [
+    "sawn"
+   ],
+   "phonetics": {
+    "base": "/sɒ:/",
+    "pp": "/sɔ:n/"
+   },
+   "meaningZh": "锯子，谚语；锯，锯开",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "dwell",
+   "base": "dwell",
+   "past": [
+    "dwelt"
+   ],
+   "pastParticiple": [
+    "dwelt"
+   ],
+   "phonetics": {
+    "base": "/dwel/"
+   },
+   "meaningZh": "居住，居住(于)",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "wed",
+   "base": "wed",
+   "past": [
+    "wed"
+   ],
+   "pastParticiple": [
+    "wed"
+   ],
+   "phonetics": {
+    "base": "/wed/",
+    "past": "/wed/",
+    "pp": "/wed/"
+   },
+   "meaningZh": "使结合；结婚",
+   "level": "",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "sting",
+   "base": "sting",
+   "past": [
+    "stung"
+   ],
+   "pastParticiple": [
+    "stung"
+   ],
+   "phonetics": {
+    "base": "/stiŋ/"
+   },
+   "meaningZh": "叮，刺痛；刺激，使苦恼",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [
+    {
+     "type": "sentence",
+     "sentence": "I was ___ by a bee.",
+     "hint": "sting",
+     "answer": "stung",
+     "accepted": [
+      "stung"
+     ],
+     "form": "pp",
+     "explanationZh": "was 后面用过去分词 stung。句意：我被蜜蜂蛰了一下。"
+    }
+   ],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "mow",
+   "base": "mow",
+   "past": [
+    "mowed"
+   ],
+   "pastParticiple": [
+    "mowed",
+    "mown"
+   ],
+   "phonetics": {
+    "base": "/mau. məu/"
+   },
+   "meaningZh": "草堆，皱眉；割草",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  },
+  {
+   "id": "sling",
+   "base": "sling",
+   "past": [
+    "slung"
+   ],
+   "pastParticiple": [
+    "slung"
+   ],
+   "phonetics": {
+    "base": "/sliŋ/"
+   },
+   "meaningZh": "投石器，抛掷；用投石器投掷，用吊钩吊上",
+   "level": "",
+   "pattern": "ABB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABB"
+   ]
+  },
+  {
+   "id": "strew",
+   "base": "strew",
+   "past": [
+    "strew"
+   ],
+   "pastParticiple": [
+    "strewn"
+   ],
+   "phonetics": {
+    "base": "/stru:/",
+    "past": "/stru:/",
+    "pp": "/stru:n/"
+   },
+   "meaningZh": "散播，撒满",
+   "level": "",
+   "pattern": "AAB",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAB"
+   ]
+  },
+  {
+   "id": "slit",
+   "base": "slit",
+   "past": [
+    "slit"
+   ],
+   "pastParticiple": [
+    "slit"
+   ],
+   "phonetics": {
+    "base": "/slit/",
+    "past": "/slit/",
+    "pp": "/slit/"
+   },
+   "meaningZh": "裂缝，投币口；切开，扯裂",
+   "level": "",
+   "pattern": "AAA",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "AAA"
+   ]
+  },
+  {
+   "id": "beget",
+   "base": "beget",
+   "past": [
+    "begot"
+   ],
+   "pastParticiple": [
+    "begotten"
+   ],
+   "phonetics": {
+    "base": "/bi'get/",
+    "pp": "/bi'gɒtn/"
+   },
+   "meaningZh": "为某人之生父，招致",
+   "level": "",
+   "pattern": "ABC",
+   "examples": [],
+   "quizzes": [],
+   "tags": [
+    "不规则动词",
+    "ABC"
+   ]
+  }
+ ]
+}

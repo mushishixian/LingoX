@@ -41,3 +41,7 @@ flutter:
     - assets/dict/phrasal_forms.tsv
     - assets/dict/LICENSE_ECDICT.txt
     - assets/confusables/starter.json
+    - assets/confusables/languagetool.json
+    - assets/phrases/phrasal_verbs.json
+    - assets/phrases/oxford_phrases.json
+    - assets/irregular/irregular_verbs.json

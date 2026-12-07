@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
+export 'package:lingox/core/services/ai_stream.dart'
+    show AiCancelToken, AiStreamUpdate, AiUpdateCallback;
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_stream.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
 /// Topic seeds for AI-generated practice questions (deduplicated).
@@ -300,6 +304,8 @@ class AiClient {
     double temperature = 0.5,
     int? maxTokens,
     Duration timeout = const Duration(seconds: 25),
+    AiUpdateEmitter? emitter,
+    AiCancelToken? cancel,
   }) async {
     if (!_canCallRemote(settings)) return null;
     final baseUrl = _normalizeBaseUrl(settings.aiBaseUrl);
@@ -319,24 +325,135 @@ class AiClient {
       'enable_thinking': false,
       'reasoning_effort': 'none',
     };
+    final uri = Uri.parse('$baseUrl/chat/completions');
 
-    try {
-      final res = await http
-          .post(
-            Uri.parse('$baseUrl/chat/completions'),
-            headers: headers,
-            body: jsonEncode(body),
-          )
-          .timeout(timeout);
+    if (emitter == null || !emitter.enabled) {
+      try {
+        final res = await http
+            .post(uri, headers: headers, body: jsonEncode(body))
+            .timeout(timeout);
 
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        return (data['choices'] as List).first['message']['content'] as String;
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          return (data['choices'] as List).first['message']['content'] as String;
+        }
+      } catch (_) {
+        return null;
       }
-    } catch (_) {
       return null;
     }
-    return null;
+
+    final content = await _streamChatCompletion(
+      uri: uri,
+      headers: headers,
+      body: body,
+      timeout: timeout,
+      onChunk: emitter.add,
+      cancel: cancel,
+    );
+    if (content == null) {
+      emitter.dispose();
+    } else {
+      emitter.finish();
+    }
+    return content;
+  }
+
+  /// Streaming variant of [_chatCompletion]. Sends `stream: true` and reads the
+  /// SSE `data:` lines, calling [onChunk] with the accumulated text after each
+  /// delta. [timeout] is the budget for the response headers (the first byte),
+  /// then each chunk must arrive within [_streamIdleTimeout]. If the server
+  /// answers with a plain JSON body instead (it ignored `stream`), that body is
+  /// parsed as usual. Errors, timeouts and cancellation return null.
+  Future<String?> _streamChatCompletion({
+    required Uri uri,
+    required Map<String, String> headers,
+    required Map<String, dynamic> body,
+    required Duration timeout,
+    required void Function(String accumulated) onChunk,
+    AiCancelToken? cancel,
+  }) async {
+    final client = http.Client();
+    Future<String?> run() async {
+      try {
+        final request = http.Request('POST', uri)
+          ..headers.addAll(headers)
+          ..body = jsonEncode({...body, 'stream': true});
+        final response = await client
+            .send(request)
+            .timeout(aiStreamFirstByteTimeout ?? timeout);
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          return null;
+        }
+        final contentType = response.headers['content-type'] ?? '';
+        if (!contentType.toLowerCase().contains('text/event-stream')) {
+          final res = await http.Response.fromStream(response).timeout(timeout);
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final content =
+              (data['choices'] as List).first['message']['content'] as String;
+          onChunk(content);
+          return content;
+        }
+        return await _readSseContent(
+          response.stream,
+          onChunk: onChunk,
+        );
+      } catch (_) {
+        return null;
+      }
+    }
+
+    try {
+      if (cancel == null) return await run();
+      return await Future.any<String?>([
+        run(),
+        cancel.whenCancelled.then<String?>((_) => null),
+      ]);
+    } finally {
+      // Closing the client aborts the request and ends any pending read.
+      client.close();
+    }
+  }
+
+  /// Reads an SSE body and returns the accumulated `choices[0].delta.content`.
+  /// Throws on an idle timeout or a broken stream (the caller maps it to null).
+  Future<String?> _readSseContent(
+    Stream<List<int>> bytes, {
+    required void Function(String accumulated) onChunk,
+  }) async {
+    final lines = bytes.transform(utf8.decoder).transform(const LineSplitter());
+    final iterator = StreamIterator(lines);
+    final buffer = StringBuffer();
+    try {
+      while (await iterator.moveNext().timeout(aiStreamIdleTimeout)) {
+        final line = iterator.current;
+        if (!line.startsWith('data:')) continue;
+        final payload = line.substring(5).trim();
+        if (payload.isEmpty) continue;
+        if (payload == '[DONE]') break;
+        final Object? event;
+        try {
+          event = jsonDecode(payload);
+        } catch (_) {
+          continue;
+        }
+        if (event is! Map) continue;
+        if (event['error'] != null) return null;
+        final choices = event['choices'];
+        if (choices is! List || choices.isEmpty) continue;
+        final first = choices.first;
+        if (first is! Map) continue;
+        final delta = first['delta'] ?? first['message'];
+        final piece = delta is Map ? delta['content'] : null;
+        if (piece is String && piece.isNotEmpty) {
+          buffer.write(piece);
+          onChunk(buffer.toString());
+        }
+      }
+    } finally {
+      await iterator.cancel();
+    }
+    return buffer.toString();
   }
 
   Map<String, dynamic>? _tryParseJson(String raw) {
@@ -520,6 +637,8 @@ class AiClient {
     required String userInput,
     List<String> targetWords = const [],
     String customSystemPrompt = '',
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     final styleInstruction = settings.correctionStyle == 'strict'
         ? 'Be strict when extracting mistakes into the "issues" array.'
@@ -558,8 +677,11 @@ class AiClient {
       ...history.take(10).map((m) => {'role': m.role, 'content': m.content}),
       {'role': 'user', 'content': userInput},
     ];
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'reply', listKey: 'issues');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.65,
       messages: chatMessages,
     );
@@ -665,9 +787,14 @@ class AiClient {
   Future<AiPolishResult> polishInput({
     required AppSettings settings,
     required String draft,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'polished');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.3,
       messages: [
         {
@@ -715,9 +842,14 @@ class AiClient {
     required AppSettings settings,
     required String text,
     required String scenario,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'critique');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.3,
       messages: [
         {
@@ -759,11 +891,16 @@ class AiClient {
     required AppSettings settings,
     required String scenario,
     required List<ChatMessage> history,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     final lastAi =
         history.where((m) => m.role == 'assistant').lastOrNull?.content ?? '';
+    final emitter = AiUpdateEmitter(onUpdate, listKey: 'items');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.7,
       messages: [
         {
@@ -815,9 +952,14 @@ class AiClient {
   Future<String> translateToZh({
     required AppSettings settings,
     required String englishText,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
+    final emitter = AiUpdateEmitter(onUpdate);
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.2,
       messages: [
         {
@@ -838,10 +980,15 @@ class AiClient {
     required String sourceText,
     required String userTranslation,
     required String defaultReference,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     final dirLabel = direction == 'zh2en' ? '中译英' : '英译中';
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'feedback');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.3,
       messages: [
         {
@@ -893,9 +1040,14 @@ class AiClient {
     required AppSettings settings,
     required String word,
     required String meaningZh,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'mnemonic');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.6,
       messages: [
         {
@@ -941,6 +1093,8 @@ class AiClient {
     String topic = '',
     List<String> avoid = const [],
     Random? random,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     if (!_canCallRemote(settings)) {
       return const GeneratedPromptsResult(
@@ -1004,8 +1158,11 @@ class AiClient {
         '只返回 JSON，格式为 {"items": [{"source": "...", "reference": "...", "topic": "简短的中文主题标签"}]}，不要输出其他内容。'
         '${_customPromptBlock(settings)}';
 
+    final emitter = AiUpdateEmitter(onUpdate, listKey: 'items');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.9,
       timeout: const Duration(seconds: 60),
       messages: [
@@ -1061,10 +1218,15 @@ class AiClient {
     required String sourceText,
     required String userTranslation,
     String? referenceTranslation,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     final dirLabel = direction == 'zh2en' ? '中译英' : '英译中';
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'comment', listKey: 'issues');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.25,
       messages: [
         {
@@ -1186,9 +1348,14 @@ class AiClient {
     required AppSettings settings,
     required String scenario,
     required String userMessage,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
+    final emitter = AiUpdateEmitter(onUpdate, listKey: 'issues');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.3,
       messages: [
         {
@@ -1296,10 +1463,15 @@ class AiClient {
     required AppSettings settings,
     required List<AiQueryMode> modes,
     required String question,
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     if (modes.isEmpty) return null;
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'answer', listKey: 'cards');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.4,
       maxTokens: 2000,
       timeout: const Duration(seconds: 60),
@@ -1345,12 +1517,17 @@ class AiClient {
     required AppSettings settings,
     required String text,
     String target = 'auto',
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     var source = text.trim();
     if (source.isEmpty) return null;
     if (source.length > 4000) source = source.substring(0, 4000);
+    final emitter = AiUpdateEmitter(onUpdate, textKey: 'translation', listKey: 'senses');
     final raw = await _chatCompletion(
       settings: settings,
+      emitter: emitter,
+      cancel: cancel,
       temperature: 0.2,
       maxTokens: 1200,
       timeout: const Duration(seconds: 45),
@@ -1407,16 +1584,7 @@ class AiClient {
     );
   }
 
-  /// Removes Markdown fences, bold markers and leading heading hashes.
-  String _cleanAiQueryText(String raw) {
-    var text = raw.trim();
-    text = text
-        .replaceFirst(RegExp(r'^```[A-Za-z]*\s*'), '')
-        .replaceFirst(RegExp(r'\s*```$'), '');
-    text = text.replaceAll('**', '');
-    text = text.replaceAll(RegExp(r'^[ \t]*#{1,6}[ \t]*', multiLine: true), '');
-    return text.trim();
-  }
+  String _cleanAiQueryText(String raw) => cleanAiText(raw);
 
   /// Skips malformed entries and keeps at most 5 cards.
   /// Trimmed, non-empty, de-duplicated 助记 texts, at most 8.

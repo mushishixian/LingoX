@@ -15,9 +15,13 @@ import 'package:lingox/features/capture/capture_card.dart';
 const int capturePopupWidth = 420;
 const int capturePopupHeight = 460;
 
-/// Size of the AI查询 popup (query mode).
-const int captureQueryPopupWidth = 560;
-const int captureQueryPopupHeight = 640;
+/// 划词翻译 popup size (logical px). Roomy enough for a dictionary entry with
+/// its tags, confusables, extra panel, example and AI button without cramping.
+const int captureTranslatePopupWidth = 560;
+const int captureTranslatePopupHeight = 720;
+
+const int captureQueryPopupWidth = 580;
+const int captureQueryPopupHeight = 720;
 
 /// 划词翻译 state on the main engine: global hotkeys, whether the popup
 /// window is open, and the actions it triggers. The popup itself is a
@@ -174,6 +178,8 @@ class CaptureService extends ChangeNotifier {
       position: controller.settings.capturePosition,
       closeOnBlur: controller.settings.captureCloseOnBlur,
       mode: 'translate',
+      width: captureTranslatePopupWidth,
+      height: captureTranslatePopupHeight,
     );
   }
 

@@ -3,8 +3,10 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -89,6 +91,9 @@ class _SetItem {
   String? gradedText; // raw text that produced [result]
   bool grading = false;
   bool failed = false;
+
+  /// Live feedback while [grading] (streamed comment and issues).
+  final ValueNotifier<AiStreamUpdate?> stream = ValueNotifier(null);
 
   _SetItem(this.prompt);
 }
@@ -243,6 +248,15 @@ class _TranslationPageState extends State<TranslationPage> {
 
   bool _referenceRevealed = false;
   bool _correcting = false;
+
+  /// Live feedback of the single-question correction in flight.
+  final ValueNotifier<AiStreamUpdate?> _correctionStream = ValueNotifier(null);
+
+  /// Live generated questions of the 出题 request in flight.
+  final ValueNotifier<AiStreamUpdate?> _genStream = ValueNotifier(null);
+
+  /// AI calls in flight; cancelled when the page closes.
+  final Set<AiCancelToken> _liveCancels = {};
   bool _onlyFavorites = false;
 
   String? _currentReference;
@@ -312,6 +326,11 @@ class _TranslationPageState extends State<TranslationPage> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    for (final cancel in _liveCancels) {
+      cancel.cancel();
+    }
+    _correctionStream.dispose();
+    _genStream.dispose();
     _sourceController.dispose();
     _userController.dispose();
     _historySearchCtrl.dispose();
@@ -325,6 +344,7 @@ class _TranslationPageState extends State<TranslationPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final item in items) {
         item.ctrl.dispose();
+        item.stream.dispose();
       }
     });
   }
@@ -495,6 +515,9 @@ class _TranslationPageState extends State<TranslationPage> {
     final userBody = _userController.text.trim();
     if (source.isEmpty || userBody.isEmpty || _correcting) return;
 
+    final cancel = AiCancelToken();
+    _liveCancels.add(cancel);
+    _correctionStream.value = null;
     setState(() => _correcting = true);
 
     final result = await widget.controller.aiClient.correctTranslation(
@@ -503,7 +526,15 @@ class _TranslationPageState extends State<TranslationPage> {
       sourceText: source,
       userTranslation: userBody,
       referenceTranslation: _currentReference,
+      onUpdate: (update) {
+        if (mounted) _correctionStream.value = update;
+      },
+      cancel: cancel,
     );
+    _liveCancels.remove(cancel);
+    // The page closed mid-request: a cancelled call returns offline fallback
+    // text, which must not be saved as a correction.
+    if (cancel.isCancelled) return;
 
     await widget.controller.repository.saveTranslationRecord(
       direction: _direction,
@@ -569,6 +600,9 @@ class _TranslationPageState extends State<TranslationPage> {
 
   Future<void> _generate(_GenOptions o) async {
     if (_generating) return;
+    final cancel = AiCancelToken();
+    _liveCancels.add(cancel);
+    _genStream.value = null;
     setState(() {
       _generating = true;
       _lastGenOptions = o;
@@ -580,8 +614,13 @@ class _TranslationPageState extends State<TranslationPage> {
       count: o.count,
       topic: o.topic,
       avoid: _avoidSources(o.direction),
+      onUpdate: (update) {
+        if (mounted) _genStream.value = update;
+      },
+      cancel: cancel,
     );
-    if (!mounted) return;
+    _liveCancels.remove(cancel);
+    if (cancel.isCancelled || !mounted) return;
     if (result.error != null || result.prompts.isEmpty) {
       setState(() => _generating = false);
       showFToast(context: context, title: Text(result.error ?? '生成失败，请重试'));
@@ -747,6 +786,9 @@ class _TranslationPageState extends State<TranslationPage> {
     final body = raw.trim();
     final prompt = item.prompt;
     WritingCorrectionResult? result;
+    final cancel = AiCancelToken();
+    _liveCancels.add(cancel);
+    item.stream.value = null;
     try {
       result = await widget.controller.aiClient.correctTranslation(
         settings: widget.controller.settings,
@@ -754,7 +796,13 @@ class _TranslationPageState extends State<TranslationPage> {
         sourceText: prompt.source,
         userTranslation: body,
         referenceTranslation: prompt.reference,
+        onUpdate: (update) {
+          if (mounted && identical(_set, set)) item.stream.value = update;
+        },
+        cancel: cancel,
       );
+      _liveCancels.remove(cancel);
+      if (cancel.isCancelled) return;
       await widget.controller.repository.saveTranslationRecord(
         direction: prompt.direction,
         sourceText: prompt.source,
@@ -1040,7 +1088,10 @@ class _TranslationPageState extends State<TranslationPage> {
                   _buildTaskCard(context),
                   const SizedBox(height: 12),
                   _buildEditorCard(context, compact: compact),
-                  if (_correction != null) ...[
+                  if (_correcting) ...[
+                    const SizedBox(height: 12),
+                    _buildStreamingCorrection(context),
+                  ] else if (_correction != null) ...[
                     const SizedBox(height: 12),
                     _buildCorrectionPanel(context),
                   ],
@@ -1053,30 +1104,50 @@ class _TranslationPageState extends State<TranslationPage> {
     );
   }
 
+  /// The 出题 progress: each question appears as soon as it has arrived.
   Widget _buildGeneratingCard(BuildContext context) {
     final lx = LxColors.of(context);
     return LxCard(
       muted: true,
-      child: Row(
-        children: [
-          const SizedBox(
-            width: 18,
-            height: 18,
-            child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              'AI 正在出题…',
-              style: _ts(
-                context,
-                size: 14,
-                color: lx.textMuted,
-                weight: FontWeight.w600,
+      child: ValueListenableBuilder<AiStreamUpdate?>(
+        valueListenable: _genStream,
+        builder: (context, update, _) {
+          final items = update?.items ?? const <Map<String, dynamic>>[];
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: FCircularProgress(
+                      size: FCircularProgressSizeVariant.sm,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      items.isEmpty
+                          ? 'AI 正在出题…'
+                          : 'AI 正在出题…已完成 ${items.length} 题',
+                      style: _ts(
+                        context,
+                        size: 14,
+                        color: lx.textMuted,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-        ],
+              for (final item in items) ...[
+                const SizedBox(height: 8),
+                _StreamedQuestionPreview(item: item),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1630,7 +1701,17 @@ class _TranslationPageState extends State<TranslationPage> {
               ),
             ),
           ],
-          if (result != null) ...[
+          if (item.grading) ...[
+            const SizedBox(height: 12),
+            ValueListenableBuilder<AiStreamUpdate?>(
+              valueListenable: item.stream,
+              builder: (context, update, _) => _StreamingFeedback(
+                text: update?.text ?? '',
+                items: update?.items ?? const <Map<String, dynamic>>[],
+                waitingLabel: '批改中…',
+              ),
+            ),
+          ] else if (result != null) ...[
             const SizedBox(height: 12),
             LxSelectable(child: _buildSetItemResult(context, lx, item, result)),
           ],
@@ -1705,6 +1786,25 @@ class _TranslationPageState extends State<TranslationPage> {
               ),
             ),
       ],
+    );
+  }
+
+  /// The correction while it streams in: the comment with a caret, then each
+  /// issue as it is complete. Swapped for the full panel in the same place.
+  Widget _buildStreamingCorrection(BuildContext context) {
+    return LxCard(
+      child: ValueListenableBuilder<AiStreamUpdate?>(
+        valueListenable: _correctionStream,
+        builder: (context, update, _) {
+          final text = update?.text ?? '';
+          final items = update?.items ?? const <Map<String, dynamic>>[];
+          return _StreamingFeedback(
+            text: text,
+            items: items,
+            waitingLabel: '正在批改，通常需要几秒钟…',
+          );
+        },
+      ),
     );
   }
 
@@ -2628,6 +2728,123 @@ class _ReferenceToggle extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Live feedback text plus the issues that have arrived so far.
+class _StreamingFeedback extends StatelessWidget {
+  final String text;
+  final List<Map<String, dynamic>> items;
+  final String waitingLabel;
+
+  const _StreamingFeedback({
+    required this.text,
+    required this.items,
+    required this.waitingLabel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final body = _ts(context, size: 14, color: lx.text, weight: FontWeight.w400);
+    if (text.isEmpty && items.isEmpty) {
+      return Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            waitingLabel,
+            style: _ts(context, size: 14, color: lx.textMuted),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (text.isNotEmpty)
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: text),
+                WidgetSpan(
+                  alignment: PlaceholderAlignment.middle,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 2),
+                    child: AiStreamingCaret(color: lx.accent),
+                  ),
+                ),
+              ],
+            ),
+            style: body,
+          ),
+        for (final item in items) ...[
+          const SizedBox(height: 8),
+          _StreamedIssuePreview(item: item),
+        ],
+      ],
+    );
+  }
+}
+
+/// One issue that has arrived: the learner's words, the suggestion and why.
+class _StreamedIssuePreview extends StatelessWidget {
+  final Map<String, dynamic> item;
+
+  const _StreamedIssuePreview({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final original = item['original']?.toString().trim() ?? '';
+    final suggestion = item['suggestion']?.toString().trim() ?? '';
+    final explanation = item['explanation']?.toString().trim() ?? '';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            [original, if (suggestion.isNotEmpty) '→ $suggestion'].join('  '),
+            style: _ts(context, size: 14, color: lx.text, weight: FontWeight.w600),
+          ),
+          if (explanation.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              explanation,
+              style: _ts(context, size: 13, color: lx.textMuted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One generated question that has arrived: its source sentence and topic.
+class _StreamedQuestionPreview extends StatelessWidget {
+  final Map<String, dynamic> item;
+
+  const _StreamedQuestionPreview({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final source = item['source']?.toString().trim() ?? '';
+    final topic = item['topic']?.toString().trim() ?? '';
+    return Text(
+      topic.isEmpty ? source : '$source  · $topic',
+      style: _ts(context, size: 13, color: lx.textMuted),
     );
   }
 }

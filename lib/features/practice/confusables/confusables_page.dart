@@ -9,6 +9,7 @@ import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/practice/confusables/confusables_browse.dart';
 import 'package:lingox/features/practice/confusables/confusables_review.dart';
 import 'package:lingox/features/practice/confusables/confusables_stats.dart';
+import 'package:lingox/features/practice/shared/practice_scaffold.dart';
 
 /// The bundled groups plus the user's progress on them.
 typedef ConfusableState = ({
@@ -81,43 +82,18 @@ class _ConfusablesPageState extends State<ConfusablesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final compact = LxScope.of(context).compact;
-    final pad = compact ? 16.0 : 28.0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LxPageHeader(
-          title: '易混词',
-          leading: widget.onBack == null
-              ? null
-              : LxIconAction(
-                  icon: FIcons.arrowLeft,
-                  tooltip: '返回英语练习',
-                  onPress: widget.onBack,
-                ),
-        ),
-        Padding(
-          padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.md),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
-              child: LxSegmented<_ConfView>(
-                expand: true,
-                value: _view,
-                onChanged: (v) => setState(() => _view = v),
-                segments: const [
-                  LxSegment(_ConfView.review, '复习', icon: FIcons.listChecks),
-                  LxSegment(_ConfView.browse, '词组', icon: FIcons.bookOpen),
-                  LxSegment(_ConfView.stats, '统计', icon: FIcons.chartColumn),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Expanded(child: _buildBody()),
+    return PracticeModuleScaffold<_ConfView>(
+      title: '易混词',
+      onBack: widget.onBack,
+      backTooltip: '返回英语练习',
+      value: _view,
+      onChanged: (v) => setState(() => _view = v),
+      segments: const [
+        LxSegment(_ConfView.review, '复习', icon: FIcons.listChecks),
+        LxSegment(_ConfView.browse, '词组', icon: FIcons.bookOpen),
+        LxSegment(_ConfView.stats, '统计', icon: FIcons.chartColumn),
       ],
+      body: _buildBody(),
     );
   }
 
@@ -183,17 +159,15 @@ class ConfusablesSummary extends StatelessWidget {
       state.progress,
       now: DateTime.now(),
       dayStartHour: controller.settings.srsDayStartHour,
+      newPerDay: controller.settings.confusableNewPerDay,
     );
     final queue = ConfusableQueue.build(
       state.groups,
       state.progress,
       now: DateTime.now(),
       dayStartHour: controller.settings.srsDayStartHour,
-      newPerDay: kConfusableNewPerDay,
+      newPerDay: controller.settings.confusableNewPerDay,
     );
-    if (queue.length > 0) {
-      return '${stats.total} 组 · 今日待复习 ${queue.length}';
-    }
-    return '${stats.total} 组 · 已掌握 ${stats.mastered}';
+    return '${stats.total} 组 · 已掌握 ${stats.mastered} · 今日待复习 ${queue.length}';
   }
 }
