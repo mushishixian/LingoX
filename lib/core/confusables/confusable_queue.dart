@@ -1,4 +1,5 @@
 import 'package:lingox/core/models/confusable_models.dart';
+import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/practice/practice_srs.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 
@@ -11,7 +12,7 @@ const int kConfusableNewPerDay = kPracticeNewPerDayDefault;
 /// Choices for the daily new-group limit (Settings).
 const List<int> kConfusableNewPerDayOptions = kPracticeNewPerDayOptions;
 
-/// Answers faster than this (and right) count as Easy.
+/// A right typed answer faster than this counts as Easy.
 const Duration kConfusableEasyThreshold = kPracticeEasyThreshold;
 
 /// Today's confusable groups: reviews due today, then new groups within the
@@ -19,7 +20,8 @@ const Duration kConfusableEasyThreshold = kPracticeEasyThreshold;
 typedef ConfusableQueue = PracticeQueue<ConfusableGroup>;
 
 /// The progress after answering [group] (FSRS update). Pure: the caller
-/// stores the result (the repository stamps `updatedAt`).
+/// stores the result (the repository stamps `updatedAt`). [kind] is how the
+/// answer was given (see [ratingForAnswer]).
 ConfusableProgress applyConfusableAnswer(
   ConfusableGroup group,
   ConfusableProgress? current, {
@@ -29,6 +31,7 @@ ConfusableProgress applyConfusableAnswer(
   required DateTime now,
   bool fuzz = true,
   ConfusableQuizType quizType = ConfusableQuizType.sentence,
+  PracticeKind kind = PracticeKind.choice,
 }) => applyPracticeAnswer(
   group.id,
   current,
@@ -38,4 +41,5 @@ ConfusableProgress applyConfusableAnswer(
   now: now,
   fuzz: fuzz,
   quizType: quizType.name,
+  kind: kind,
 );

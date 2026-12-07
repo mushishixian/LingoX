@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/practice/practice_cards.dart';
+import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/practice/practice_question.dart';
 import 'package:lingox/core/practice/practice_srs.dart';
@@ -45,6 +46,8 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
     required this.newLabel,
     required this.newPerDayOf,
     required this.onNewPerDay,
+    required this.quizKindOf,
+    required this.onQuizKind,
     required this.save,
     required this.addCard,
     required this.loadCardIds,
@@ -79,6 +82,11 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
   final int Function(AppSettings settings) newPerDayOf;
   final Future<void> Function(int n) onNewPerDay;
 
+  /// The 题型 setting: 'auto', 'choice', 'trueFalse' or 'input'. A change
+  /// applies from the next question; the current one is kept.
+  final String Function(AppSettings settings) quizKindOf;
+  final Future<void> Function(String kind) onQuizKind;
+
   /// Stores a progress change (returns the stored copy).
   final Future<PracticeProgress> Function(PracticeProgress) save;
 
@@ -93,6 +101,14 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
       _PracticeReviewViewState<T, Q>();
 }
 
+/// The kind of a question, as recorded with the answer: true/false, typed
+/// (input) or, for every other question, choice.
+PracticeKind _kindOf(PracticeQuestion question) => switch (question) {
+  PracticeTrueFalseQuestion() => PracticeKind.trueFalse,
+  PracticeTypedQuestion() => PracticeKind.input,
+  _ => PracticeKind.choice,
+};
+
 /// One question. The question is made once, when the item is put in the
 /// session, so that the answer does not change it. [retry] items come back
 /// after a wrong answer and are not counted or saved again; [practice] items
@@ -102,6 +118,7 @@ class _Item<T, Q> {
     this.item, {
     required this.quizIndex,
     required this.question,
+    required this.quizKind,
     this.retry = false,
     this.practice = false,
   });
@@ -109,9 +126,20 @@ class _Item<T, Q> {
   final T item;
   final int quizIndex;
   final Q question;
+
+  /// The 题型 setting the question was made with (see [_kindNote]).
+  final String quizKind;
   final bool retry;
   final bool practice;
 }
+
+/// The 题型 labels, in the order of the chips.
+const _quizKindLabels = {
+  'auto': '自动',
+  'choice': '选择',
+  'trueFalse': '判断',
+  'input': '填写',
+};
 
 class _PracticeReviewViewState<
   T extends PracticeItem,
@@ -219,17 +247,16 @@ class _PracticeReviewViewState<
     ], practice: true);
   }
 
-  _Item<T, Q> _makeItem(T item, int quizIndex, {bool practice = false}) =>
-      _Item(
-        item,
-        quizIndex: quizIndex,
-        practice: practice,
-        question: widget.questionFor(
-          item,
-          quizIndex,
-          widget.progress[item.id],
-        ),
-      );
+  _Item<T, Q> _makeItem(T item, int quizIndex, {bool practice = false}) {
+    final kind = widget.quizKindOf(widget.controller.settings);
+    return _Item(
+      item,
+      quizIndex: quizIndex,
+      practice: practice,
+      quizKind: kind,
+      question: widget.questionFor(item, quizIndex, widget.progress[item.id]),
+    );
+  }
 
   void _setItems(List<_Item<T, Q>> items, {required bool practice}) {
     setState(() {
@@ -377,6 +404,7 @@ class _PracticeReviewViewState<
             item.item,
             quizIndex: item.quizIndex,
             question: item.question,
+            quizKind: item.quizKind,
             retry: true,
             practice: item.practice,
           ),
@@ -395,8 +423,7 @@ class _PracticeReviewViewState<
         config: FsrsConfig.fromSettings(widget.controller.settings),
         now: now,
         quizType: question.quizType,
-        // A true/false answer can be right by chance: never Easy.
-        guessable: question is PracticeTrueFalseQuestion,
+        kind: _kindOf(question),
       );
       final saved = await widget.save(next);
       if (mounted) {
@@ -426,6 +453,100 @@ class _PracticeReviewViewState<
     if (n == widget.newPerDayOf(widget.controller.settings)) return;
     await widget.onNewPerDay(n);
     if (mounted) _startQueue();
+  }
+
+  /// Stores the 题型 setting. The current question keeps its kind; the
+  /// questions after it are made again with the new one.
+  Future<void> _setQuizKind(String kind) async {
+    if (kind == widget.quizKindOf(widget.controller.settings)) return;
+    await widget.onQuizKind(kind);
+    if (!mounted) return;
+    setState(() {
+      _items = [
+        for (var i = 0; i < _items.length; i++)
+          if (i <= _index) _items[i] else _remake(_items[i]),
+      ];
+    });
+  }
+
+  _Item<T, Q> _remake(_Item<T, Q> old) => _Item(
+    old.item,
+    quizIndex: old.quizIndex,
+    practice: old.practice,
+    retry: old.retry,
+    quizKind: widget.quizKindOf(widget.controller.settings),
+    question: widget.questionFor(
+      old.item,
+      old.quizIndex,
+      widget.progress[old.item.id],
+    ),
+  );
+
+  /// The settings of the phone sheet and the desktop rows.
+  Future<void> _openSettings() {
+    return showLxSheet<void>(
+      context,
+      title: '学习设置',
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final settings = widget.controller.settings;
+          void refresh() {
+            if (ctx.mounted) setSheet(() {});
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PracticeNewPerDayRow(
+                label: widget.newLabel,
+                current: widget.newPerDayOf(settings),
+                options: kPracticeNewPerDayOptions,
+                onSelect: (n) async {
+                  await _setNewPerDay(n);
+                  refresh();
+                },
+              ),
+              const SizedBox(height: LxSpace.md),
+              _QuizKindRow(
+                current: widget.quizKindOf(settings),
+                onSelect: (k) async {
+                  await _setQuizKind(k);
+                  refresh();
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  /// The phone's one-line summary of the two settings, with the sheet button.
+  Widget _buildSettingsSummary(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final settings = widget.controller.settings;
+    final kind = _quizKindLabels[widget.quizKindOf(settings)] ?? '自动';
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '${widget.newLabel} ${widget.newPerDayOf(settings)} · 题型 $kind',
+            style: typography.xs.copyWith(
+              color: lx.textMuted,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        FButton.icon(
+          variant: FButtonVariant.outline,
+          size: FButtonSizeVariant.xs,
+          onPress: _openSettings,
+          child: const Icon(FIcons.slidersHorizontal, size: 15),
+        ),
+      ],
+    );
   }
 
   Future<void> _addCard(T item) async {
@@ -532,12 +653,22 @@ class _PracticeReviewViewState<
         _buildProgress(context),
         if (!_practice && widget.items.isNotEmpty) ...[
           const SizedBox(height: LxSpace.sm),
-          PracticeNewPerDayRow(
-            label: widget.newLabel,
-            current: widget.newPerDayOf(widget.controller.settings),
-            options: kPracticeNewPerDayOptions,
-            onSelect: _setNewPerDay,
-          ),
+          // A phone keeps both settings behind the sheet button.
+          if (compact)
+            _buildSettingsSummary(context)
+          else ...[
+            PracticeNewPerDayRow(
+              label: widget.newLabel,
+              current: widget.newPerDayOf(widget.controller.settings),
+              options: kPracticeNewPerDayOptions,
+              onSelect: _setNewPerDay,
+            ),
+            const SizedBox(height: LxSpace.sm),
+            _QuizKindRow(
+              current: widget.quizKindOf(widget.controller.settings),
+              onSelect: (k) => _setQuizKind(k),
+            ),
+          ],
         ],
         const SizedBox(height: LxSpace.md),
         if (item == null)
@@ -687,6 +818,14 @@ class _PracticeReviewViewState<
           ),
           const SizedBox(height: LxSpace.lg),
           _buildPrompt(context, question),
+          if (_kindNote(item) case final note?) ...[
+            const SizedBox(height: LxSpace.md),
+            Text(
+              note,
+              textAlign: TextAlign.center,
+              style: typography.xs.copyWith(color: lx.textMuted),
+            ),
+          ],
         ],
       ),
     );
@@ -724,6 +863,21 @@ class _PracticeReviewViewState<
         ],
       ],
     );
+  }
+
+  /// Set when the 题型 setting asked for a kind this question does not have:
+  /// it is then a plain choice.
+  String? _kindNote(_Item<T, Q> item) {
+    final question = item.question;
+    if (question is PracticeTrueFalseQuestion ||
+        question is PracticeTypedQuestion) {
+      return null;
+    }
+    return switch (item.quizKind) {
+      'trueFalse' => '此题不支持判断，已改为选择题',
+      'input' => '此题不支持填写，已改为选择题',
+      _ => null,
+    };
   }
 
   /// The prompt inside the card: true/false and single-input questions are
@@ -877,6 +1031,44 @@ class _PracticeReviewViewState<
           widget.detailBuilder(context, item.item),
         ],
       ),
+    );
+  }
+}
+
+/// The 题型 chips in one row: the label, then the four kinds.
+class _QuizKindRow extends StatelessWidget {
+  const _QuizKindRow({required this.current, required this.onSelect});
+
+  final String current;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return Row(
+      children: [
+        Text(
+          '题型',
+          style: typography.xs.copyWith(
+            color: lx.textMuted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(width: LxSpace.sm),
+        Expanded(
+          child: LxChipBar(
+            children: [
+              for (final e in _quizKindLabels.entries)
+                LxChip(
+                  label: e.value,
+                  selected: e.key == current,
+                  onTap: () => onSelect(e.key),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

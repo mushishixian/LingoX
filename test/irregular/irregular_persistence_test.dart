@@ -138,4 +138,49 @@ void main() {
       reason: 'an unknown choice falls back to 10',
     );
   });
+
+  test('the settings keep the question kind per module (default auto)', () {
+    const defaults = AppSettings();
+    expect(defaults.confusableQuizKind, 'auto');
+    expect(defaults.phraseQuizKind, 'auto');
+    expect(defaults.irregularQuizKind, 'auto');
+
+    final s = defaults.copyWith(
+      confusableQuizKind: 'trueFalse',
+      phraseQuizKind: 'input',
+      irregularQuizKind: 'choice',
+    );
+    expect(s.confusableQuizKind, 'trueFalse');
+    expect(s.phraseQuizKind, 'input');
+    expect(s.irregularQuizKind, 'choice');
+    expect(s.copyWith().irregularQuizKind, 'choice');
+
+    final back = AppSettings.fromJson(s.toJson());
+    expect(back.confusableQuizKind, 'trueFalse');
+    expect(back.phraseQuizKind, 'input');
+    expect(back.irregularQuizKind, 'choice');
+
+    final sync = s.toSyncJson();
+    expect(sync['confusableQuizKind'], 'trueFalse');
+    expect(sync['phraseQuizKind'], 'input');
+    expect(sync['irregularQuizKind'], 'choice');
+    final fromSync = AppSettings.fromJson(sync);
+    expect(fromSync.phraseQuizKind, 'input');
+  });
+
+  test('an old or invalid question kind falls back to auto', () {
+    final old = AppSettings.fromJson({'irregularNewPerDay': 20});
+    expect(old.confusableQuizKind, 'auto');
+    expect(old.phraseQuizKind, 'auto');
+    expect(old.irregularQuizKind, 'auto');
+
+    final bad = AppSettings.fromJson({
+      'confusableQuizKind': 'essay',
+      'phraseQuizKind': 3,
+      'irregularQuizKind': '',
+    });
+    expect(bad.confusableQuizKind, 'auto');
+    expect(bad.phraseQuizKind, 'auto');
+    expect(bad.irregularQuizKind, 'auto');
+  });
 }

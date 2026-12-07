@@ -676,8 +676,7 @@ class _SettingsPageState extends State<SettingsPage> {
       0 => '${s.activeProfile.name} · ${s.aiModel}',
       2 =>
         '${switch (s.themeMode) {
-          'glass' => '暗夜毛玻璃',
-          'dark' => '深色模式',
+          'dark' || 'glass' => '深色模式',
           _ => '干净浅色',
         }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
@@ -1472,17 +1471,11 @@ class _SettingsPageState extends State<SettingsPage> {
           accent: scope.accent,
         ),
       ),
-      (
-        mode: 'glass',
-        title: '暗夜毛玻璃',
-        subtitle: '流光渐变高斯模糊',
-        palette: LxColors.build(
-          isDark: true,
-          glass: true,
-          accent: scope.accent,
-        ),
-      ),
     ];
+
+    final effectiveMode = settings.themeMode == 'glass'
+        ? 'dark'
+        : settings.themeMode;
 
     const scales = [0.75, 0.85, 1.0, 1.15];
 
@@ -1496,7 +1489,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _FormCard(
         title: '界面模式',
-        description: '选择你喜欢的视觉风格，支持干净浅色、深色护眼与暗夜毛玻璃',
+        description: '选择你喜欢的视觉风格，支持干净浅色与深色护眼',
         children: [
           IntrinsicHeight(
             child: Row(
@@ -1509,7 +1502,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       title: themes[i].title,
                       subtitle: themes[i].subtitle,
                       palette: themes[i].palette,
-                      selected: settings.themeMode == themes[i].mode,
+                      selected: effectiveMode == themes[i].mode,
                       onTap: () => _saveSettings(
                         settings.copyWith(themeMode: themes[i].mode),
                         showToast: false,
@@ -1581,7 +1574,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       _FormCard(
         title: '主题色板',
-        description: '非毛玻璃模式下生效的主色调',
+        description: '选择应用的主色调',
         children: [
           Row(
             children: [

@@ -473,6 +473,12 @@ void _dictTests() {
         expect(find.text('AI 详解'), findsOneWidget);
         expect(find.text('AI 补充中…'), findsNothing);
 
+        // The dictionary panel can push the button below the fold.
+
+        await tester.ensureVisible(find.text('AI 详解'));
+
+        await tester.pump();
+
         await tester.tap(find.text('AI 详解'));
         await tester.pump();
 
@@ -513,6 +519,12 @@ void _dictTests() {
         onSaveCard: (draft) async => saved = draft,
       );
       await tester.pumpAndSettle();
+      // The dictionary panel can push the button below the fold.
+
+      await tester.ensureVisible(find.text('AI 详解'));
+
+      await tester.pump();
+
       await tester.tap(find.text('AI 详解'));
       await tester.pumpAndSettle();
     });
@@ -542,6 +554,12 @@ void _dictTests() {
         );
         await tester.pumpAndSettle();
         expect(requests, isEmpty);
+
+        // The dictionary panel can push the button below the fold.
+
+        await tester.ensureVisible(find.text('AI 详解'));
+
+        await tester.pump();
 
         await tester.tap(find.text('AI 详解'));
         await tester.pumpAndSettle();

@@ -117,14 +117,17 @@ String irregularContext(IrregularVerb verb) =>
 /// choice and true/false for a learning one; typing for a known one (the
 /// sentence blank every third typed try, when the verb has one, and a choice
 /// every fourth). [catalog] gives the pattern tip and the distractors.
+/// [quizKind] is the learner's preference ('auto', 'choice', 'trueFalse' or
+/// 'input'); a fixed 'trueFalse' on a verb with no wrong form falls to choice.
 PracticeQuestion irregularQuestionFor(
   IrregularVerb verb,
   int n,
   PracticeProgress? progress,
-  List<IrregularVerb> catalog,
-) {
+  List<IrregularVerb> catalog, {
+  String quizKind = 'auto',
+}) {
   final tip = patternTip(verb, catalog);
-  final kind = practiceKindFor(n, progress);
+  final kind = practiceKindFor(n, progress, quizKind: quizKind);
   if (kind == PracticeKind.trueFalse) {
     final q = _trueFalse(verb, n, tip);
     if (q != null) return q;

@@ -36,8 +36,12 @@ class ConfusableReviewView extends StatelessWidget {
       items: groups,
       progress: progress,
       onProgress: onProgress,
-      questionFor: (group, n, progress) =>
-          confusableQuestionFor(group, n, progress: progress),
+      questionFor: (group, n, progress) => confusableQuestionFor(
+        group,
+        n,
+        progress: progress,
+        quizKind: controller.settings.confusableQuizKind,
+      ),
       promptBuilder: (context, question, chosen) =>
           _buildPrompt(context, question, chosen: chosen),
       detailBuilder: (context, group) => _StudyPanel(group: group),
@@ -46,6 +50,10 @@ class ConfusableReviewView extends StatelessWidget {
       newPerDayOf: (s) => s.confusableNewPerDay,
       onNewPerDay: (n) => controller.updateSettings(
         controller.settings.copyWith(confusableNewPerDay: n),
+      ),
+      quizKindOf: (s) => s.confusableQuizKind,
+      onQuizKind: (k) => controller.updateSettings(
+        controller.settings.copyWith(confusableQuizKind: k),
       ),
       save: repo.saveConfusableProgress,
       addCard: (group) => addConfusableCard(repo, group),

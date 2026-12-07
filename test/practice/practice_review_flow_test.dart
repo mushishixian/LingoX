@@ -104,6 +104,7 @@ Future<void> _pump(
   Size size = _phone,
   Map<String, PracticeProgress> progress = const {},
   double keyboard = 0,
+  ValueChanged<PracticeProgress>? onProgress,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -141,7 +142,7 @@ Future<void> _pump(
                     controller: controller,
                     groups: groups,
                     progress: progress,
-                    onProgress: (_) {},
+                    onProgress: onProgress ?? (_) {},
                   ),
                 ),
               ),
@@ -227,12 +228,14 @@ void main() {
     tester,
   ) async {
     final c = await _controller();
+    final saved = <PracticeProgress>[];
     await _pump(
       tester,
       c,
       [_sentenceGroup, _noQuizGroup],
       size: _desktop,
       progress: {'affect-effect-test': _due('affect-effect-test', stability: 3)},
+      onProgress: saved.add,
     );
     await _settle(tester);
 
@@ -243,6 +246,8 @@ void main() {
     await _settle(tester);
     expect(find.textContaining('回答'), findsOneWidget);
     expect(_tiles, findsNWidgets(2));
+    // The answer is recorded with its kind: a true/false question.
+    expect(saved.single.history.single.kind, 'trueFalse');
 
     await _press(tester, LogicalKeyboardKey.enter);
     expect(find.textContaining('回答'), findsNothing);
@@ -272,6 +277,7 @@ void main() {
     tester,
   ) async {
     final c = await _controller();
+    final saved = <PracticeProgress>[];
     await _pump(
       tester,
       c,
@@ -280,6 +286,7 @@ void main() {
       progress: {
         'affect-effect-test': _due('affect-effect-test', stability: 10, correct: 0),
       },
+      onProgress: saved.add,
     );
     await _settle(tester);
 
@@ -295,6 +302,9 @@ void main() {
     await _settle(tester);
     expect(find.text('回答正确'), findsOneWidget);
     expect(find.text('下一题'), findsOneWidget);
+    // The typed answer is recorded with kind 'input'.
+    expect(saved.single.history.single.kind, 'input');
+    expect(saved.single.history.single.right, isTrue);
 
     await _press(tester, LogicalKeyboardKey.enter);
     expect(find.text('回答正确'), findsNothing);

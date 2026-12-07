@@ -9,8 +9,12 @@ import 'package:lingox/core/models/card_srs.dart';
 /// Days of stability below which an item is fuzzy (not yet familiar).
 const int kPracticeFuzzyStability = 7;
 
-/// Days of stability after which an item counts as mastered.
+/// Days of stability after which an item counts as mastered, given recall.
 const double kPracticeMasteredStability = 21;
+
+/// Mastered also needs recall: a right answer of kind 'input' among the last
+/// this many answers (see [familiarityDerivedLevel]).
+const int kPracticeRecallWindow = 5;
 
 /// Answers kept per item (oldest dropped first).
 const int kPracticeHistoryLength = 20;
@@ -44,11 +48,17 @@ class PracticeAnswer {
   /// Time spent before answering, in milliseconds.
   final int ms;
 
+  /// The question kind: 'choice', 'trueFalse' or 'input' (the PracticeKind
+  /// names). Null for answers recorded before kinds were kept; those never
+  /// count as recall.
+  final String? kind;
+
   const PracticeAnswer({
     required this.at,
     required this.right,
     required this.type,
     required this.ms,
+    this.kind,
   });
 
   Map<String, dynamic> toJson() => {
@@ -56,6 +66,7 @@ class PracticeAnswer {
     'right': right,
     'type': type,
     'ms': ms,
+    if (kind != null) 'kind': kind,
   };
 
   factory PracticeAnswer.fromJson(Map<String, dynamic> m) => PracticeAnswer(
@@ -63,6 +74,7 @@ class PracticeAnswer {
     right: m['right'] == true,
     type: m['type'] is String ? m['type'] as String : 'sentence',
     ms: (m['ms'] as num?)?.toInt() ?? 0,
+    kind: m['kind'] is String ? m['kind'] as String : null,
   );
 }
 
@@ -124,7 +136,8 @@ class PracticeProgress {
   int get attempts => correct + wrong;
 
   /// True when the familiarity level is [FamiliarityLevel.mastered]
-  /// (including a manual mark).
+  /// (including a manual mark). Derived mastery needs recall: see
+  /// [familiarityDerivedLevel].
   bool get mastered => familiarityLevel(this) == FamiliarityLevel.mastered;
 
   PracticeProgress copyWith({
@@ -214,6 +227,11 @@ FamiliarityLevel familiarityLevel(PracticeProgress? p) {
 }
 
 /// The familiarity level from the answers and the schedule (no override).
+///
+/// Stability alone gives at most [FamiliarityLevel.familiar]. Mastered also
+/// needs recall: a right answer of kind 'input' among the last
+/// [kPracticeRecallWindow] answers. Recognising the answer (choice or
+/// true/false) does not count.
 FamiliarityLevel familiarityDerivedLevel(PracticeProgress? p) {
   final schedule = p?.schedule;
   if (p == null || schedule == null) return FamiliarityLevel.unseen;
@@ -226,5 +244,16 @@ FamiliarityLevel familiarityDerivedLevel(PracticeProgress? p) {
   if (stability < kPracticeMasteredStability) {
     return FamiliarityLevel.familiar;
   }
-  return FamiliarityLevel.mastered;
+  return _recalledRecently(p)
+      ? FamiliarityLevel.mastered
+      : FamiliarityLevel.familiar;
+}
+
+/// Whether one of the last [kPracticeRecallWindow] answers was right and typed.
+bool _recalledRecently(PracticeProgress p) {
+  final history = p.history;
+  final from = history.length > kPracticeRecallWindow
+      ? history.length - kPracticeRecallWindow
+      : 0;
+  return history.skip(from).any((a) => a.right && a.kind == 'input');
 }

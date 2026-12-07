@@ -54,17 +54,20 @@ class ConfusableQuestion implements PracticeQuestion {
 /// and the rest cycle through the sentence quizzes. True/false: the quiz
 /// sentence filled with the right or the other word, or a meaning statement.
 /// Input: the quiz sentence, typed, with the answer's Chinese meaning as a
-/// hint. Without [progress] the attempt counts as new (choice).
+/// hint. Without [progress] the attempt counts as new (choice). [quizKind] is
+/// the learner's preference ('auto', 'choice', 'trueFalse' or 'input').
 PracticeQuestion confusableQuestionFor(
   ConfusableGroup group,
   int n, {
   PracticeProgress? progress,
+  String quizKind = 'auto',
 }) {
   final kind = practiceKindFor(
     n,
     progress,
     canTrueFalse: group.words.length > 1,
     canInput: group.quizzes.isNotEmpty,
+    quizKind: quizKind,
   );
   return switch (kind) {
     PracticeKind.trueFalse => _trueFalse(group, n),

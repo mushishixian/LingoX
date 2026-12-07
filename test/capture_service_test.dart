@@ -339,8 +339,8 @@ void _queryPopupTests() {
       expect(shows, hasLength(1));
       final args = shows.single.arguments as Map;
       expect(args['mode'], 'query');
-      expect(args['width'], 560);
-      expect(args['height'], 640);
+      expect(args['width'], captureQueryPopupWidth);
+      expect(args['height'], captureQueryPopupHeight);
       expect(args['position'], 'center');
       expect(args['text'], '');
       expect(args['closeOnBlur'], controller.settings.captureCloseOnBlur);
@@ -377,20 +377,17 @@ void _queryPopupTests() {
       },
     );
 
-    test(
-      'a translate hotkey opens translate mode at the 划词翻译 size',
-      () async {
-        await start();
-        fake.calls.clear();
+    test('a translate hotkey opens translate mode at the 划词翻译 size', () async {
+      await start();
+      fake.calls.clear();
 
-        await hotkey('input');
+      await hotkey('input');
 
-        final args = fake.named('showPopup').single.arguments as Map;
-        expect(args['mode'], 'translate');
-        expect(args['width'], captureTranslatePopupWidth);
-        expect(args['height'], captureTranslatePopupHeight);
-      },
-    );
+      final args = fake.named('showPopup').single.arguments as Map;
+      expect(args['mode'], 'translate');
+      expect(args['width'], captureTranslatePopupWidth);
+      expect(args['height'], captureTranslatePopupHeight);
+    });
 
     test(
       'onPopupSaveQuery saves the record and bumps queriesRevision',

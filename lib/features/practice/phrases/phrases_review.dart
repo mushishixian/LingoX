@@ -39,8 +39,13 @@ class PhrasesReviewView extends StatelessWidget {
       items: items,
       progress: progress,
       onProgress: onProgress,
-      questionFor: (item, n, progress) =>
-          phraseQuestionFor(item, n, items, progress: progress),
+      questionFor: (item, n, progress) => phraseQuestionFor(
+        item,
+        n,
+        items,
+        progress: progress,
+        quizKind: controller.settings.phraseQuizKind,
+      ),
       promptBuilder: (context, question, chosen) =>
           _buildPrompt(context, question, chosen: chosen),
       detailBuilder: (context, item) =>
@@ -50,6 +55,10 @@ class PhrasesReviewView extends StatelessWidget {
       newPerDayOf: (s) => s.phraseNewPerDay,
       onNewPerDay: (n) => controller.updateSettings(
         controller.settings.copyWith(phraseNewPerDay: n),
+      ),
+      quizKindOf: (s) => s.phraseQuizKind,
+      onQuizKind: (k) => controller.updateSettings(
+        controller.settings.copyWith(phraseQuizKind: k),
       ),
       save: repo.savePhraseProgress,
       addCard: (item) => addPhraseCard(repo, item),

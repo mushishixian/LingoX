@@ -200,11 +200,22 @@ void main() {
       final c = await _controller();
       await _pump(tester, c, size: size);
 
-      // Review: the 每日新词组 choices share one line.
+      // Review: the 每日新词组 choices share one line. A phone keeps them
+      // behind the tune button, in a sheet; the sheet is closed afterwards.
+      final compact = size.width < 600;
+      if (compact) {
+        await tester.tap(find.byIcon(FIcons.slidersHorizontal));
+        await _settle(tester);
+      }
       final five = tester.getRect(find.widgetWithText(LxChip, '5'));
       final thirty = tester.getRect(find.widgetWithText(LxChip, '30'));
       expect(thirty.top, five.top);
       expect(five.width, lessThan(120));
+      if (compact) {
+        // Tap the barrier above the bottom sheet to dismiss it.
+        await tester.tapAt(const Offset(20, 20));
+        await _settle(tester);
+      }
 
       await tester.tap(find.text('词组'));
       await _settle(tester);

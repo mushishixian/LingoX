@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' show Colors;
 import 'package:flutter/services.dart' show SystemNavigator;
 import 'package:flutter/widgets.dart';
@@ -16,25 +18,59 @@ import 'package:lingox/features/practice/english_practice_page.dart';
 import 'package:lingox/features/settings/settings_page.dart';
 import 'package:lingox/features/review/review_page.dart';
 
+enum _NavIconMotion { bot, cap, search, book, clock, gear }
+
 class _NavItem {
   final String label;
   final String shortLabel;
   final IconData icon;
+  final _NavIconMotion motion;
 
   const _NavItem({
     required this.label,
     required this.shortLabel,
     required this.icon,
+    required this.motion,
   });
 }
 
 const _navItems = [
-  _NavItem(label: 'AI对话', shortLabel: '对话', icon: FIcons.botMessageSquare),
-  _NavItem(label: '英语练习', shortLabel: '练习', icon: FIcons.graduationCap),
-  _NavItem(label: 'AI查询', shortLabel: '查询', icon: FIcons.textSearch),
-  _NavItem(label: '卡片整理', shortLabel: '卡片', icon: FIcons.bookOpen),
-  _NavItem(label: '卡片复习', shortLabel: '复习', icon: FIcons.calendarClock),
-  _NavItem(label: '设置', shortLabel: '设置', icon: FIcons.settings),
+  _NavItem(
+    label: 'AI对话',
+    shortLabel: '对话',
+    icon: FIcons.botMessageSquare,
+    motion: _NavIconMotion.bot,
+  ),
+  _NavItem(
+    label: '英语练习',
+    shortLabel: '练习',
+    icon: FIcons.graduationCap,
+    motion: _NavIconMotion.cap,
+  ),
+  _NavItem(
+    label: 'AI查询',
+    shortLabel: '查询',
+    icon: FIcons.textSearch,
+    motion: _NavIconMotion.search,
+  ),
+  _NavItem(
+    label: '卡片整理',
+    shortLabel: '卡片',
+    icon: FIcons.bookOpen,
+    motion: _NavIconMotion.book,
+  ),
+  _NavItem(
+    label: '卡片复习',
+    shortLabel: '复习',
+    icon: FIcons.calendarClock,
+    motion: _NavIconMotion.clock,
+  ),
+  _NavItem(
+    label: '设置',
+    shortLabel: '设置',
+    icon: FIcons.settings,
+    motion: _NavIconMotion.gear,
+  ),
 ];
 
 class ResponsiveShell extends StatefulWidget {
@@ -48,7 +84,8 @@ class ResponsiveShell extends StatefulWidget {
   State<ResponsiveShell> createState() => _ResponsiveShellState();
 }
 
-class _ResponsiveShellState extends State<ResponsiveShell> {
+class _ResponsiveShellState extends State<ResponsiveShell>
+    with SingleTickerProviderStateMixin {
   late final List<Widget> _pages;
 
   /// Only one sidebar tile may be hovered at a time. A notifier lets each tile
@@ -60,6 +97,26 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   final List<GlobalKey> _navTileKeys =
       List.generate(_navItems.length, (_) => GlobalKey());
 
+  /// Drives the minimalist full-screen theme switch overlay: fades in a solid
+  /// cover with a centered icon, switches the theme while fully covered so the
+  /// underlying rebuild is hidden, then smoothly fades out.
+  late final AnimationController _themeWash =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 560),
+      )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            _themeWashColor = null;
+            _themeWashIcon = null;
+          });
+        }
+      });
+  Color? _themeWashColor;
+  Color _themeWashFg = const Color(0xFF111827);
+  IconData? _themeWashIcon;
+  String? _pendingThemeMode;
+
   AppController get controller => widget.controller;
 
   /// Context below the shell's LxScope (the sheet needs it for layout
@@ -69,6 +126,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   @override
   void initState() {
     super.initState();
+    _themeWash.addListener(_onThemeWashTick);
     controller.update.addListener(_onUpdateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showStorageWarning());
     _pages = [
@@ -82,13 +140,37 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   }
 
   void _cycleThemeMode() {
-    final cur = controller.settings.themeMode;
-    final next = switch (cur) {
-      'glass' => 'light',
-      'light' => 'dark',
-      _ => 'glass',
-    };
-    controller.updateSettings(controller.settings.copyWith(themeMode: next));
+    final cur = _pendingThemeMode ?? controller.settings.themeMode;
+    final next = (cur == 'dark' || cur == 'glass') ? 'light' : 'dark';
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.updateSettings(controller.settings.copyWith(themeMode: next));
+      return;
+    }
+
+    final (bg, fg, icon) = next == 'light'
+        ? (const Color(0xFFF6F7FB), const Color(0xFF111827), FIcons.sun)
+        : (const Color(0xFF0D0F16), const Color(0xFFF3F4F8), FIcons.moon);
+
+    _pendingThemeMode = next;
+    setState(() {
+      _themeWashColor = bg;
+      _themeWashFg = fg;
+      _themeWashIcon = icon;
+    });
+    _themeWash.forward(from: 0.0);
+  }
+
+  void _onThemeWashTick() {
+    final pending = _pendingThemeMode;
+    // Switch the theme only after the cover is 100% opaque, leaving ~260 ms
+    // of solid cover while FTheme and the pages finish rebuilding underneath.
+    if (pending != null && _themeWash.value >= 0.24) {
+      _pendingThemeMode = null;
+      controller.updateSettings(
+        controller.settings.copyWith(themeMode: pending),
+      );
+    }
   }
 
   /// Shows the one-time warning when the local data could not move to SQLite.
@@ -134,6 +216,8 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
 
   @override
   void dispose() {
+    _themeWash.removeListener(_onThemeWashTick);
+    _themeWash.dispose();
     controller.update.removeListener(_onUpdateChanged);
     _hoveredNavIndex.dispose();
     super.dispose();
@@ -168,7 +252,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
 
         // Theme and scope are provided here (not in app.dart) because the
         // touch/desktop choice depends on the layout width.
-        return FTheme(
+        final shell = FTheme(
           data: buildLingoTheme(settings, platformBrightness, touch: isMobile),
           child: LxScope(
             glass: glass,
@@ -185,6 +269,27 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               },
             ),
           ),
+        );
+
+        final washColor = _themeWashColor;
+        final washIcon = _themeWashIcon;
+        if (washColor == null || washIcon == null) return shell;
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            shell,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: _ThemeSwitchOverlay(
+                  animation: _themeWash,
+                  background: washColor,
+                  foreground: _themeWashFg,
+                  icon: washIcon,
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -302,9 +407,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   Widget _buildDesktop(BuildContext context, int current, Widget body) {
     final glass = isGlassMode(controller.settings);
     final lx = LxColors.of(context);
-    final themeIcon = glass
-        ? FIcons.sparkles
-        : (lx.isDark ? FIcons.moon : FIcons.sun);
+    final themeIcon = lx.isDark ? FIcons.moon : FIcons.sun;
 
     final sidebarContent = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -336,6 +439,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             child: _DesktopNavTile(
               key: _navTileKeys[i],
               icon: _navItems[i].icon,
+              motion: _navItems[i].motion,
               label: _navItems[i].label,
               selected: current == i,
               navIndex: i,
@@ -352,6 +456,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             child: _DesktopNavTile(
               key: _navTileKeys[i],
               icon: _navItems[i].icon,
+              motion: _navItems[i].motion,
               label: _navItems[i].label,
               selected: current == i,
               navIndex: i,
@@ -379,6 +484,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               child: _DesktopNavTile(
                 key: _navTileKeys[LxTabs.settings],
                 icon: _navItems[LxTabs.settings].icon,
+                motion: _navItems[LxTabs.settings].motion,
                 label: _navItems[LxTabs.settings].label,
                 selected: current == LxTabs.settings,
                 navIndex: LxTabs.settings,
@@ -387,9 +493,8 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
               ),
             ),
             const SizedBox(width: 6),
-            LxIconAction(
+            _SidebarThemeButton(
               icon: themeIcon,
-              tooltip: '切换主题',
               onPress: _cycleThemeMode,
             ),
           ],
@@ -1066,6 +1171,7 @@ class _MobileBottomNav extends StatelessWidget {
                     Expanded(
                       child: _MobileNavItem(
                         icon: _navItems[i].icon,
+                        motion: _navItems[i].motion,
                         label: _navItems[i].shortLabel,
                         selected: current == i,
                         onTap: () => onSelect(i),
@@ -1098,12 +1204,14 @@ class _MobileBottomNav extends StatelessWidget {
 
 class _MobileNavItem extends StatefulWidget {
   final IconData icon;
+  final _NavIconMotion motion;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   const _MobileNavItem({
     required this.icon,
+    required this.motion,
     required this.label,
     required this.selected,
     required this.onTap,
@@ -1202,11 +1310,15 @@ class _MobileNavItemState extends State<_MobileNavItem>
                         curve: Curves.easeOutCubic,
                         builder: (context, iconColor, _) => AnimatedBuilder(
                           animation: _pop,
-                          builder: (context, child) => Transform.translate(
-                            offset: Offset(0, _popLift.value),
-                            child: Transform.scale(
-                              scale: _popScale.value,
-                              child: child,
+                          builder: (context, child) => _applyNavIconMotion(
+                            motion: widget.motion,
+                            t: _pop.value,
+                            child: Transform.translate(
+                              offset: Offset(0, _popLift.value),
+                              child: Transform.scale(
+                                scale: _popScale.value,
+                                child: child,
+                              ),
                             ),
                           ),
                           child: Icon(widget.icon, size: 22, color: iconColor),
@@ -1235,10 +1347,218 @@ class _MobileNavItemState extends State<_MobileNavItem>
   }
 }
 
-/// Sidebar navigation row (40 px, radius md). Hover is owned by the shell so
+/// Applies a per-icon micro-motion over progress [t] in `0..1`.
+Widget _applyNavIconMotion({
+  required _NavIconMotion motion,
+  required double t,
+  required Widget child,
+}) {
+  if (t <= 0.0 || t >= 1.0) return child;
+  final pulse = math.sin(t * math.pi);
+  switch (motion) {
+    case _NavIconMotion.bot:
+      // Friendly bounce + playful head tilt.
+      final tilt = math.sin(t * 2 * math.pi) * 0.14;
+      return Transform.translate(
+        offset: Offset(0, -2.2 * pulse),
+        child: Transform.rotate(
+          angle: tilt,
+          child: Transform.scale(scale: 1.0 + 0.1 * pulse, child: child),
+        ),
+      );
+    case _NavIconMotion.cap:
+      // Cheerful cap toss upward with a light rock.
+      final rock = -math.sin(t * 2 * math.pi) * 0.18;
+      return Transform.translate(
+        offset: Offset(0, -2.8 * pulse),
+        child: Transform.rotate(
+          angle: rock,
+          child: Transform.scale(scale: 1.0 + 0.08 * pulse, child: child),
+        ),
+      );
+    case _NavIconMotion.search:
+      // Magnifier sweep: slight zoom + circular scan.
+      final dx = math.sin(t * 2 * math.pi) * 1.6;
+      final dy = -pulse * 1.4;
+      final tilt = -math.sin(t * 2 * math.pi) * 0.12;
+      return Transform.translate(
+        offset: Offset(dx, dy),
+        child: Transform.rotate(
+          angle: tilt,
+          child: Transform.scale(scale: 1.0 + 0.15 * pulse, child: child),
+        ),
+      );
+    case _NavIconMotion.book:
+      // Open-book page-flip stretch + gentle tilt.
+      final tilt = math.sin(t * 2 * math.pi) * 0.09;
+      return Transform.rotate(
+        angle: tilt,
+        child: Transform.scale(
+          scaleX: 1.0 + 0.14 * pulse,
+          scaleY: 1.0 - 0.03 * pulse,
+          child: child,
+        ),
+      );
+    case _NavIconMotion.clock:
+      // Damped alarm-clock ring wiggle.
+      final ring = math.sin(t * 4 * math.pi) * (1.0 - t) * 0.24;
+      return Transform.translate(
+        offset: Offset(0, -1.5 * pulse),
+        child: Transform.rotate(angle: ring, child: child),
+      );
+    case _NavIconMotion.gear:
+      // Smooth 90° clockwise gear turn with a subtle overshoot.
+      final eased = Curves.easeOutBack.transform(t);
+      return Transform.rotate(angle: eased * (math.pi / 2), child: child);
+  }
+}
+
+/// Minimalist full-screen theme switch overlay: fades in a solid background
+/// with a centered rotating icon, holds while the theme rebuilds underneath,
+/// then smoothly fades out.
+class _ThemeSwitchOverlay extends StatelessWidget {
+  final Animation<double> animation;
+  final Color background;
+  final Color foreground;
+  final IconData icon;
+
+  const _ThemeSwitchOverlay({
+    required this.animation,
+    required this.background,
+    required this.foreground,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final v = animation.value;
+          final double opacity;
+          final double iconScale;
+          final double iconTurns;
+
+          if (v < 0.22) {
+            final t = Curves.easeOutCubic.transform(v / 0.22);
+            opacity = t;
+            iconScale = 0.76 + 0.24 * t;
+            iconTurns = -0.15 * (1.0 - t);
+          } else if (v < 0.68) {
+            final t = (v - 0.22) / 0.46;
+            opacity = 1.0;
+            iconScale = 1.0 + 0.03 * math.sin(t * math.pi);
+            iconTurns = 0.0;
+          } else {
+            final t = Curves.easeInOutCubic.transform((v - 0.68) / 0.32);
+            opacity = (1.0 - t).clamp(0.0, 1.0);
+            iconScale = 1.0 + 0.08 * t;
+            iconTurns = 0.06 * t;
+          }
+
+          return Opacity(
+            opacity: opacity,
+            child: ColoredBox(
+              color: background,
+              child: Center(
+                child: Transform.rotate(
+                  angle: iconTurns * 2 * math.pi,
+                  child: Transform.scale(scale: iconScale, child: child),
+                ),
+              ),
+            ),
+          );
+        },
+        child: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: foreground.withValues(alpha: 0.08),
+            shape: BoxShape.circle,
+            border: Border.all(color: foreground.withValues(alpha: 0.14)),
+          ),
+          child: Center(child: Icon(icon, size: 24, color: foreground)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Animated theme switcher button in the desktop sidebar footer.
+class _SidebarThemeButton extends StatefulWidget {
+  final IconData icon;
+  final VoidCallback onPress;
+
+  const _SidebarThemeButton({required this.icon, required this.onPress});
+
+  @override
+  State<_SidebarThemeButton> createState() => _SidebarThemeButtonState();
+}
+
+class _SidebarThemeButtonState extends State<_SidebarThemeButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return FTooltip(
+      tipBuilder: (context, controller) => const Text('切换主题'),
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPress,
+          child: AnimatedContainer(
+            duration: _navDuration(context, 150),
+            curve: Curves.easeOutCubic,
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: _hovered ? lx.surfaceMuted : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Center(
+              child: AnimatedRotation(
+                turns: _hovered && !reduced ? 0.08 : 0.0,
+                duration: _navDuration(context, 200),
+                curve: Curves.easeOutBack,
+                child: AnimatedSwitcher(
+                  duration: _navDuration(context, 280),
+                  switchInCurve: Curves.easeOutBack,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) => RotationTransition(
+                    turns: Tween<double>(begin: 0.78, end: 1.0)
+                        .animate(animation),
+                    child: ScaleTransition(
+                      scale: animation,
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    key: ValueKey(widget.icon),
+                    size: 17,
+                    color: _hovered ? lx.text : lx.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sidebar navigation row (38 px, radius 10). Hover is owned by the shell so
 /// only one tile can be highlighted at a time.
 class _DesktopNavTile extends StatefulWidget {
   final IconData icon;
+  final _NavIconMotion motion;
   final String label;
   final bool selected;
   final int navIndex;
@@ -1248,6 +1568,7 @@ class _DesktopNavTile extends StatefulWidget {
   const _DesktopNavTile({
     super.key,
     required this.icon,
+    required this.motion,
     required this.label,
     required this.selected,
     required this.navIndex,
@@ -1261,37 +1582,28 @@ class _DesktopNavTile extends StatefulWidget {
 
 class _DesktopNavTileState extends State<_DesktopNavTile>
     with SingleTickerProviderStateMixin {
-  /// Subtler pop than the phone bar: scale 1 -> 1.12 -> 1 over 280 ms.
-  late final AnimationController _pop = AnimationController(
+  /// Drives the per-icon micro-motion on hover enter and selection.
+  late final AnimationController _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 280),
+    duration: const Duration(milliseconds: 460),
   );
-  late final Animation<double> _popScale = TweenSequence<double>([
-    TweenSequenceItem(
-      tween: Tween(begin: 1.0, end: 1.12)
-          .chain(CurveTween(curve: Curves.easeOutCubic)),
-      weight: 40,
-    ),
-    TweenSequenceItem(
-      tween: Tween(begin: 1.12, end: 1.0)
-          .chain(CurveTween(curve: Curves.easeInOutCubic)),
-      weight: 60,
-    ),
-  ]).animate(_pop);
+
+  void _triggerMotion() {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    _motion.forward(from: 0);
+  }
 
   @override
   void didUpdateWidget(covariant _DesktopNavTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.selected &&
-        !oldWidget.selected &&
-        !MediaQuery.disableAnimationsOf(context)) {
-      _pop.forward(from: 0);
+    if (widget.selected && !oldWidget.selected) {
+      _triggerMotion();
     }
   }
 
   @override
   void dispose() {
-    _pop.dispose();
+    _motion.dispose();
     super.dispose();
   }
 
@@ -1311,6 +1623,7 @@ class _DesktopNavTileState extends State<_DesktopNavTile>
             if (widget.hoveredNav.value != widget.navIndex) {
               widget.hoveredNav.value = widget.navIndex;
             }
+            _triggerMotion();
           },
           onExit: (_) {
             if (widget.hoveredNav.value == widget.navIndex) {
@@ -1327,7 +1640,8 @@ class _DesktopNavTileState extends State<_DesktopNavTile>
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
-                  // Hover nudges the icon 2 px to the right.
+                  // Hover nudges the icon 2 px to the right, while _motion
+                  // plays the icon's bespoke micro-interaction.
                   TweenAnimationBuilder<double>(
                     tween: Tween<double>(
                       begin: 0.0,
@@ -1340,10 +1654,11 @@ class _DesktopNavTileState extends State<_DesktopNavTile>
                       child: child,
                     ),
                     child: AnimatedBuilder(
-                      animation: _pop,
-                      builder: (context, child) => Transform.scale(
-                        scale: _popScale.value,
-                        child: child,
+                      animation: _motion,
+                      builder: (context, child) => _applyNavIconMotion(
+                        motion: widget.motion,
+                        t: _motion.value,
+                        child: child!,
                       ),
                       child: TweenAnimationBuilder<Color?>(
                         tween: ColorTween(begin: fg, end: fg),

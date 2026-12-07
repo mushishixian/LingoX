@@ -1,4 +1,5 @@
 import 'package:lingox/core/models/card_srs.dart';
+import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
@@ -7,7 +8,7 @@ import 'package:lingox/core/srs/review_queue.dart';
 const int kPracticeNewPerDayDefault = 10;
 const List<int> kPracticeNewPerDayOptions = [5, 10, 20, 30];
 
-/// Answers faster than this (and right) count as Easy.
+/// A right typed (input) answer faster than this counts as Easy.
 const Duration kPracticeEasyThreshold = Duration(seconds: 6);
 
 /// Today's practice items for one module: items due for review first, then
@@ -121,22 +122,29 @@ int _compareDue<T>(_DueEntry<T> a, _DueEntry<T> b) {
   return a.index.compareTo(b.index);
 }
 
-/// The FSRS rating for a quiz answer: wrong → Again, right → Good, right and
-/// quick → Easy. A true/false answer can be right by chance, so it is never
-/// Easy ([guessable]).
+/// The FSRS rating for a quiz answer, by how the answer was given:
+/// - wrong → Again;
+/// - right by choice or true/false → Hard: the answer was recognised, not
+///   recalled (a true/false answer can be right by chance);
+/// - right by typing ([PracticeKind.input]) → Easy when quick
+///   (under [kPracticeEasyThreshold]), else Good.
 CardRating ratingForAnswer({
   required bool correct,
   required Duration elapsed,
-  bool guessable = false,
+  required PracticeKind kind,
 }) {
   if (!correct) return CardRating.again;
-  if (guessable) return CardRating.good;
-  return elapsed < kPracticeEasyThreshold ? CardRating.easy : CardRating.good;
+  return switch (kind) {
+    PracticeKind.input =>
+      elapsed < kPracticeEasyThreshold ? CardRating.easy : CardRating.good,
+    PracticeKind.choice || PracticeKind.trueFalse => CardRating.hard,
+  };
 }
 
 /// The progress after one answer on [itemId] (FSRS update). Pure: the caller
 /// stores the result (the repository stamps `updatedAt`). [quizType] is the
-/// quiz type name, kept in the history.
+/// quiz type name and [kind] the question kind; both are kept in the history.
+/// The rating follows [ratingForAnswer].
 PracticeProgress applyPracticeAnswer(
   String itemId,
   PracticeProgress? current, {
@@ -145,13 +153,13 @@ PracticeProgress applyPracticeAnswer(
   required FsrsConfig config,
   required DateTime now,
   required String quizType,
-  bool guessable = false,
+  required PracticeKind kind,
   bool fuzz = true,
 }) {
   final rating = ratingForAnswer(
     correct: correct,
     elapsed: elapsed,
-    guessable: guessable,
+    kind: kind,
   );
   final result = FsrsScheduler(
     config,
@@ -165,6 +173,7 @@ PracticeProgress applyPracticeAnswer(
       right: correct,
       type: quizType,
       ms: elapsed.inMilliseconds,
+      kind: kind.name,
     ),
   ];
   return base.copyWith(

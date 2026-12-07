@@ -5,6 +5,7 @@ import 'package:lingox/core/confusables/confusable_catalog.dart';
 import 'package:lingox/core/confusables/confusable_queue.dart';
 import 'package:lingox/core/models/card_srs.dart';
 import 'package:lingox/core/models/confusable_models.dart';
+import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 
 void main() {
@@ -98,17 +99,29 @@ void main() {
     final config = FsrsConfig(enableFuzzing: false);
     final now = DateTime.utc(2026, 12, 7, 12);
 
-    test('rating: wrong is Again, slow right is Good, quick right is Easy', () {
+    test('rating: wrong is Again; a right typed answer is Good, or Easy when quick', () {
       expect(
-        ratingForAnswer(correct: false, elapsed: const Duration(seconds: 1)),
+        ratingForAnswer(
+          correct: false,
+          elapsed: const Duration(seconds: 1),
+          kind: PracticeKind.input,
+        ),
         CardRating.again,
       );
       expect(
-        ratingForAnswer(correct: true, elapsed: const Duration(seconds: 20)),
+        ratingForAnswer(
+          correct: true,
+          elapsed: const Duration(seconds: 20),
+          kind: PracticeKind.input,
+        ),
         CardRating.good,
       );
       expect(
-        ratingForAnswer(correct: true, elapsed: const Duration(seconds: 2)),
+        ratingForAnswer(
+          correct: true,
+          elapsed: const Duration(seconds: 2),
+          kind: PracticeKind.input,
+        ),
         CardRating.easy,
       );
     });
@@ -132,7 +145,7 @@ void main() {
     });
 
     test(
-      'a quick right answer on a new group is Easy: a review card in days',
+      'a quick right typed answer on a new group is Easy: a review card in days',
       () {
         final p = applyConfusableAnswer(
           group,
@@ -141,6 +154,7 @@ void main() {
           elapsed: const Duration(seconds: 2),
           config: config,
           now: now,
+          kind: PracticeKind.input,
         );
         expect(p.correct, 1);
         expect(p.lastResult, 'right');
@@ -157,6 +171,7 @@ void main() {
         elapsed: const Duration(seconds: 2),
         config: config,
         now: now,
+        kind: PracticeKind.input,
       );
       final later = now.add(const Duration(days: 10));
       final second = applyConfusableAnswer(

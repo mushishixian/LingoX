@@ -92,25 +92,19 @@ FThemeData _buildLingoThemeUncached(
   Brightness platformBrightness, {
   required bool touch,
 }) {
-  final glass = settings.themeMode == 'glass';
-  final isDark = glass ||
-      switch (settings.themeMode) {
-        'dark' => true,
-        'light' => false,
-        _ => platformBrightness == Brightness.dark,
-      };
+  const glass = false;
+  final isDark = switch (settings.themeMode) {
+    'dark' || 'glass' => true,
+    'light' => false,
+    _ => platformBrightness == Brightness.dark,
+  };
 
-  final FPlatformThemeData palette;
-  if (glass) {
-    palette = FThemes.blue.dark;
-  } else {
-    final family = switch (settings.themeColor) {
-      'slate' => FThemes.slate,
-      'blue' => FThemes.blue,
-      _ => FThemes.zinc,
-    };
-    palette = isDark ? family.dark : family.light;
-  }
+  final family = switch (settings.themeColor) {
+    'slate' => FThemes.slate,
+    'blue' => FThemes.blue,
+    _ => FThemes.zinc,
+  };
+  final palette = isDark ? family.dark : family.light;
   final baseColors = (touch ? palette.touch : palette.desktop).colors;
 
   final lx = LxColors.build(

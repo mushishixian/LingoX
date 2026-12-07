@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/confusables/confusable_queue.dart';
 import 'package:lingox/core/models/card_srs.dart';
 import 'package:lingox/core/models/confusable_models.dart';
+import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 
 const _group = ConfusableGroup(
@@ -44,6 +45,7 @@ ConfusableProgress _p({
   int wrong = 0,
   String? lastResult,
   String? manualLevel,
+  List<PracticeAnswer> history = const [],
 }) => ConfusableProgress(
   groupId: 'g',
   schedule: schedule,
@@ -51,7 +53,13 @@ ConfusableProgress _p({
   wrong: wrong,
   lastResult: lastResult,
   manualLevel: manualLevel,
+  history: history,
 );
+
+/// A right typed answer: the recall that mastered (掌握) needs.
+final _recalled = [
+  PracticeAnswer(at: '2026-12-07T12:00:00.000Z', right: true, type: 'sentence', ms: 2000, kind: 'input'),
+];
 
 void main() {
   group('derived familiarity', () {
@@ -86,17 +94,26 @@ void main() {
         correct: 0,
         wrong: 1,
         lastResult: 'right',
+        history: _recalled,
       );
       expect(confusableLevel(p), ConfusableLevel.mastered);
     });
 
     test('stability bands: fuzzy, familiar, mastered', () {
-      ConfusableLevel at(double s) => confusableLevel(
-        _p(schedule: _schedule(s), correct: 1, lastResult: 'right'),
-      );
-      expect(at(5), ConfusableLevel.fuzzy);
-      expect(at(10), ConfusableLevel.familiar);
-      expect(at(25), ConfusableLevel.mastered);
+      ConfusableLevel at(double s, {List<PracticeAnswer> history = const []}) =>
+          confusableLevel(
+            _p(
+              schedule: _schedule(s),
+              correct: 1,
+              lastResult: 'right',
+              history: history,
+            ),
+          );
+      expect(at(5, history: _recalled), ConfusableLevel.fuzzy);
+      expect(at(10, history: _recalled), ConfusableLevel.familiar);
+      expect(at(25, history: _recalled), ConfusableLevel.mastered);
+      // Stability alone is not enough: 25 days without a typed answer.
+      expect(at(25), ConfusableLevel.familiar);
     });
 
     test('labels are the Chinese level names', () {
@@ -141,6 +158,7 @@ void main() {
         schedule: _schedule(25),
         correct: 1,
         lastResult: 'right',
+        history: _recalled,
       ).withManualLevel('unfamiliar', now: _now);
       final cleared = p.withManualLevel(null, now: _now);
       expect(cleared.manualLevel, isNull);

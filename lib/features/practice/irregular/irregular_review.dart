@@ -38,8 +38,13 @@ class IrregularReviewView extends StatelessWidget {
       items: items,
       progress: progress,
       onProgress: onProgress,
-      questionFor: (verb, n, progress) =>
-          irregularQuestionFor(verb, n, progress, items),
+      questionFor: (verb, n, progress) => irregularQuestionFor(
+        verb,
+        n,
+        progress,
+        items,
+        quizKind: controller.settings.irregularQuizKind,
+      ),
       promptBuilder: (context, question, chosen) =>
           _buildPrompt(context, question, chosen: chosen),
       detailBuilder: (context, verb) =>
@@ -49,6 +54,10 @@ class IrregularReviewView extends StatelessWidget {
       newPerDayOf: (s) => s.irregularNewPerDay,
       onNewPerDay: (n) => controller.updateSettings(
         controller.settings.copyWith(irregularNewPerDay: n),
+      ),
+      quizKindOf: (s) => s.irregularQuizKind,
+      onQuizKind: (k) => controller.updateSettings(
+        controller.settings.copyWith(irregularQuizKind: k),
       ),
       save: repo.saveIrregularProgress,
       addCard: (verb) => addIrregularCard(repo, verb),

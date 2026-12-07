@@ -4,7 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
-bool isGlassMode(AppSettings settings) => settings.themeMode == 'glass';
+bool isGlassMode(AppSettings settings) => false;
 
 bool isLightSurface(BuildContext context, bool glass) =>
     !glass && !LxColors.of(context, glass: false).isDark;

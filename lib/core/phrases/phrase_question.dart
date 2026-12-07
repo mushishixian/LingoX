@@ -64,17 +64,20 @@ String phraseContext(PhraseItem item) {
 /// through the quizzes. True/false: the phrase with its own meaning or another
 /// phrase's meaning (never a swapped particle, which is often still valid). Input: the particle or phrase typed (for example `up`), or the
 /// phrase typed for its meaning. [catalog] supplies the distractors.
-/// Without [progress] the attempt counts as new (choice).
+/// Without [progress] the attempt counts as new (choice). [quizKind] is the
+/// learner's preference ('auto', 'choice', 'trueFalse' or 'input').
 PracticeQuestion phraseQuestionFor(
   PhraseItem item,
   int n,
   List<PhraseItem> catalog, {
   PracticeProgress? progress,
+  String quizKind = 'auto',
 }) {
   final kind = practiceKindFor(
     n,
     progress,
     canTrueFalse: _otherMeanings(item, catalog).isNotEmpty,
+    quizKind: quizKind,
   );
   return switch (kind) {
     PracticeKind.trueFalse => _trueFalse(item, n, catalog),

@@ -1,10 +1,11 @@
 // The shared rule for the kind of question (choice, true/false, input) and
-// the rating of a true/false answer (never Easy).
+// the rating of an answer by its kind (see ratingForAnswer).
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lingox/core/practice/practice_kind.dart';
-import 'package:lingox/core/practice/practice_srs.dart';
 import 'package:lingox/core/models/card_srs.dart';
+import 'package:lingox/core/practice/practice_kind.dart';
+import 'package:lingox/core/practice/practice_progress.dart';
+import 'package:lingox/core/practice/practice_srs.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 
 import 'practice_test_support.dart';
@@ -56,58 +57,147 @@ void main() {
         PracticeKind.choice,
       );
     });
+
+    test('a fixed quiz kind is used at every n when the item supports it', () {
+      for (final p in [fuzzyProgress('a'), familiarProgress('a')]) {
+        for (var n = 0; n < 8; n++) {
+          expect(
+            practiceKindFor(n, p, quizKind: 'choice'),
+            PracticeKind.choice,
+            reason: 'choice, n=$n',
+          );
+          expect(
+            practiceKindFor(n, p, quizKind: 'trueFalse'),
+            PracticeKind.trueFalse,
+            reason: 'trueFalse, n=$n',
+          );
+          expect(
+            practiceKindFor(n, p, quizKind: 'input'),
+            PracticeKind.input,
+            reason: 'input, n=$n',
+          );
+        }
+      }
+    });
+
+    test('a fixed quiz kind the item cannot support gives choice', () {
+      for (var n = 0; n < 8; n++) {
+        expect(
+          practiceKindFor(
+            n,
+            fuzzyProgress('a'),
+            canTrueFalse: false,
+            quizKind: 'trueFalse',
+          ),
+          PracticeKind.choice,
+          reason: 'trueFalse without a wrong form, n=$n',
+        );
+        expect(
+          practiceKindFor(
+            n,
+            familiarProgress('a'),
+            canInput: false,
+            quizKind: 'input',
+          ),
+          PracticeKind.choice,
+          reason: 'input without a typed form, n=$n',
+        );
+      }
+    });
+
+    test('auto and unknown quiz kinds follow the familiarity rule', () {
+      for (final p in [null, fuzzyProgress('a'), familiarProgress('a')]) {
+        for (var n = 0; n < 8; n++) {
+          final rule = practiceKindFor(n, p);
+          expect(practiceKindFor(n, p, quizKind: 'auto'), rule, reason: 'n=$n');
+          expect(
+            practiceKindFor(n, p, quizKind: 'essay'),
+            rule,
+            reason: 'unknown kind, n=$n',
+          );
+        }
+      }
+    });
   });
 
   group('rating', () {
-    test('a true/false answer right by chance is Good, never Easy', () {
+    const quick = Duration(seconds: 1);
+    const slow = Duration(seconds: 20);
+
+    test('wrong is Again for every kind, fast or slow', () {
+      for (final kind in PracticeKind.values) {
+        for (final elapsed in [quick, slow]) {
+          expect(
+            ratingForAnswer(correct: false, elapsed: elapsed, kind: kind),
+            CardRating.again,
+            reason: '$kind after $elapsed',
+          );
+        }
+      }
+    });
+
+    test('a right choice or true/false answer is Hard, fast or slow', () {
+      for (final kind in [PracticeKind.choice, PracticeKind.trueFalse]) {
+        for (final elapsed in [quick, slow]) {
+          expect(
+            ratingForAnswer(correct: true, elapsed: elapsed, kind: kind),
+            CardRating.hard,
+            reason: '$kind after $elapsed',
+          );
+        }
+      }
+    });
+
+    test('a right typed answer is Easy when quick, Good when slow', () {
+      expect(
+        ratingForAnswer(correct: true, elapsed: quick, kind: PracticeKind.input),
+        CardRating.easy,
+      );
+      expect(
+        ratingForAnswer(correct: true, elapsed: slow, kind: PracticeKind.input),
+        CardRating.good,
+      );
+    });
+
+    test('the Easy threshold: under it Easy, at it Good', () {
       expect(
         ratingForAnswer(
           correct: true,
-          elapsed: const Duration(seconds: 1),
-          guessable: true,
+          elapsed: kPracticeEasyThreshold - const Duration(milliseconds: 1),
+          kind: PracticeKind.input,
         ),
-        CardRating.good,
-      );
-      expect(
-        ratingForAnswer(correct: true, elapsed: const Duration(seconds: 1)),
         CardRating.easy,
       );
       expect(
         ratingForAnswer(
-          correct: false,
-          elapsed: const Duration(seconds: 1),
-          guessable: true,
+          correct: true,
+          elapsed: kPracticeEasyThreshold,
+          kind: PracticeKind.input,
         ),
-        CardRating.again,
+        CardRating.good,
       );
     });
 
-    test('applyPracticeAnswer stores the guessable answer as Good', () {
-      final config = FsrsConfig();
+    test('applyPracticeAnswer records the kind and rates by it', () {
+      final config = FsrsConfig(enableFuzzing: false);
       final now = DateTime.utc(2026, 12, 7, 10);
-      final quick = applyPracticeAnswer(
+      PracticeProgress answer(PracticeKind kind) => applyPracticeAnswer(
         'a',
         null,
         correct: true,
-        elapsed: const Duration(seconds: 1),
+        elapsed: quick,
         config: config,
         now: now,
-        quizType: 'trueFalse',
-        guessable: true,
+        quizType: 'meaning',
+        kind: kind,
         fuzz: false,
       );
-      final easy = applyPracticeAnswer(
-        'a',
-        null,
-        correct: true,
-        elapsed: const Duration(seconds: 1),
-        config: config,
-        now: now,
-        quizType: 'trueFalse',
-        fuzz: false,
-      );
-      expect(quick.history.single.right, isTrue);
-      expect(quick.schedule!.stability, isNot(easy.schedule!.stability));
+      final choice = answer(PracticeKind.choice);
+      final typed = answer(PracticeKind.input);
+      expect(choice.history.single.kind, 'choice');
+      expect(typed.history.single.kind, 'input');
+      expect(choice.lastResult, 'right');
+      expect(typed.schedule!.stability, greaterThan(choice.schedule!.stability!));
     });
   });
 }

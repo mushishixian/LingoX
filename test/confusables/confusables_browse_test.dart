@@ -10,6 +10,7 @@ import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
 import 'package:lingox/core/models/card_srs.dart';
 import 'package:lingox/core/models/confusable_models.dart';
+import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -49,7 +50,8 @@ final _groups = [
   _group('apple-pear', 'Apple', 'pear', '苹果'),
 ];
 
-/// Progress with the schedule's stability set (derived level: mastered at 25).
+/// Progress with the schedule's stability set (derived level: mastered at 25,
+/// with a right typed answer in the history).
 ConfusableProgress _masteredByStability(String id) => ConfusableProgress(
   groupId: id,
   schedule: CardSchedule(
@@ -64,6 +66,9 @@ ConfusableProgress _masteredByStability(String id) => ConfusableProgress(
   ),
   correct: 3,
   lastResult: 'right',
+  history: const [
+    PracticeAnswer(at: '2026-12-07T12:00:00.000Z', right: true, type: 'sentence', ms: 2000, kind: 'input'),
+  ],
 );
 
 final _progress = <String, ConfusableProgress>{
@@ -171,7 +176,7 @@ void main() {
         ),
         ['lose-loose'],
       );
-      // Stability 25 days with no override: mastered.
+      // Stability 25 days with a typed answer and no override: mastered.
       expect(
         _ids(
           filterConfusableGroups(
