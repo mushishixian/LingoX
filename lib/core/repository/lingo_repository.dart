@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/storage/local_store.dart';
@@ -151,6 +152,11 @@ abstract class LingoRepository {
   /// Marks every 'synced' card as 'dirty'. Returns how many cards changed.
   Future<int> markAllSyncedCardsDirty();
 
+  // Confusable word groups: only the progress is stored (the content is bundled
+  // with the app), keyed by group id.
+  Future<List<ConfusableProgress>> listConfusableProgress();
+  Future<ConfusableProgress> saveConfusableProgress(ConfusableProgress progress);
+
   // Cloud sync (PocketBase)
   set onLocalMutation(void Function()? callback);
   Future<SyncLocalState> exportSyncState();
@@ -189,6 +195,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<AiQueryRecord> _aiQueries = [];
   final List<VocabWord> _words = [];
   final List<StudyCard> _cards = [];
+  final List<ConfusableProgress> _confusableProgress = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -274,6 +281,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.aiQueries: [for (final r in _aiQueries) r.toJson()],
       LocalCollection.vocab: [for (final w in _words) w.toJson()],
       LocalCollection.cards: [for (final c in _cards) c.toJson()],
+      LocalCollection.confusableProgress: [
+        for (final p in _confusableProgress) p.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -303,6 +313,7 @@ class LocalFallbackRepository implements LingoRepository {
     _aiQueries.clear();
     _words.clear();
     _cards.clear();
+    _confusableProgress.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -364,6 +375,11 @@ class LocalFallbackRepository implements LingoRepository {
     loadRows(LocalCollection.aiQueries, AiQueryRecord.fromJson, _aiQueries);
     loadRows(LocalCollection.vocab, VocabWord.fromJson, _words);
     loadRows(LocalCollection.cards, StudyCard.fromJson, _cards);
+    loadRows(
+      LocalCollection.confusableProgress,
+      ConfusableProgress.fromJson,
+      _confusableProgress,
+    );
 
     _ankiDeletions
       ..clear()
@@ -1001,6 +1017,32 @@ class LocalFallbackRepository implements LingoRepository {
     _notifyMutation();
   }
 
+  @override
+  Future<List<ConfusableProgress>> listConfusableProgress() async =>
+      List.unmodifiable(_confusableProgress);
+
+  @override
+  Future<ConfusableProgress> saveConfusableProgress(
+    ConfusableProgress progress,
+  ) async {
+    final now = _nowIso();
+    final saved = progress.copyWith(updatedAt: now);
+    final idx = _confusableProgress.indexWhere(
+      (p) => p.groupId == saved.groupId,
+    );
+    if (idx != -1) {
+      _confusableProgress[idx] = saved;
+    } else {
+      _confusableProgress.add(saved);
+    }
+    final comp = _composite(SyncEntityType.confusableProgress, saved.groupId);
+    _entityUpdatedAt[comp] = now;
+    _tombstones.remove(comp);
+    _saveAll();
+    _notifyMutation();
+    return saved;
+  }
+
   /// Max review logs kept per card (oldest dropped first).
   static const _kReviewLogsPerCard = 100;
 
@@ -1206,6 +1248,21 @@ class LocalFallbackRepository implements LingoRepository {
           clientUpdatedAt: ts,
           deleted: false,
           payload: payload,
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final p in _confusableProgress) {
+      final comp = _composite(SyncEntityType.confusableProgress, p.groupId);
+      final ts = _entityUpdatedAt[comp] ??= p.updatedAt;
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.confusableProgress,
+          syncKey: p.groupId,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: p.toJson(),
           deviceId: devId,
         ),
       );
@@ -1470,6 +1527,20 @@ class LocalFallbackRepository implements LingoRepository {
               _cards[existingIdx] = merged;
             } else {
               _cards.insert(0, merged);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.confusableProgress:
+            // Progress only: the newer copy wins as a whole (see _isRemoteNewer).
+            final remote = ConfusableProgress.fromJson(item.payload);
+            final idx = _confusableProgress.indexWhere(
+              (p) => p.groupId == remote.groupId,
+            );
+            if (idx != -1) {
+              _confusableProgress[idx] = remote;
+            } else {
+              _confusableProgress.add(remote);
             }
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);

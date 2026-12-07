@@ -265,13 +265,13 @@ void main() {
     await gesture.addPointer(location: Offset.zero);
 
     // Hover an inactive tile and let it fade in.
-    await gesture.moveTo(tester.getCenter(find.text('翻译练习').first));
+    await gesture.moveTo(tester.getCenter(find.text('英语练习').first));
     await tester.pumpAndSettle();
-    _expectRectNear(tester.getRect(hover), _tileRect(tester, '翻译练习'));
+    _expectRectNear(tester.getRect(hover), _tileRect(tester, '英语练习'));
     expect(_hoverOpacity(tester), 1.0);
 
     // Move straight to the next inactive tile: the hover slides, never two.
-    final fromTile = _tileRect(tester, '翻译练习');
+    final fromTile = _tileRect(tester, '英语练习');
     final toTile = _tileRect(tester, 'AI查询');
     await gesture.moveTo(tester.getCenter(find.text('AI查询').first));
     await tester.pump();
@@ -282,7 +282,7 @@ void main() {
     expect(mid.top, greaterThan(fromTile.top));
     expect(mid.top, lessThan(toTile.top));
     // Tiles paint no hover colour of their own.
-    for (final label in ['AI对话', '翻译练习', 'AI查询', '卡片整理']) {
+    for (final label in ['AI对话', '英语练习', 'AI查询', '卡片整理']) {
       final tile = find.ancestor(
         of: find.text(label).first,
         matching: find.byType(GestureDetector),
@@ -309,9 +309,9 @@ void main() {
     expect(_hoverOpacity(tester), 0.0);
 
     // Moving from the selected tile to a neighbour fades in at the neighbour.
-    await gesture.moveTo(tester.getCenter(find.text('翻译练习').first));
+    await gesture.moveTo(tester.getCenter(find.text('英语练习').first));
     await tester.pumpAndSettle();
-    _expectRectNear(tester.getRect(hover), _tileRect(tester, '翻译练习'));
+    _expectRectNear(tester.getRect(hover), _tileRect(tester, '英语练习'));
     expect(_hoverOpacity(tester), 1.0);
     expect(tester.takeException(), isNull);
   });

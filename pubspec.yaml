@@ -38,3 +38,4 @@ flutter:
     - assets/dict/ecdict_lite.tsv
     - assets/dict/ecdict_forms.tsv
     - assets/dict/LICENSE_ECDICT.txt
+    - assets/confusables/starter.json

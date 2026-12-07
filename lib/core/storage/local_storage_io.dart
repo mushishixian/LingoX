@@ -104,6 +104,8 @@ LocalStorageOpen openLocalStorage() {
     try {
       db = SqliteLocalStore.open(dbPath);
       if (db.schemaVersion > 0) {
+        // Brings a database from an older app version up to this schema.
+        db.ensureSchema();
         _removeLeftoversIfMigrated(dir, jsonPath, db.migrationSourceSha256);
         return _useDatabase(db, dbPath);
       }

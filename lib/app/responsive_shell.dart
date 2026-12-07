@@ -12,9 +12,9 @@ import 'package:lingox/core/update/update_sheet.dart';
 import 'package:lingox/features/ai_chat/ai_chat_page.dart';
 import 'package:lingox/features/ai_query/ai_query_page.dart';
 import 'package:lingox/features/cards/cards_page.dart';
+import 'package:lingox/features/practice/english_practice_page.dart';
 import 'package:lingox/features/settings/settings_page.dart';
 import 'package:lingox/features/review/review_page.dart';
-import 'package:lingox/features/translation/translation_page.dart';
 
 class _NavItem {
   final String label;
@@ -30,7 +30,7 @@ class _NavItem {
 
 const _navItems = [
   _NavItem(label: 'AI对话', shortLabel: '对话', icon: FIcons.botMessageSquare),
-  _NavItem(label: '翻译练习', shortLabel: '翻译', icon: FIcons.languages),
+  _NavItem(label: '英语练习', shortLabel: '练习', icon: FIcons.graduationCap),
   _NavItem(label: 'AI查询', shortLabel: '查询', icon: FIcons.textSearch),
   _NavItem(label: '卡片整理', shortLabel: '卡片', icon: FIcons.bookOpen),
   _NavItem(label: '卡片复习', shortLabel: '复习', icon: FIcons.calendarClock),
@@ -73,7 +73,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _showStorageWarning());
     _pages = [
       AiChatPage(controller: controller),
-      TranslationPage(controller: controller),
+      EnglishPracticePage(controller: controller),
       AiQueryPage(controller: controller),
       CardsPage(controller: controller),
       ReviewPage(controller: controller),

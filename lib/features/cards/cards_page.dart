@@ -816,8 +816,8 @@ class _CardsPageState extends State<CardsPage> {
           icon: FIcons.bookOpen,
           title: '还没有卡片',
           message: _ankiOn
-              ? '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。'
-              : '在「AI对话」「翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理。',
+              ? '在「AI对话」「英语练习 → 翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理并同步到 Anki。'
+              : '在「AI对话」「英语练习 → 翻译练习」或「AI查询」纠错后点击「收入卡片」，即可在此统一整理。',
           actionLabel: '新建卡片',
           onAction: () => _showCardEditor(),
         ),

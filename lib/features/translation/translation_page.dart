@@ -220,7 +220,10 @@ TextStyle _ts(
 class TranslationPage extends StatefulWidget {
   final AppController controller;
 
-  const TranslationPage({super.key, required this.controller});
+  /// When set (inside 英语练习), the header shows a back button to the hub.
+  final VoidCallback? onBack;
+
+  const TranslationPage({super.key, required this.controller, this.onBack});
 
   @override
   State<TranslationPage> createState() => _TranslationPageState();
@@ -963,6 +966,13 @@ class _TranslationPageState extends State<TranslationPage> {
 
     return LxPageHeader(
       title: '翻译练习',
+      leading: widget.onBack == null
+          ? null
+          : LxIconAction(
+              icon: FIcons.arrowLeft,
+              tooltip: '返回英语练习',
+              onPress: widget.onBack,
+            ),
       subtitle: set != null
           ? '题组 · $directionLabel · $levelLabel · ${set.length} 题'
           : '$directionLabel · $levelLabel',

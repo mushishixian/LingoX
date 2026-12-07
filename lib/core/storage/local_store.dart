@@ -15,6 +15,7 @@ abstract final class LocalCollection {
   static const aiQueries = 'ai_queries';
   static const vocab = 'vocab';
   static const cards = 'cards';
+  static const confusableProgress = 'confusable_progress';
 
   static const all = <String>[
     sessions,
@@ -24,6 +25,7 @@ abstract final class LocalCollection {
     aiQueries,
     vocab,
     cards,
+    confusableProgress,
   ];
 
   /// The kv key the JSON file (and web localStorage) stores a collection under.

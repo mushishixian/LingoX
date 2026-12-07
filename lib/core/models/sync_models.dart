@@ -6,6 +6,7 @@ abstract final class SyncEntityType {
   static const vocab = 'vocab';
   static const studyCard = 'study_card';
   static const settings = 'settings';
+  static const confusableProgress = 'confusable_progress';
 
   static const ordered = <String>[
     settings,
@@ -14,6 +15,7 @@ abstract final class SyncEntityType {
     translation,
     vocab,
     studyCard,
+    confusableProgress,
   ];
 }
 

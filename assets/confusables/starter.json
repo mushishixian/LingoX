@@ -1,0 +1,853 @@
+{
+  "source": "starter",
+  "groups": [
+    {
+      "id": "affect-effect",
+      "words": [
+        {
+          "word": "affect",
+          "pos": "v.",
+          "phonetic": "/əˈfekt/",
+          "meaningZh": "影响（动词）",
+          "example": "Smoking can affect your health.",
+          "exampleZh": "吸烟会影响你的健康。"
+        },
+        {
+          "word": "effect",
+          "pos": "n.",
+          "phonetic": "/ɪˈfekt/",
+          "meaningZh": "效果，影响（名词）",
+          "example": "The new law had a positive effect on traffic.",
+          "exampleZh": "新法律对交通产生了积极影响。"
+        }
+      ],
+      "note": [
+        "affect 通常是动词，表示「影响」；effect 通常是名词，表示「效果、结果」。",
+        "记忆：affect 是动作（动词）；effect 是结果（名词）。"
+      ],
+      "tip": "A 动作 affect（动词），E 结果 effect（名词）。",
+      "quizzes": [
+        {
+          "sentence": "The cold weather might ___ your mood.",
+          "answer": "affect",
+          "explanationZh": "might 后面接动词原形，空处是动词「影响」，选 affect。"
+        },
+        {
+          "sentence": "The new policy had a positive ___ on sales.",
+          "answer": "effect",
+          "explanationZh": "前面有 a positive，后面有 on，空处是名词「效果」，选 effect。"
+        }
+      ],
+      "tags": [
+        "动词名词",
+        "常混"
+      ]
+    },
+    {
+      "id": "accept-except",
+      "words": [
+        {
+          "word": "accept",
+          "pos": "v.",
+          "phonetic": "/əkˈsept/",
+          "meaningZh": "接受，同意",
+          "example": "I accept your apology.",
+          "exampleZh": "我接受你的道歉。"
+        },
+        {
+          "word": "except",
+          "pos": "prep.",
+          "phonetic": "/ɪkˈsept/",
+          "meaningZh": "除……之外",
+          "example": "Everyone came to the party except Tom.",
+          "exampleZh": "除了汤姆，所有人都来参加聚会了。"
+        }
+      ],
+      "note": [
+        "accept 是动词，表示「接受」；except 是介词，表示「除了」。",
+        "except 常用于 all / every / everyone 之后，表示排除。"
+      ],
+      "tip": "accept 接受（动词）；except 排除（除了）。",
+      "quizzes": [
+        {
+          "sentence": "I can't ___ a gift this expensive.",
+          "answer": "accept",
+          "explanationZh": "空处是动词「接受」，选 accept。"
+        },
+        {
+          "sentence": "The shop is open every day ___ Sunday.",
+          "answer": "except",
+          "explanationZh": "表示「除了星期天之外每天都开」，选 except。"
+        }
+      ],
+      "tags": [
+        "动词介词",
+        "常混"
+      ]
+    },
+    {
+      "id": "adapt-adopt",
+      "words": [
+        {
+          "word": "adapt",
+          "pos": "v.",
+          "phonetic": "/əˈdæpt/",
+          "meaningZh": "适应，改编",
+          "example": "Animals adapt to their environment over time.",
+          "exampleZh": "动物会随着时间推移适应环境。"
+        },
+        {
+          "word": "adopt",
+          "pos": "v.",
+          "phonetic": "/əˈdɒpt/",
+          "meaningZh": "采纳，收养",
+          "example": "The company decided to adopt a new system.",
+          "exampleZh": "公司决定采用一套新系统。"
+        }
+      ],
+      "note": [
+        "adapt to 表示「使自己适应」；adopt 表示「采纳、正式采用」或「收养」。",
+        "adapt 强调改变自己去适应；adopt 强调正式接受或采用。"
+      ],
+      "tip": "adapt = ad + apt（变得合适）；adopt = 把它收下来（采用、收养）。",
+      "quizzes": [
+        {
+          "sentence": "It takes time for newcomers to ___ to a new culture.",
+          "answer": "adapt",
+          "explanationZh": "adapt to 表示「适应」，选 adapt。"
+        },
+        {
+          "sentence": "The school decided to ___ a new teaching method.",
+          "answer": "adopt",
+          "explanationZh": "adopt 表示「采用」某种方法，选 adopt。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "advice-advise",
+      "words": [
+        {
+          "word": "advice",
+          "pos": "n.",
+          "phonetic": "/ədˈvaɪs/",
+          "meaningZh": "建议（名词，不可数）",
+          "example": "She gave me some useful advice.",
+          "exampleZh": "她给了我一些有用的建议。"
+        },
+        {
+          "word": "advise",
+          "pos": "v.",
+          "phonetic": "/ədˈvaɪz/",
+          "meaningZh": "建议，劝告（动词）",
+          "example": "The doctor advised me to rest.",
+          "exampleZh": "医生建议我休息。"
+        }
+      ],
+      "note": [
+        "advice 是名词，发音末尾是 /s/，不可数，不说 an advice。",
+        "advise 是动词，发音末尾是 /z/，常用结构 advise sb. to do sth.。"
+      ],
+      "tip": "advice 名词，末尾 s 音清（/s/）；advise 动词，末尾 z 音浊（/z/），像在「动」。",
+      "quizzes": [
+        {
+          "sentence": "Thank you for your helpful ___.",
+          "answer": "advice",
+          "explanationZh": "helpful 修饰名词，空处是名词「建议」，选 advice。"
+        },
+        {
+          "sentence": "I would ___ you to read the contract carefully.",
+          "answer": "advise",
+          "explanationZh": "would 后面要接动词原形，advise sb. to do sth. 表示「建议某人做某事」，选 advise。"
+        }
+      ],
+      "tags": [
+        "名词动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "complement-compliment",
+      "words": [
+        {
+          "word": "complement",
+          "pos": "v./n.",
+          "meaningZh": "补充，使完美；互补物",
+          "example": "The wine will complement the seafood.",
+          "exampleZh": "这种酒会和海鲜很搭。"
+        },
+        {
+          "word": "compliment",
+          "pos": "n./v.",
+          "phonetic": "/ˈkɒmplɪmənt/",
+          "meaningZh": "赞美，恭维",
+          "example": "She paid me a compliment on my new coat.",
+          "exampleZh": "她称赞了我的新外套。"
+        }
+      ],
+      "note": [
+        "complement 是「补充、相配、使完整」，有 e（e 像 complete 补充完整）。",
+        "compliment 是「赞美」，有 i（i 像 I like 赞美）。"
+      ],
+      "tip": "complement 补充（有 e，像 complete）；compliment 赞美（有 i，像 I like）。",
+      "quizzes": [
+        {
+          "sentence": "The teacher gave me a ___ on my neat handwriting.",
+          "answer": "compliment",
+          "explanationZh": "gave ... on 表示「称赞某事」，空处是名词「赞美」，选 compliment。"
+        },
+        {
+          "sentence": "The wine will ___ the seafood very well.",
+          "answer": "complement",
+          "explanationZh": "空处是动词「使……相配、互补」，选 complement。"
+        }
+      ],
+      "tags": [
+        "动词名词",
+        "常混"
+      ]
+    },
+    {
+      "id": "principal-principle",
+      "words": [
+        {
+          "word": "principal",
+          "pos": "n./adj.",
+          "phonetic": "/ˈprɪnsəpl/",
+          "meaningZh": "校长（名词）；主要的（形容词）",
+          "example": "The principal spoke at the morning assembly.",
+          "exampleZh": "校长在晨会上讲话。"
+        },
+        {
+          "word": "principle",
+          "pos": "n.",
+          "phonetic": "/ˈprɪnsəpl/",
+          "meaningZh": "原则，原理",
+          "example": "She never lies, because honesty is her principle.",
+          "exampleZh": "她从不撒谎，因为诚实是她的原则。"
+        }
+      ],
+      "note": [
+        "principal 有「校长」和「主要的」两个意思，记住 pal（朋友、人）→ 校长。",
+        "principle 是「原则、原理」，只作名词，以 le 结尾，像 rule（规则）。"
+      ],
+      "tip": "principal 是校长（人，pal 朋友）；principle 是原则（规则，rule 以 le 结尾）。",
+      "quizzes": [
+        {
+          "sentence": "The ___ announced the holiday schedule to all students.",
+          "answer": "principal",
+          "explanationZh": "指「校长」这个人，选 principal。"
+        },
+        {
+          "sentence": "She never lies, because honesty is her core ___.",
+          "answer": "principle",
+          "explanationZh": "core 之后是名词「原则」，选 principle。"
+        }
+      ],
+      "tags": [
+        "同音",
+        "常混"
+      ]
+    },
+    {
+      "id": "stationary-stationery",
+      "words": [
+        {
+          "word": "stationary",
+          "pos": "adj.",
+          "phonetic": "/ˈsteɪʃənri/",
+          "meaningZh": "静止的，不动的",
+          "example": "The car remained stationary at the red light.",
+          "exampleZh": "汽车在红灯前一直停着不动。"
+        },
+        {
+          "word": "stationery",
+          "pos": "n.",
+          "phonetic": "/ˈsteɪʃənri/",
+          "meaningZh": "文具，信纸信封",
+          "example": "I bought some stationery for my letters.",
+          "exampleZh": "我买了一些信纸用来写信。"
+        }
+      ],
+      "note": [
+        "stationary 是形容词「静止的」，-ary 中的 a 像 at a standstill（停住）。",
+        "stationery 是名词「文具」，-ery 中的 e 像 envelope（信封）。"
+      ],
+      "tip": "stationary 静止（a 像 at rest）；stationery 文具（e 像 envelope 信封）。",
+      "quizzes": [
+        {
+          "sentence": "The truck stayed ___ while the light was red.",
+          "answer": "stationary",
+          "explanationZh": "stayed 后面接形容词「静止的」，选 stationary。"
+        },
+        {
+          "sentence": "I need to buy some paper and envelopes from the ___ shop.",
+          "answer": "stationery",
+          "explanationZh": "空处是名词「文具」，指信纸和信封，选 stationery。"
+        }
+      ],
+      "tags": [
+        "同音",
+        "常混"
+      ]
+    },
+    {
+      "id": "lose-loose",
+      "words": [
+        {
+          "word": "lose",
+          "pos": "v.",
+          "phonetic": "/luːz/",
+          "meaningZh": "丢失；输掉",
+          "example": "Don't lose your keys again.",
+          "exampleZh": "别再把钥匙弄丢了。"
+        },
+        {
+          "word": "loose",
+          "pos": "adj.",
+          "phonetic": "/luːs/",
+          "meaningZh": "松的，宽松的",
+          "example": "This shirt is too loose for me.",
+          "exampleZh": "这件衬衫对我来说太松了。"
+        }
+      ],
+      "note": [
+        "lose 是动词「丢失、输掉」，只有一个 o，读 /uːz/。",
+        "loose 是形容词「松的」，有两个 o，读 /uːs/。"
+      ],
+      "tip": "lose 动词（一个 o，丢掉）；loose 形容词（两个 o，松开）。",
+      "quizzes": [
+        {
+          "sentence": "Please don't ___ your ticket before the show.",
+          "answer": "lose",
+          "explanationZh": "don't 之后接动词原形，空处是动词「丢失」，选 lose。"
+        },
+        {
+          "sentence": "The screw has come ___, so the chair wobbles.",
+          "answer": "loose",
+          "explanationZh": "come 之后接形容词「松动的」，选 loose。"
+        }
+      ],
+      "tags": [
+        "形近",
+        "常混"
+      ]
+    },
+    {
+      "id": "economic-economical",
+      "words": [
+        {
+          "word": "economic",
+          "pos": "adj.",
+          "phonetic": "/ˌiːkəˈnɒmɪk/",
+          "meaningZh": "经济的（与经济相关）",
+          "example": "The government announced new economic policies.",
+          "exampleZh": "政府宣布了新的经济政策。"
+        },
+        {
+          "word": "economical",
+          "pos": "adj.",
+          "phonetic": "/ˌiːkəˈnɒmɪkl/",
+          "meaningZh": "节约的，划算的",
+          "example": "A small car is more economical to run.",
+          "exampleZh": "小型车开起来更省钱。"
+        }
+      ],
+      "note": [
+        "economic 指「与经济有关的」，如 economic crisis（经济危机）。",
+        "economical 指「节省的、划算的」，如 economical car（省油的车）。"
+      ],
+      "tip": "economic 与经济有关；economical 省钱（-al 像 at a low cost）。",
+      "quizzes": [
+        {
+          "sentence": "Electric cars are very ___ to run.",
+          "answer": "economical",
+          "explanationZh": "表示「开起来很省钱」，选 economical。"
+        },
+        {
+          "sentence": "The country is recovering from an ___ crisis.",
+          "answer": "economic",
+          "explanationZh": "空处修饰 crisis，指「经济危机」，选 economic。"
+        }
+      ],
+      "tags": [
+        "形容词",
+        "常混"
+      ]
+    },
+    {
+      "id": "historic-historical",
+      "words": [
+        {
+          "word": "historic",
+          "pos": "adj.",
+          "phonetic": "/hɪˈstɒrɪk/",
+          "meaningZh": "有历史意义的，具有里程碑意义的",
+          "example": "The signing was a historic moment for the nation.",
+          "exampleZh": "这次签约对国家来说是具有历史意义的时刻。"
+        },
+        {
+          "word": "historical",
+          "pos": "adj.",
+          "phonetic": "/hɪˈstɒrɪkl/",
+          "meaningZh": "历史的，与历史有关的",
+          "example": "She is reading a historical novel about Rome.",
+          "exampleZh": "她在读一部关于罗马的历史小说。"
+        }
+      ],
+      "note": [
+        "historic 指「在历史上很重要的、值得纪念的」，如 historic building（历史性建筑）。",
+        "historical 指「与历史有关的」，只是描述历史内容，如 historical records（历史记录）。"
+      ],
+      "tip": "historic 有历史地位（重要的、名垂史册）；historical 与历史相关（有关历史的）。",
+      "quizzes": [
+        {
+          "sentence": "The first moon landing was a ___ event.",
+          "answer": "historic",
+          "explanationZh": "强调事件在历史上的重要地位，选 historic。"
+        },
+        {
+          "sentence": "She is writing a ___ novel set in ancient Rome.",
+          "answer": "historical",
+          "explanationZh": "强调与历史有关的题材（小说的背景是历史），选 historical。"
+        }
+      ],
+      "tags": [
+        "形容词",
+        "常混"
+      ]
+    },
+    {
+      "id": "continual-continuous",
+      "words": [
+        {
+          "word": "continual",
+          "pos": "adj.",
+          "phonetic": "/kənˈtɪnjuəl/",
+          "meaningZh": "不断重复的，接连发生的",
+          "example": "We were tired of the continual interruptions.",
+          "exampleZh": "我们厌倦了不断的打断。"
+        },
+        {
+          "word": "continuous",
+          "pos": "adj.",
+          "phonetic": "/kənˈtɪnjuəs/",
+          "meaningZh": "连续不断的，不间断的",
+          "example": "The machine runs in a continuous loop.",
+          "exampleZh": "这台机器不停地连续运转。"
+        }
+      ],
+      "note": [
+        "continual 指「一次又一次地发生」，中间可以有间断，如 continual complaints（不断的抱怨）。",
+        "continuous 指「一直持续、中间没有停顿」，如 continuous rain（持续不停的雨）。"
+      ],
+      "tip": "continual 一次次地（有间隔）；continuous 一直不停（没有间隔）。",
+      "quizzes": [
+        {
+          "sentence": "The factory runs a ___ process, day and night.",
+          "answer": "continuous",
+          "explanationZh": "day and night 强调不停歇，选 continuous。"
+        },
+        {
+          "sentence": "The ___ interruptions from the phone made it hard to finish the report.",
+          "answer": "continual",
+          "explanationZh": "电话打断是一次又一次、断断续续的重复，用 continual；continuous 指中间不停的连续。"
+        }
+      ],
+      "tags": [
+        "形容词",
+        "常混"
+      ]
+    },
+    {
+      "id": "emigrate-immigrate",
+      "words": [
+        {
+          "word": "emigrate",
+          "pos": "v.",
+          "phonetic": "/ˈemɪɡreɪt/",
+          "meaningZh": "移居出国（从本国出去）",
+          "example": "My grandfather decided to emigrate from Italy.",
+          "exampleZh": "我的祖父决定从意大利移居国外。"
+        },
+        {
+          "word": "immigrate",
+          "pos": "v.",
+          "phonetic": "/ˈɪmɪɡreɪt/",
+          "meaningZh": "移入（迁入他国定居）",
+          "example": "Many families immigrated to Canada in the 1950s.",
+          "exampleZh": "许多家庭在20世纪50年代移民到了加拿大。"
+        }
+      ],
+      "note": [
+        "emigrate 站在「离开」的角度：emigrate from（从某国移出）。",
+        "immigrate 站在「进入」的角度：immigrate to（移入某国）。"
+      ],
+      "tip": "e = exit 出去（emigrate from）；i = in 进来（immigrate to）。",
+      "quizzes": [
+        {
+          "sentence": "My grandfather decided to ___ from Ireland in 1950.",
+          "answer": "emigrate",
+          "explanationZh": "from Ireland 表示离开爱尔兰，选 emigrate。"
+        },
+        {
+          "sentence": "Many skilled workers ___ to Canada every year.",
+          "answer": "immigrate",
+          "explanationZh": "immigrate to 指“移入”某国；emigrate from 指“移出”本国。这里是到加拿大，用 immigrate。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "ensure-insure-assure",
+      "words": [
+        {
+          "word": "ensure",
+          "pos": "v.",
+          "phonetic": "/ɪnˈʃʊər/",
+          "meaningZh": "确保，保证（某事）",
+          "example": "Please check the lock to ensure the door is closed.",
+          "exampleZh": "请检查门锁，确保门已关好。"
+        },
+        {
+          "word": "insure",
+          "pos": "v.",
+          "phonetic": "/ɪnˈʃʊər/",
+          "meaningZh": "给……投保",
+          "example": "We insured the car against theft.",
+          "exampleZh": "我们给这辆车投了防盗保险。"
+        },
+        {
+          "word": "assure",
+          "pos": "v.",
+          "phonetic": "/əˈʃʊər/",
+          "meaningZh": "向……保证，使确信",
+          "example": "I can assure you that the package will arrive today.",
+          "exampleZh": "我可以向你保证，包裹今天会到。"
+        }
+      ],
+      "note": [
+        "ensure 确保某件事会发生，常接事情：ensure that…。",
+        "insure 为财物或人投保（保险），常接 insure sth. against…。",
+        "assure 向某人保证，常接人：assure sb. that…。"
+      ],
+      "tip": "ensure 确保事情（事）；insure 投保（保险）；assure 向人保证（人）。",
+      "quizzes": [
+        {
+          "sentence": "Please check the door to ___ that it is locked.",
+          "answer": "ensure",
+          "explanationZh": "ensure that 表示「确保……」，选 ensure。"
+        },
+        {
+          "sentence": "The company will ___ the factory against fire.",
+          "answer": "insure",
+          "explanationZh": "insure against 表示「为……投保以防……」，选 insure。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "farther-further",
+      "words": [
+        {
+          "word": "farther",
+          "pos": "adj./adv.",
+          "phonetic": "/ˈfɑːðər/",
+          "meaningZh": "更远（指实际距离）",
+          "example": "The beach is farther than I thought.",
+          "exampleZh": "海滩比我想的要远。"
+        },
+        {
+          "word": "further",
+          "pos": "adj./adv.",
+          "phonetic": "/ˈfɜːðər/",
+          "meaningZh": "更进一步（指程度或抽象的进展）",
+          "example": "Let's discuss this issue further at the next meeting.",
+          "exampleZh": "我们下次开会再进一步讨论这个问题。"
+        }
+      ],
+      "note": [
+        "farther 指具体的、可以测量的距离：farther away（更远）。",
+        "further 指抽象的程度或进展：further study（进一步研究）、further information（更多信息）。"
+      ],
+      "tip": "far 的比较级：实际距离用 farther；抽象的「进一步」用 further。",
+      "quizzes": [
+        {
+          "sentence": "The hotel is a little ___ from the beach than we expected.",
+          "answer": "farther",
+          "explanationZh": "指实际的物理距离，选 farther。"
+        },
+        {
+          "sentence": "Let's discuss this ___ at the next meeting.",
+          "answer": "further",
+          "explanationZh": "指进一步讨论（抽象的进展），选 further。"
+        }
+      ],
+      "tags": [
+        "比较级",
+        "常混"
+      ]
+    },
+    {
+      "id": "lie-lay",
+      "words": [
+        {
+          "word": "lie",
+          "pos": "v.",
+          "phonetic": "/laɪ/",
+          "meaningZh": "躺，位于（不及物，过去式 lay）",
+          "example": "I want to lie down and rest.",
+          "exampleZh": "我想躺下休息。"
+        },
+        {
+          "word": "lay",
+          "pos": "v.",
+          "phonetic": "/leɪ/",
+          "meaningZh": "放置，摆放（及物，过去式 laid）",
+          "example": "Please lay the plates on the table.",
+          "exampleZh": "请把盘子摆到桌上。"
+        }
+      ],
+      "note": [
+        "lie 不带宾语，表示「自己躺、位于」：lie down、lie on the bed。",
+        "lay 后面必须带宾语，表示「把某物放下」：lay the book on the desk。"
+      ],
+      "tip": "lie 自己躺（后面没有东西）；lay 放东西（后面要有东西）。",
+      "quizzes": [
+        {
+          "sentence": "I'm tired, so I'm going to ___ down on the sofa.",
+          "answer": "lie",
+          "explanationZh": "lie down 表示「躺下」，不带宾语，选 lie。"
+        },
+        {
+          "sentence": "Please ___ the plates on the table.",
+          "answer": "lay",
+          "explanationZh": "the plates 是宾语，表示「摆放」，选 lay。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "rise-raise",
+      "words": [
+        {
+          "word": "rise",
+          "pos": "v.",
+          "phonetic": "/raɪz/",
+          "meaningZh": "上升，升起（不及物，过去式 rose）",
+          "example": "The sun will rise at six tomorrow.",
+          "exampleZh": "明天六点太阳升起。"
+        },
+        {
+          "word": "raise",
+          "pos": "v.",
+          "phonetic": "/reɪz/",
+          "meaningZh": "举起，提高（及物，过去式 raised）",
+          "example": "Please raise your hand if you have a question.",
+          "exampleZh": "如果有问题，请举手。"
+        }
+      ],
+      "note": [
+        "rise 不带宾语，主语自己升起：prices rise（价格上涨）。",
+        "raise 后面带宾语，是把东西抬高：raise your hand（举手）、raise prices（提价）。"
+      ],
+      "tip": "rise 自己上升（不需要宾语）；raise 把它抬高（需要宾语）。",
+      "quizzes": [
+        {
+          "sentence": "The sun will ___ at six tomorrow.",
+          "answer": "rise",
+          "explanationZh": "太阳自己升起，不带宾语，选 rise。"
+        },
+        {
+          "sentence": "The school decided to ___ tuition fees next year.",
+          "answer": "raise",
+          "explanationZh": "raise + 宾语 tuition fees，表示「提高学费」，选 raise。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "sensible-sensitive",
+      "words": [
+        {
+          "word": "sensible",
+          "pos": "adj.",
+          "phonetic": "/ˈsensəbl/",
+          "meaningZh": "明智的，合理的",
+          "example": "It is sensible to save some money each month.",
+          "exampleZh": "每个月存一些钱是明智的。"
+        },
+        {
+          "word": "sensitive",
+          "pos": "adj.",
+          "phonetic": "/ˈsensətɪv/",
+          "meaningZh": "敏感的，细腻的",
+          "example": "She is sensitive to cold weather.",
+          "exampleZh": "她对寒冷天气很敏感。"
+        }
+      ],
+      "note": [
+        "sensible 指「明智、理智、通情达理」，如 a sensible decision（明智的决定）。",
+        "sensitive 指「敏感、容易受影响、在意」，如 sensitive skin（敏感肌）、sensitive to criticism（在意批评）。"
+      ],
+      "tip": "sensible 讲道理（明智）；sensitive 很敏感（容易受伤或反应大）。",
+      "quizzes": [
+        {
+          "sentence": "It is ___ to bring an umbrella on a rainy day.",
+          "answer": "sensible",
+          "explanationZh": "表示「带伞是明智的」，选 sensible。"
+        },
+        {
+          "sentence": "She is very ___ about her age, so please don't mention it.",
+          "answer": "sensitive",
+          "explanationZh": "表示「对年龄很敏感、在意」，选 sensitive。"
+        }
+      ],
+      "tags": [
+        "形容词",
+        "常混"
+      ]
+    },
+    {
+      "id": "quite-quiet",
+      "words": [
+        {
+          "word": "quite",
+          "pos": "adv.",
+          "phonetic": "/kwaɪt/",
+          "meaningZh": "相当，很",
+          "example": "The movie was quite good.",
+          "exampleZh": "这部电影相当不错。"
+        },
+        {
+          "word": "quiet",
+          "pos": "adj.",
+          "phonetic": "/ˈkwaɪət/",
+          "meaningZh": "安静的",
+          "example": "Please be quiet in the library.",
+          "exampleZh": "在图书馆请保持安静。"
+        }
+      ],
+      "note": [
+        "quite 是副词，表示「相当、很」，修饰形容词或副词。",
+        "quiet 是形容词，表示「安静的」，发音带一个 e 音：/ˈkwaɪət/。"
+      ],
+      "tip": "quiet 安静（比 quite 多一个 e，安静的 e）；quite 相当（副词）。",
+      "quizzes": [
+        {
+          "sentence": "The city is very ___ at night.",
+          "answer": "quiet",
+          "explanationZh": "表示「晚上很安静」，形容词，选 quiet。"
+        },
+        {
+          "sentence": "The concert was ___ amazing.",
+          "answer": "quite",
+          "explanationZh": "修饰形容词 amazing，表示「相当、很」，选 quite。"
+        }
+      ],
+      "tags": [
+        "形近",
+        "常混"
+      ]
+    },
+    {
+      "id": "imply-infer",
+      "words": [
+        {
+          "word": "imply",
+          "pos": "v.",
+          "phonetic": "/ɪmˈplaɪ/",
+          "meaningZh": "暗示，言外之意（说话者）",
+          "example": "Are you implying that I am lying?",
+          "exampleZh": "你是在暗示我在撒谎吗？"
+        },
+        {
+          "word": "infer",
+          "pos": "v.",
+          "phonetic": "/ɪnˈfɜːr/",
+          "meaningZh": "推断，推理出（听话者）",
+          "example": "From his silence, I inferred that he disagreed.",
+          "exampleZh": "从他的沉默中，我推断他不同意。"
+        }
+      ],
+      "note": [
+        "imply 是说话的人「暗示、言外之意」，主语是说话者。",
+        "infer 是听的人「根据线索推断」，主语是推断者。"
+      ],
+      "tip": "imply 说话者暗示（我 imply，你 infer）；infer 听者推断。",
+      "quizzes": [
+        {
+          "sentence": "Her cold tone seemed to ___ that I was lying.",
+          "answer": "imply",
+          "explanationZh": "imply 是说话人“暗示”；这里是语气在暗示，主语是发出信息的一方，所以用 imply。"
+        },
+        {
+          "sentence": "From her silence, I can ___ that she is upset.",
+          "answer": "infer",
+          "explanationZh": "主语 I 根据沉默推断，选 infer。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    },
+    {
+      "id": "borrow-lend",
+      "words": [
+        {
+          "word": "borrow",
+          "pos": "v.",
+          "phonetic": "/ˈbɒrəʊ/",
+          "meaningZh": "借入，借进来",
+          "example": "Can I borrow your pen?",
+          "exampleZh": "我能借用一下你的笔吗？"
+        },
+        {
+          "word": "lend",
+          "pos": "v.",
+          "phonetic": "/lend/",
+          "meaningZh": "借出，借给",
+          "example": "Could you lend me some money?",
+          "exampleZh": "你能借我一些钱吗？"
+        }
+      ],
+      "note": [
+        "borrow 是「向别人借来」，主语是借入的人：borrow from sb.。",
+        "lend 是「借给别人」，主语是借出的人：lend sb. sth.。"
+      ],
+      "tip": "borrow 借进来（我向你借）；lend 借出去（我借给你）。",
+      "quizzes": [
+        {
+          "sentence": "Could I ___ your pen for a moment?",
+          "answer": "borrow",
+          "explanationZh": "主语 I 是借入的人，选 borrow。"
+        },
+        {
+          "sentence": "Could you ___ me some money until Friday?",
+          "answer": "lend",
+          "explanationZh": "主语 you 是借出的人，lend sb. sth. 表示「借给某人某物」，选 lend。"
+        }
+      ],
+      "tags": [
+        "动词",
+        "常混"
+      ]
+    }
+  ]
+}
