@@ -7,6 +7,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "tts_windows.h"
 #include "win_focus.h"
 
 namespace {
@@ -94,6 +95,7 @@ bool CapturePopupWindow::Create() {
     return false;
   }
   RegisterPlugins(controller_->engine());
+  tts_channel_ = std::make_unique<TtsChannel>(controller_->engine()->messenger());
 
   child_view_ = controller_->view()->GetNativeWindow();
   SetParent(child_view_, hwnd_);
@@ -118,6 +120,7 @@ void CapturePopupWindow::Destroy() {
   // Release the channel and engine first so nothing calls back into a
   // half-destroyed window.
   channel_ = nullptr;
+  tts_channel_ = nullptr;
   controller_ = nullptr;
   child_view_ = nullptr;
   if (hwnd_) {

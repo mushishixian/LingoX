@@ -117,10 +117,17 @@ class _SettingsPageState extends State<SettingsPage> {
   MaiMemoPlanSummary? _maimemoPlan;
   String? _maimemoPlanError;
   bool _loadingMaiMemoPlan = false;
+  ({String version, int build})? _appInfo;
 
   @override
   void initState() {
     super.initState();
+    widget.controller.update
+        .currentVersion()
+        .then((v) {
+          if (mounted) setState(() => _appInfo = v);
+        })
+        .catchError((Object error, StackTrace stack) {});
     final s = widget.controller.settings;
     final active = s.activeProfile;
     _profileNameCtrl = TextEditingController(text: active.name);
@@ -591,6 +598,7 @@ class _SettingsPageState extends State<SettingsPage> {
     ('云同步', FIcons.cloud),
     ('卡片复习', FIcons.calendarClock),
     ('划词翻译', FIcons.textCursorInput),
+    ('关于软件', FIcons.info),
   ];
 
   /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
@@ -598,12 +606,13 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _syncTab = 6;
   static const _reviewTab = 7;
   static const _captureTab = 8;
+  static const _aboutTab = 9;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
     ('学习', [0, 3, _reviewTab, _captureTab]),
     ('连接', [1, _ankiTab, _syncTab]),
-    ('通用', [2, 4]),
+    ('通用', [2, 4, _aboutTab]),
   ];
 
   bool _tabVisible(int index) =>
@@ -668,6 +677,7 @@ class _SettingsPageState extends State<SettingsPage> {
           _ => '干净浅色',
         }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
+      _aboutTab => _appInfo == null ? '' : 'v${_appInfo!.version}',
       _captureTab =>
         '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
       _ => '本地 SQLite 模式',
@@ -911,6 +921,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
       _reviewTab => _reviewCards(context),
       _captureTab => _captureCards(context),
+      _aboutTab => _aboutCards(context),
       _ => [_AnkiSettingsSection(controller: widget.controller)],
     };
     final gap = LxScope.of(context).compact ? 12.0 : 16.0;
@@ -2190,6 +2201,108 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 关于软件: app identity and version, the update card (Android/Windows
+  /// only), the download page link and the offline-dictionary / TTS credits.
+  List<Widget> _aboutCards(BuildContext context) {
+    final lx = LxColors.of(context);
+    final info = _appInfo;
+    final service = widget.controller.update;
+    return [
+      LxCard(
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.asset(
+                'assets/brand/lingox_logo.png',
+                width: 48,
+                height: 48,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'LingoX',
+                    style: _ts(context, size: 18, weight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    info == null
+                        ? ''
+                        : '版本 ${info.version} (${info.build})',
+                    style: _ts(context, size: 13, color: lx.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (service.supported) _AboutCard(controller: widget.controller),
+      LxCard(
+        muted: true,
+        onTap: () {
+          Clipboard.setData(
+            const ClipboardData(text: 'https://pb.mushishixian.space/lingox'),
+          );
+          showFToast(context: context, title: const Text('已复制下载链接'));
+        },
+        child: Row(
+          children: [
+            Text('下载页面', style: _ts(context, size: 13.5, weight: FontWeight.w600)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'pb.mushishixian.space/lingox',
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _ts(context, size: 12.5, color: lx.textMuted).copyWith(
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      LxCard(
+        muted: true,
+        child: Row(
+          children: [
+            Icon(FIcons.bookOpen, size: 16, color: lx.textSubtle),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '离线词典',
+                    style: _ts(context, size: 13.5, weight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'ECDICT · 约 8.6 万词条 · MIT 许可',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '朗读：系统语音',
+                    style: _ts(context, size: 12.5, color: lx.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ];
+  }
+
   List<Widget> _storageCards(BuildContext context) {
     final lx = LxColors.of(context);
     return [
@@ -2221,32 +2334,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      LxCard(
-        muted: true,
-        child: Row(
-          children: [
-            Icon(FIcons.bookOpen, size: 16, color: lx.textSubtle),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '离线词典',
-                    style: _ts(context, size: 13.5, weight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'ECDICT · 约 8.6 万词条 · MIT 许可',
-                    style: _ts(context, size: 12.5, color: lx.textMuted),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      _AboutCard(controller: widget.controller),
     ];
   }
 }
@@ -3575,8 +3662,8 @@ class _TtsOptionTile extends StatelessWidget {
   }
 }
 
-/// 关于 LingoX: installed version, and (Android/Windows) the automatic update
-/// switch and 检查更新 button.
+/// Automatic update switch and 检查更新 button (Android/Windows only; the
+/// caller omits it elsewhere). The version line lives in the about header.
 class _AboutCard extends StatelessWidget {
   final AppController controller;
 
@@ -3609,53 +3696,42 @@ class _AboutCard extends StatelessWidget {
       listenable: Listenable.merge([controller, service]),
       builder: (context, _) {
         final settings = controller.settings;
-        return FutureBuilder<({String version, int build})>(
-          future: service.currentVersion(),
-          builder: (context, snapshot) {
-            final v = snapshot.data;
-            return _FormCard(
-              title: '关于 LingoX',
-              description: v == null
-                  ? null
-                  : 'LingoX v${v.version} (${v.build})',
-              children: [
-                if (service.supported) ...[
-                  FSwitch(
-                    label: const Text('自动检查更新'),
-                    value: settings.autoCheckUpdates,
-                    onChange: (value) => controller.updateSettings(
-                      settings.copyWith(autoCheckUpdates: value),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: FButton(
-                      variant: FButtonVariant.outline,
-                      mainAxisSize: MainAxisSize.min,
-                      onPress: service.checking
-                          ? null
-                          : () => _check(context),
-                      child: service.checking
-                          ? const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: FCircularProgress(),
-                                ),
-                                SizedBox(width: 8),
-                                Text('检查中…'),
-                              ],
-                            )
-                          : const Text('检查更新'),
-                    ),
-                  ),
-                ],
-              ],
-            );
-          },
+        return LxCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FSwitch(
+                label: const Text('自动检查更新'),
+                value: settings.autoCheckUpdates,
+                onChange: (value) => controller.updateSettings(
+                  settings.copyWith(autoCheckUpdates: value),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: FButton(
+                  variant: FButtonVariant.outline,
+                  mainAxisSize: MainAxisSize.min,
+                  onPress: service.checking ? null : () => _check(context),
+                  child: service.checking
+                      ? const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: FCircularProgress(),
+                            ),
+                            SizedBox(width: 8),
+                            Text('检查中…'),
+                          ],
+                        )
+                      : const Text('检查更新'),
+                ),
+              ),
+            ],
+          ),
         );
       },
     );

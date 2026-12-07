@@ -286,11 +286,11 @@ void main() {
       expect(AppSettings.fromJson(json).queryPopupHotkey, 'Alt+A');
     });
 
-    test('mergeFromSyncJson keeps this device\'s value', () {
+    test('mergeFromSyncJson takes the synced value', () {
       final local = const AppSettings().copyWith(queryPopupHotkey: '');
       final remote = const AppSettings().copyWith(queryPopupHotkey: 'Ctrl+Q');
-      final merged = local.mergeFromSyncJson(remote.toJson());
-      expect(merged.queryPopupHotkey, '');
+      final merged = local.mergeFromSyncJson(remote.toSyncJson());
+      expect(merged.queryPopupHotkey, 'Ctrl+Q');
     });
   });
 
@@ -323,6 +323,70 @@ void main() {
       final merged = local.mergeFromSyncJson(remote.toJson());
       expect(merged.captureDoubleClick, isFalse);
       expect(merged.captureDoubleClickModifier, 'alt');
+    });
+  });
+
+  group('capture hotkeys sync', () {
+    test('toSyncJson includes all four hotkeys', () {
+      final sync = const AppSettings().toSyncJson();
+      expect(sync['captureHotkey'], 'Alt+Q');
+      expect(sync['captureClipboardHotkey'], 'Alt+Shift+Q');
+      expect(sync['captureInputHotkey'], 'Alt+W');
+      expect(sync['queryPopupHotkey'], 'Alt+A');
+    });
+
+    test('toJson and fromJson round-trip all four hotkeys', () {
+      final s = const AppSettings().copyWith(
+        captureHotkey: 'Ctrl+1',
+        captureClipboardHotkey: 'Ctrl+2',
+        captureInputHotkey: 'Ctrl+3',
+        queryPopupHotkey: '',
+      );
+      final back = AppSettings.fromJson(s.toJson());
+      expect(back.captureHotkey, 'Ctrl+1');
+      expect(back.captureClipboardHotkey, 'Ctrl+2');
+      expect(back.captureInputHotkey, 'Ctrl+3');
+      expect(back.queryPopupHotkey, '');
+    });
+
+    test('mergeFromSyncJson takes the remote hotkeys', () {
+      final local = const AppSettings();
+      final remote = const AppSettings().copyWith(
+        captureHotkey: 'Ctrl+1',
+        captureClipboardHotkey: 'Ctrl+2',
+        captureInputHotkey: 'Ctrl+3',
+        queryPopupHotkey: 'Ctrl+4',
+      );
+      final merged = local.mergeFromSyncJson(remote.toSyncJson());
+      expect(merged.captureHotkey, 'Ctrl+1');
+      expect(merged.captureClipboardHotkey, 'Ctrl+2');
+      expect(merged.captureInputHotkey, 'Ctrl+3');
+      expect(merged.queryPopupHotkey, 'Ctrl+4');
+    });
+
+    test('mergeFromSyncJson still keeps device-local capture fields', () {
+      final local = const AppSettings().copyWith(
+        captureEnabled: false,
+        captureRestoreClipboard: false,
+        capturePosition: 'center',
+        captureCloseOnBlur: false,
+        captureDoubleClick: false,
+      );
+      final remote = const AppSettings().copyWith(
+        captureHotkey: 'Ctrl+1',
+        captureEnabled: true,
+        captureRestoreClipboard: true,
+        capturePosition: 'cursor',
+        captureCloseOnBlur: true,
+        captureDoubleClick: true,
+      );
+      final merged = local.mergeFromSyncJson(remote.toSyncJson());
+      expect(merged.captureHotkey, 'Ctrl+1');
+      expect(merged.captureEnabled, isFalse);
+      expect(merged.captureRestoreClipboard, isFalse);
+      expect(merged.capturePosition, 'center');
+      expect(merged.captureCloseOnBlur, isFalse);
+      expect(merged.captureDoubleClick, isFalse);
     });
   });
 }

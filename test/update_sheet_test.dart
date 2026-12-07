@@ -82,10 +82,10 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-/// Opens the 本地数据 tab (the settings list on phone, the sidebar tab on
+/// Opens the 关于软件 tab (the settings list on phone, the sidebar tab on
 /// desktop; desktop shows the label twice, so take the last).
-Future<void> _openStorage(WidgetTester tester, {required bool desktop}) async {
-  final finder = find.text('本地数据');
+Future<void> _openAbout(WidgetTester tester, {required bool desktop}) async {
+  final finder = find.text('关于软件');
   final target = desktop ? finder.last : finder.first;
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
@@ -137,11 +137,12 @@ void main() {
           platform: platform,
           service: await serviceFor(platform),
         );
-        await _openStorage(tester, desktop: !phone);
+        await _openAbout(tester, desktop: !phone);
 
-        expect(find.text('关于 LingoX'), findsOneWidget);
-        expect(find.text('LingoX v0.1.0 (1)'), findsOneWidget);
+        expect(find.text('版本 0.1.0 (1)'), findsOneWidget);
         expect(find.text('自动检查更新'), findsOneWidget);
+        expect(find.text('下载页面'), findsOneWidget);
+        expect(find.text('离线词典'), findsOneWidget);
 
         final check = find.text('检查更新');
         await tester.ensureVisible(check);
@@ -167,9 +168,10 @@ void main() {
       platform: TargetPlatform.linux,
       service: await serviceFor(TargetPlatform.linux),
     );
-    await _openStorage(tester, desktop: true);
+    await _openAbout(tester, desktop: true);
 
-    expect(find.text('LingoX v0.1.0 (1)'), findsOneWidget);
+    expect(find.text('版本 0.1.0 (1)'), findsOneWidget);
+    expect(find.text('离线词典'), findsOneWidget);
     expect(find.text('检查更新'), findsNothing);
     expect(find.text('自动检查更新'), findsNothing);
   });
@@ -187,7 +189,7 @@ void main() {
       platform: TargetPlatform.android,
       service: service,
     );
-    await _openStorage(tester, desktop: false);
+    await _openAbout(tester, desktop: false);
 
     final check = find.text('检查更新');
     await tester.ensureVisible(check);

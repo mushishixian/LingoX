@@ -16,6 +16,7 @@ const _rowTitles = [
   '本地数据',
   '墨墨 API',
   '云同步',
+  '关于软件',
 ];
 
 Future<AppController> _pump(

@@ -15,6 +15,8 @@
 #include <string>
 #include <utility>
 
+#include "tts_windows.h"
+
 // Popup size in logical (96 dpi) pixels.
 constexpr int kCapturePopupWidth = 420;
 constexpr int kCapturePopupHeight = 460;
@@ -117,6 +119,8 @@ class CapturePopupWindow {
   HWND child_view_ = nullptr;
   std::unique_ptr<flutter::FlutterViewController> controller_;
   std::unique_ptr<flutter::MethodChannel<EncodableValue>> channel_;
+  // Speech channel for the popup engine ("lingox/tts").
+  std::unique_ptr<TtsChannel> tts_channel_;
 
   bool attached_ = false;
   std::optional<PopupShow> pending_show_;

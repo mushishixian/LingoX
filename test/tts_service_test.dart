@@ -132,7 +132,8 @@ void main() {
     });
 
     test('speak sends the platform rate', () async {
-      platform(TargetPlatform.windows);
+      // Windows speaks through lingox/tts now; flutter_tts keeps Android rates.
+      platform(TargetPlatform.android);
       await TtsService().speak('hello');
       expect(mock.argOf('setSpeechRate'), 0.5);
     });

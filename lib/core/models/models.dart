@@ -851,13 +851,14 @@ class AppSettings {
   final String fontFamily;
   /// Device-local: ease mouse-wheel scrolling over a few frames (desktop only).
   final bool smoothScroll;
-  /// Device-local selection translation ("划词翻译") settings. Hotkeys are
-  /// Windows-only; see lib/features/capture.
+  /// Device-local selection translation ("划词翻译") settings. The hotkeys
+  /// below are synced; they are registered on Windows only (lib/features/capture).
   final bool captureEnabled;
+  /// Synced: global hotkeys (Windows) for capture; '' = off.
   final String captureHotkey;
   final String captureClipboardHotkey;
   final String captureInputHotkey;
-  /// Device-local: global hotkey (Windows) for the AI query popup; '' = off.
+  /// Synced: global hotkey (Windows) for the AI query popup; '' = off.
   final String queryPopupHotkey;
   final bool captureRestoreClipboard;
   final String capturePosition;
@@ -1287,6 +1288,10 @@ class AppSettings {
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
+    'captureHotkey': captureHotkey,
+    'captureClipboardHotkey': captureClipboardHotkey,
+    'captureInputHotkey': captureInputHotkey,
+    'queryPopupHotkey': queryPopupHotkey,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsAutoPlayReview': ttsAutoPlayReview,
@@ -1325,10 +1330,14 @@ class AppSettings {
     );
   }
 
-  /// Merges remotely synced preferences while preserving this device's
-  /// PocketBase and AnkiConnect connection settings, its UI font family
-  /// (installed fonts differ per device, so the font is never synced) and its
-  /// smooth-scroll preference (an input-device choice).
+  /// Merges remotely synced preferences. Device-local fields keep this
+  /// device's value: PocketBase and AnkiConnect connection settings, the UI
+  /// font family (installed fonts differ per device), smooth scroll (an
+  /// input-device choice), the TTS voice (installed voices differ per device),
+  /// the selection-capture switch and its window behaviour (position,
+  /// close-on-blur, restore clipboard, double-click), and the update settings.
+  /// The capture hotkeys are synced like other preferences: the remote values
+  /// win, and Windows re-registers them when they change (CaptureService).
   AppSettings mergeFromSyncJson(Map<String, dynamic> m) {
     final parsed = AppSettings.fromJson(m).fillSecretsFrom(this);
     return parsed.copyWith(
@@ -1338,10 +1347,6 @@ class AppSettings {
       smoothScroll: smoothScroll,
       ttsVoice: ttsVoice,
       captureEnabled: captureEnabled,
-      captureHotkey: captureHotkey,
-      captureClipboardHotkey: captureClipboardHotkey,
-      captureInputHotkey: captureInputHotkey,
-      queryPopupHotkey: queryPopupHotkey,
       captureRestoreClipboard: captureRestoreClipboard,
       capturePosition: capturePosition,
       captureCloseOnBlur: captureCloseOnBlur,

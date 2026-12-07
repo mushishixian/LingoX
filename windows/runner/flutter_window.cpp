@@ -254,6 +254,8 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  tts_channel_ = std::make_unique<TtsChannel>(
+      flutter_controller_->engine()->messenger());
 
   window_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
@@ -453,6 +455,7 @@ void FlutterWindow::OnDestroy() {
     popup_.reset();
   }
   uia_.reset();
+  tts_channel_.reset();
   capture_channel_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {

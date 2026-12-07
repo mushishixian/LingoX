@@ -323,11 +323,7 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 10),
-          child: LxSectionTitle('学习空间'),
-        ),
+        const SizedBox(height: 8),
         for (var i = 0; i < LxTabs.settings; i++)
           Padding(
             padding: const EdgeInsets.only(bottom: 2),

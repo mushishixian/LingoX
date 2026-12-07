@@ -15,6 +15,7 @@
 #include <string>
 
 #include "capture_popup_window.h"
+#include "tts_windows.h"
 #include "uia_selection.h"
 #include "win32_window.h"
 
@@ -90,6 +91,9 @@ class FlutterWindow : public Win32Window {
   // Channel for global hotkeys, selection capture and popup control.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       capture_channel_;
+
+  // Speech channel for the main engine ("lingox/tts").
+  std::unique_ptr<TtsChannel> tts_channel_;
 
   // Registered global hotkeys: RegisterHotKey id -> our string id.
   std::map<int, std::string> hotkey_ids_;

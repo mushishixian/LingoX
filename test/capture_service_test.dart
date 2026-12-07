@@ -269,6 +269,20 @@ void _queryPopupTests() {
       await _settle();
     }
 
+    test('a synced hotkey change re-registers the new accelerator', () async {
+      final controller = await start();
+
+      final remote = const AppSettings().copyWith(queryPopupHotkey: 'Ctrl+Q');
+      await controller.updateSettings(
+        controller.settings.mergeFromSyncJson(remote.toSyncJson()),
+      );
+      await _settle();
+
+      final query = lastRegistered().singleWhere((e) => e['id'] == 'query');
+      expect(query['modifiers'], 0x2);
+      expect(query['vk'], 0x51);
+    });
+
     test('registers query with Alt+A by default', () async {
       final controller = await start();
 

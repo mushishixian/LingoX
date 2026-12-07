@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../models/models.dart';
@@ -17,8 +18,9 @@ class TtsVoice {
   const TtsVoice({required this.name, required this.locale});
 }
 
-/// Reads words and sentences aloud with the device's system voices (Android
-/// system TTS engine, Windows built-in voices) through `flutter_tts`.
+/// Reads words and sentences aloud with the device's system voices. Windows
+/// uses the runner's own WinRT speech channel (`lingox/tts`, see
+/// windows/runner/tts_windows.cpp); other platforms use `flutter_tts`.
 ///
 /// Use [instance]; it is one shared engine per process. Tests can swap it with
 /// a subclass through the [instance] setter.
@@ -38,6 +40,13 @@ class TtsService {
   @visibleForTesting
   static set instance(TtsService s) => _instance = s;
 
+  /// Windows speech channel, implemented in windows/runner/tts_windows.cpp.
+  static const MethodChannel _nativeChannel = MethodChannel('lingox/tts');
+
+  /// Whether speech goes through [_nativeChannel] instead of flutter_tts.
+  static bool get _useNative =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
   static final RegExp _cjk = RegExp('[一-鿿]');
   static final RegExp _latin = RegExp('[A-Za-z]');
   static const int _maxChars = 600;
@@ -56,6 +65,12 @@ class TtsService {
 
   List<TtsVoice>? _voiceCache;
   final Map<String, bool> _langAvailable = {};
+
+  /// Windows: the native id of the utterance that is speaking. Each speak gets
+  /// a fresh id, so an event from an earlier utterance never clears a newer one.
+  String? _nativeId;
+  int _utteranceSeq = 0;
+  bool _nativeHandlerSet = false;
 
   /// Id of the text currently speaking, or null when idle.
   ValueListenable<String?> get speaking => _speaking;
@@ -86,6 +101,7 @@ class TtsService {
     final lang = await _resolveLanguage(
       language ?? detectLanguage(spoken, _accent),
     );
+    if (_useNative) return _speakNative(key, spoken, lang);
     _speaking.value = key;
     try {
       final tts = _tts;
@@ -115,6 +131,16 @@ class TtsService {
 
   /// Stops the current utterance, if any. Never throws.
   Future<void> stop() async {
+    if (_useNative) {
+      _nativeId = null;
+      _speaking.value = null;
+      try {
+        await _nativeChannel.invokeMethod<void>('stop');
+      } on Exception {
+        // Plugin missing or engine gone: nothing to stop.
+      }
+      return;
+    }
     if (_speaking.value != null) {
       // The engine reports the interrupted utterance's end/cancel later. Those
       // events must not clear whatever is spoken next (see _onUtteranceEnded).
@@ -135,9 +161,13 @@ class TtsService {
   Future<List<TtsVoice>> voices({String? languagePrefix}) async {
     if (!_platformSupported) return const [];
     try {
-      final raw = await _tts.getVoices;
+      final raw = _useNative
+          ? await _nativeChannel.invokeMethod<Object?>('voices')
+          : await _tts.getVoices;
       if (raw is! List) return const [];
-      final prefix = languagePrefix == null ? null : _normalizeLocale(languagePrefix);
+      final prefix = languagePrefix == null
+          ? null
+          : _normalizeLocale(languagePrefix);
       final out = <TtsVoice>[];
       for (final v in raw) {
         if (v is! Map) continue;
@@ -199,8 +229,9 @@ class TtsService {
     return t;
   }
 
-  static final RegExp _englishRun =
-      RegExp("[A-Za-z][A-Za-z0-9 '’\\-,.!?;:\"()]*");
+  static final RegExp _englishRun = RegExp(
+    "[A-Za-z][A-Za-z0-9 '’\\-,.!?;:\"()]*",
+  );
   static final RegExp _endsWithPunct = RegExp(r'[.!?;:,]$');
 
   /// The English to read aloud from [text], or null when it has no Latin
@@ -281,6 +312,61 @@ class TtsService {
   @visibleForTesting
   void debugUtteranceEnded() => _onUtteranceEnded();
 
+  /// Windows: the native engine picks the voice and reports start, end or
+  /// failure per utterance id. Returns [TtsResult.unavailable] when no
+  /// installed voice matches [lang] (the native speak call returns false).
+  Future<TtsResult> _speakNative(String key, String spoken, String lang) async {
+    _ensureNativeHandler();
+    final nativeId = '${++_utteranceSeq}';
+    _nativeId = nativeId;
+    _speaking.value = key;
+    var started = false;
+    try {
+      started =
+          await _nativeChannel.invokeMethod<bool>('speak', {
+            'id': nativeId,
+            'text': spoken,
+            'language': lang,
+            'voice': _voice,
+            'rate': _speed,
+          }) ==
+          true;
+    } on Exception {
+      // MissingPluginException (tests, no runner channel) or PlatformException.
+    }
+    if (!started) {
+      if (_nativeId == nativeId) {
+        _nativeId = null;
+        _speaking.value = null;
+      }
+      return TtsResult.unavailable;
+    }
+    return TtsResult.started;
+  }
+
+  void _ensureNativeHandler() {
+    if (_nativeHandlerSet) return;
+    _nativeHandlerSet = true;
+    _nativeChannel.setMethodCallHandler(_onNativeCall);
+  }
+
+  /// Events from the native engine. Only the current utterance's end, cancel
+  /// or error clears [speaking]; onStart and anything stale are ignored.
+  Future<void> _onNativeCall(MethodCall call) async {
+    if (call.method == 'onStart') return;
+    if (call.method != 'onComplete' &&
+        call.method != 'onCancel' &&
+        call.method != 'onError') {
+      return;
+    }
+    final args = call.arguments;
+    final id = args is Map ? args['id']?.toString() : null;
+    if (id != null && id == _nativeId) {
+      _nativeId = null;
+      _speaking.value = null;
+    }
+  }
+
   /// Installed voices, cached after the first non-empty listing.
   Future<List<TtsVoice>> _allVoices() async {
     final cached = _voiceCache;
@@ -314,6 +400,17 @@ class TtsService {
   /// Android reports installed data through isLanguageAvailable; Windows does
   /// not implement it, so fall back to the voice list there.
   Future<bool> _hasLanguage(String lang) async {
+    if (_useNative) {
+      try {
+        final ok = await _nativeChannel.invokeMethod<bool>(
+          'isLanguageAvailable',
+          {'language': lang},
+        );
+        return ok == true;
+      } on Exception {
+        return false;
+      }
+    }
     try {
       final ok = await _tts.isLanguageAvailable(lang);
       if (ok is bool) return ok;

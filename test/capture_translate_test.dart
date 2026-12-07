@@ -269,14 +269,15 @@ void main() {
   group('capture settings', () {
     const deviceLocal = {
       'captureEnabled': false,
-      'captureHotkey': 'Ctrl+Q',
-      'captureClipboardHotkey': 'Ctrl+Shift+Q',
-      'captureInputHotkey': 'Ctrl+W',
       'captureRestoreClipboard': false,
       'capturePosition': 'center',
       'captureCloseOnBlur': false,
     };
     const synced = {
+      'captureHotkey': 'Ctrl+Q',
+      'captureClipboardHotkey': 'Ctrl+Shift+Q',
+      'captureInputHotkey': 'Ctrl+W',
+      'queryPopupHotkey': 'Ctrl+A',
       'captureTarget': 'en',
       'captureShowDetails': false,
       'captureAutoCopy': true,
@@ -335,12 +336,14 @@ void main() {
         ...synced,
         // A remote copy carrying different device-local values must not win.
         ...{
-          'captureHotkey': 'Alt+Z',
           'captureEnabled': true,
         },
       });
       final merged = local.mergeFromSyncJson(remote.toSyncJson());
+      // Hotkeys are synced: the remote values win over local defaults.
       expect(merged.captureHotkey, 'Ctrl+Q');
+      expect(merged.captureInputHotkey, 'Ctrl+W');
+      expect(merged.queryPopupHotkey, 'Ctrl+A');
       expect(merged.captureEnabled, isFalse);
       expect(merged.captureClipboardHotkey, 'Ctrl+Shift+Q');
       expect(merged.capturePosition, 'center');
