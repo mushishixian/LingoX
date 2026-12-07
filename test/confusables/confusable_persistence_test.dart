@@ -90,7 +90,7 @@ void main() {
   });
 
   test('the app upgrades a version 1 database when it opens storage', () async {
-    final path = '${tmp.path}/${kLocalDbFileName}';
+    final path = '${tmp.path}/$kLocalDbFileName';
     SqliteLocalStore.open(path)
       ..ensureSchema()
       ..close();

@@ -163,8 +163,8 @@ void main() {
       expect(result.headword, 'abandon');
       expect(result.mnemonics, _aiMnemonics);
 
-      final system = jsonDecode(requests.single.body)['messages'][0]['content']
-          as String;
+      final system =
+          jsonDecode(requests.single.body)['messages'][0]['content'] as String;
       expect(system, contains('助记'));
       expect(system, contains('mnemonics'));
     });
@@ -334,9 +334,7 @@ void main() {
     });
   }
 
-  testWidgets('整条加入卡片 puts 【助记】 on the saved card back', (
-    tester,
-  ) async {
+  testWidgets('整条加入卡片 puts 【助记】 on the saved card back', (tester) async {
     final requests = <http.Request>[];
     await _runAt(
       tester,
@@ -344,6 +342,8 @@ void main() {
       _mock(requests: requests, aiContent: _wordJson),
       (c) async {
         await _submitWord(tester);
+        await tester.ensureVisible(find.widgetWithText(FButton, '整条加入卡片'));
+        await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FButton, '整条加入卡片'));
         await tester.pumpAndSettle();
 

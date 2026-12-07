@@ -129,6 +129,9 @@ void main() {
     expect(find.text('推荐卡片'), findsOneWidget);
     expect(find.text('加入卡片'), findsNWidgets(2));
 
+    // The dictionary entry above can push the button below the fold.
+    await tester.ensureVisible(find.text('加入卡片').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('加入卡片').first);
     await tester.pump();
     await tester.pumpAndSettle();
