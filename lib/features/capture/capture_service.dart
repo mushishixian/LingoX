@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 
 /// Popup size in logical pixels; the native side sizes and places the window
@@ -271,10 +272,15 @@ class CaptureService extends ChangeNotifier {
     final sel = await CaptureChannel.captureSelection(
       restoreClipboard: controller.settings.captureRestoreClipboard,
     );
+    // LingoX itself was in front: native can't copy from it, so read the
+    // selection here.
+    final text = sel.method == 'own'
+        ? LxSelectionTracker.currentSelection()
+        : sel.text;
     debugPrint(
-      '[capture] hotkey=selection method=${sel.method} chars=${sel.text.length}',
+      '[capture] hotkey=selection method=${sel.method} chars=${text.length}',
     );
-    await open(text: sel.text.trim());
+    await open(text: text.trim());
   }
 
   /// A double-click in another app: capture the word it selected and open

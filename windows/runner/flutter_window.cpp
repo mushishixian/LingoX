@@ -515,8 +515,8 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
     Sleep(60);
   }
 
-  // (b) The target is the foreground window. Nothing to capture from our own
-  // windows.
+  // (b) The target is the foreground window. LingoX's own windows are handled
+  // in Dart.
   HWND target = GetForegroundWindow();
   HWND target_root = target ? GetAncestor(target, GA_ROOT) : nullptr;
   bool target_is_ours = !target_root || target_root == hwnd ||
@@ -536,6 +536,13 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
     return EncodableValue(reply_map);
   };
   if (target_is_ours) {
+    // LingoX's own main window: Dart reads its selection itself. A synthesized
+    // Ctrl+C cannot work here, because this call blocks the thread Flutter
+    // would handle the key on.
+    if (target_root == hwnd) {
+      previous_app_ = hwnd;
+      return reply(std::wstring(), "own");
+    }
     return reply(std::wstring(), "none");
   }
   previous_app_ = target_root;
