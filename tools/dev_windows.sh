@@ -91,8 +91,17 @@ needs_hot_restart() {
 # True if lingox.exe is running on Windows.
 app_running() {
   local out
-  out="$(tasklist.exe 2>/dev/null || true)"
+  out="$(tasklist.exe </dev/null 2>/dev/null || true)"
   grep -qi 'lingox\.exe' <<<"$out"
+}
+
+# Clear leftover MSVC processes and Debug PDB locks that cause C1041 on rebuilds.
+clean_msvc_locks() {
+  local proc
+  for proc in MSBuild.exe vctip.exe mspdbsrv.exe; do
+    taskkill.exe /IM "$proc" /F </dev/null >/dev/null 2>&1 || true
+  done
+  rm -f "${DST%/}"/build/windows/x64/runner/lingox.dir/Debug/vc*.pdb 2>/dev/null || true
 }
 
 send_key() {
@@ -108,6 +117,7 @@ relaunch() {
     sleep 1
   done
   app_running && log "WARNING: lingox.exe still running after 20s, relaunching anyway"
+  clean_msvc_locks
   tmux respawn-window -k -t "$SESSION:flutter" "$WINDOW_CMD"
 }
 
@@ -151,8 +161,9 @@ cmd_start() {
   # A previous app instance can outlive its tmux pane; clear it so the new run starts clean.
   if app_running; then
     log "stopping leftover lingox.exe"
-    taskkill.exe /IM lingox.exe /F >/dev/null 2>&1 || true
+    taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
   fi
+  clean_msvc_locks
   touch "$STAMP"
   rm -rf "$PREV" && mkdir -p "$PREV"
   log "initial sync $SRC -> $DST"
@@ -179,7 +190,7 @@ cmd_stop() {
   send_key q || true
   sleep 3
   tmux kill-session -t "$SESSION" 2>/dev/null || true
-  app_running && taskkill.exe /IM lingox.exe /F >/dev/null 2>&1 || true
+  app_running && taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
   log "stopped"
 }
 

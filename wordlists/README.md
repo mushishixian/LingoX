@@ -1,0 +1,80 @@
+# 英语学习词表资源库 (`wordlists/`)
+
+本目录整理了从开源项目下载的英语易混淆词、短语动词、牛津分级短语与固定搭配、语法/拼写避坑词表（独立存放于项目根目录 `wordlists/`，不打入 Flutter 应用资源包）。
+
+---
+
+## 1. 易混淆词 (`01_confusing_words/`)
+
+来源：[languagetool-org/languagetool (`en` resource)](https://github.com/languagetool-org/languagetool/tree/master/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en)
+
+| 文件 | 大小 | 行数 | 说明 |
+|---|---:|---:|---|
+| `confusion_sets.txt` | 94K | 871 | 核心易混淆词对（以同音词、形近词为主，格式 `word1; word2; factor`） |
+| `word_definitions.txt` | 33K | 1,510 | 配套超精简英文释义（`< 40` 字符，与 `confusion_sets.txt` 配合使用） |
+| `confusion_sets_extended.txt` | 792K | 11,848 | 扩展版易混淆词对集合（词量更大，适合进阶检索） |
+
+---
+
+## 2. 短语动词 (`02_phrasal_verbs/`)
+
+来源：
+- [danilobatistaqueiroz/common-english-phrasal-verbs](https://github.com/danilobatistaqueiroz/common-english-phrasal-verbs)
+- [WithEnglishWeCan/generated-english-phrasal-verbs](https://github.com/WithEnglishWeCan/generated-english-phrasal-verbs)
+
+| 文件 | 大小 | 行数 | 说明 |
+|---|---:|---:|---|
+| `778-common-phrasal.csv` | 76K | 778 | 精简版 778 个高频短语动词 |
+| `common-phrasals-verbs.csv` | 1.3M | 7,555 | 完整版常用短语动词（含多义项与例句） |
+| `phrasal.verbs.build.json` | 2.1M | 33,567 | 结构化 JSON 短语动词词库 |
+
+---
+
+## 3. 牛津分级短语与固定搭配 (`03_oxford_phrases_and_collocations/`)
+
+来源：
+- [nalgeon/words](https://github.com/nalgeon/words/tree/main/data)
+- [ciwga/Oxford3000_Vocab](https://github.com/ciwga/Oxford3000_Vocab)
+
+| 文件 | 大小 | 行数 | 说明 |
+|---|---:|---:|---|
+| `oxford-phrase.csv` | 152K | 751 | Oxford Phrase List（按 A1–C1 分级的核心短语，最推荐入门先刷） |
+| `oxford-opal.csv` | 400K | 2,097 | Oxford Phrasal Academic Lexicon（学术常用短语与表达） |
+| `oxford-5k.csv` | 1.1M | 5,949 | Oxford 5000 核心分级词汇 |
+| `oxford3000_vocabulary_with_collocations_and_definitions_datasets.csv` | 685K | 3,355 | Oxford 3000 词汇 + 释义 + 例句 + 常见固定搭配（Collocations） |
+
+---
+
+## 4. 语法与拼写避坑词表 (`04_grammar_and_spelling_pitfalls/`)
+
+来源：[languagetool-org/languagetool (`en` resource)](https://github.com/languagetool-org/languagetool/tree/master/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en)
+
+| 文件 | 大小 | 行数 | 说明 |
+|---|---:|---:|---|
+| `uncountable.txt` | 63K | 5,640 | 纯不可数名词表 |
+| `partlycountable.txt` | 28K | 2,938 | 部分可数/不可数名词表 |
+| `compounds.txt` | 140K | 9,058 | 复合词连写与连字符规范表 |
+| `en-US-GB.txt` | 114K | 4,803 | 美式 vs 英式拼写对照表 |
+| `multiwords.txt` | 151K | 8,209 | 固定多词短语/词组表 |
+| `specific_case.txt` | 85K | 5,620 | 固定大小写专有名词/缩写表 |
+| `common_words.txt` | 77K | 9,979 | 英语高频基础词表 |
+
+---
+
+## 5. 词族 (`05_word_families/`)
+
+来源：[colinfang/word-freq (`basewords_130`)](https://github.com/colinfang/word-freq/tree/main/word_freq/basewords_130)（BNC/COCA 前 10,000 词族）
+
+| 文件 | 说明 |
+|---|---|
+| `basewrd1.txt` ~ `basewrd10.txt` | 按词频分段的 BNC/COCA 词族表（核心词 + 同源衍生词 + 词频） |
+
+---
+
+## 6. 中英双语例句 (`06_bilingual_examples/`)
+
+来源：[Manythings.org / Tatoeba (`cmn-eng.zip`)](https://www.manythings.org/anki/)（CC-BY 2.0）
+
+| 文件 | 大小 | 说明 |
+|---|---|---|
+| `cmn.txt` | 4.4M | 英语-中文双语平行例句（Tab 分隔：`en\tzh\tattribution`） |

@@ -37,4 +37,6 @@ flutter:
     - assets/brand/lingox_logo.png
     - assets/dict/ecdict_lite.tsv
     - assets/dict/ecdict_forms.tsv
+    - assets/dict/dict_extras.tsv
+    - assets/dict/phrasal_forms.tsv
     - assets/dict/LICENSE_ECDICT.txt

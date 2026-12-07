@@ -31,14 +31,32 @@ String dictSensesText(DictEntry entry, {int max = 3}) {
   return entry.senses.take(max).map(_senseLine).join('；');
 }
 
-/// Text for a vocabulary card back: phonetic, optional inflection note, then
-/// one sense per line.
+bool _hasNounSense(DictEntry entry) =>
+    entry.senses.any((s) => s.pos == 'n.' || s.pos.startsWith('n.'));
+
+String _formatConfusables(List<DictConfusable> items, {int max = 3}) {
+  return items
+      .take(max)
+      .map((c) => c.hint.isEmpty ? c.word : '${c.word} (${c.hint})')
+      .join(' · ');
+}
+
+/// Text for a vocabulary card back: phonetic, optional inflection note,
+/// optional countability/confusables, senses, and optional bilingual example.
 String dictCardBack(DictLookup lookup) {
   final entry = lookup.entry;
+  final extras = entry.extras;
+  final isNoun = _hasNounSense(entry);
   final lines = <String>[
     if (entry.phonetic.isNotEmpty) '/${entry.phonetic}/',
     if (lookup.inflectionNote != null) lookup.inflectionNote!,
+    if (isNoun && extras?.countability == 'U') 'n. 不可数 [U]',
+    if (isNoun && extras?.countability == 'CU') 'n. 可数/不可数 [C/U]',
     for (final sense in entry.senses) _senseLine(sense),
+    if (extras != null && extras.confusables.isNotEmpty)
+      '易混淆：${_formatConfusables(extras.confusables)}',
+    if (extras?.example != null)
+      '例句：${extras!.example!.en}\n${extras.example!.zh}',
   ];
   return lines.join('\n');
 }
@@ -71,7 +89,31 @@ class DictEntryView extends StatelessWidget {
       );
     }
 
+    final extras = entry.extras;
+    final isNoun = _hasNounSense(entry);
+
     final pills = <Widget>[
+      if (isNoun && extras?.countability == 'U')
+        _DictPill(label: 'n. 不可数 [U]', fg: lx.danger, bg: lx.dangerSoft),
+      if (isNoun && extras?.countability == 'CU')
+        _DictPill(
+          label: 'n. 可数/不可数 [C/U]',
+          fg: lx.textMuted,
+          bg: lx.surfaceMuted,
+        ),
+      if (extras != null && extras.cefr.isNotEmpty)
+        _DictPill(
+          label: 'CEFR ${extras.cefr}',
+          fg: lx.accent,
+          bg: lx.accentSoft,
+        ),
+      if (extras != null && extras.variantWord.isNotEmpty)
+        _DictPill(
+          label:
+              '${extras.variantType == 'US' ? '美式' : '英式'} ${extras.variantWord}',
+          fg: lx.textMuted,
+          bg: lx.surfaceMuted,
+        ),
       for (final tag in entry.tags)
         _DictPill(label: tag, fg: lx.accent, bg: lx.accentSoft),
       if (entry.collins > 0)
@@ -160,6 +202,112 @@ class DictEntryView extends StatelessWidget {
               style: style(13, lx.textMuted, height: 1.5),
             ),
           ],
+          if (extras != null && extras.confusables.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '易混淆：${_formatConfusables(extras.confusables, max: compact ? 2 : 3)}',
+              style: style(13, lx.warning, height: 1.45),
+            ),
+          ],
+          if (!compact && extras != null) ...[
+            if (extras.collocations.isNotEmpty)
+              _ExtraMetaLine(
+                label: '搭配',
+                value: extras.collocations.join(' · '),
+                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
+                valueStyle: style(13, lx.text, height: 1.5),
+              ),
+            if (extras.synonyms.isNotEmpty)
+              _ExtraMetaLine(
+                label: '近义',
+                value: extras.synonyms.join(', '),
+                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
+                valueStyle: style(13, lx.textMuted, height: 1.5),
+              ),
+            if (extras.antonyms.isNotEmpty)
+              _ExtraMetaLine(
+                label: '反义',
+                value: extras.antonyms.join(', '),
+                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
+                valueStyle: style(13, lx.textMuted, height: 1.5),
+              ),
+            if (extras.family.isNotEmpty)
+              _ExtraMetaLine(
+                label: '词族',
+                value: extras.family.join(' · '),
+                labelStyle: style(13, lx.textMuted, weight: FontWeight.w600, height: 1.5),
+                valueStyle: style(13, lx.textMuted, height: 1.5),
+              ),
+            if (extras.example != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: lx.surfaceMuted,
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      extras.example!.en,
+                      style: style(13, lx.text, height: 1.45),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      extras.example!.zh,
+                      style: style(13, lx.textMuted, height: 1.45),
+                    ),
+                  ],
+                ),
+              ),
+            ] else if (extras.phrasalExample.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: lx.surfaceMuted,
+                  borderRadius: BorderRadius.circular(LxRadius.sm),
+                ),
+                child: Text(
+                  extras.phrasalExample,
+                  style: style(13, lx.text, height: 1.45),
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ExtraMetaLine extends StatelessWidget {
+  final String label;
+  final String value;
+  final TextStyle labelStyle;
+  final TextStyle valueStyle;
+
+  const _ExtraMetaLine({
+    required this.label,
+    required this.value,
+    required this.labelStyle,
+    required this.valueStyle,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 36),
+            child: Text(label, style: labelStyle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(value, style: valueStyle)),
         ],
       ),
     );

@@ -23,6 +23,8 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
+# Serialize parallel CL.EXE writes to the shared vc*.pdb (prevents MSVC C1041).
+target_compile_options(${BINARY_NAME} PRIVATE /FS)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")

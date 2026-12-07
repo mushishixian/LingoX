@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
 
 // Keys must stay sorted by byte order, and forms sorted by form, as the build writes them.
 const String _entriesFixture = 'abandon\tabandon\tə\'bændən\tvt. 放弃, 抛弃\\nn. 放任\tgk cet4 ky\t'
@@ -129,6 +129,61 @@ void main() {
       expect(OfflineDictionary.looksLikeEnglishTerm('1abc'), isFalse);
       expect(OfflineDictionary.looksLikeEnglishTerm(''), isFalse);
     });
+
+    test('extras attach countability, cefr, confusables, collocations, family, and example', () {
+      const extrasTsv =
+          'abandon\tU\tB2\t\taffect:influence|except:exclude\tabandon a plan|abandon ship\tdesert|leave\tsupport|keep\tabandonment\tI will not abandon you.||我不会放弃你的。\t\n'
+          'color\tCU\tA1\tUK:colour\t\t\t\t\t\t\t\n'
+          'colour\t\t\tUS:color\t\t\t\t\t\t\t\n'
+          'put off\t\t\t\t\t\t\t\t\t\tto delay until later||The rain put us off.\n';
+      const phrasalFormsTsv = 'putting off\tput off\n';
+      const entriesWithColor =
+          '$_entriesFixture'
+          'color\tcolor\t\'kʌlər\tn. 颜色\tzk\t\t3\t1\t200\n';
+
+      // Sort entriesWithColor by key so binary search works on fixture.
+      final sortedEntries =
+          '${(entriesWithColor.trimRight().split('\n')..sort((a, b) => a.split('\t')[0].compareTo(b.split('\t')[0]))).join('\n')}\n';
+
+      final dict = OfflineDictionary.fromStrings(
+        sortedEntries,
+        _formsFixture,
+        extrasTsv: extrasTsv,
+        phrasalFormsTsv: phrasalFormsTsv,
+      );
+
+      final abandon = dict.lookup('abandon')!;
+      final ex = abandon.entry.extras!;
+      expect(ex.countability, 'U');
+      expect(ex.cefr, 'B2');
+      expect(ex.confusables.map((c) => c.word), ['affect', 'except']);
+      expect(ex.collocations, ['abandon a plan', 'abandon ship']);
+      expect(ex.synonyms, ['desert', 'leave']);
+      expect(ex.antonyms, ['support', 'keep']);
+      expect(ex.family, ['abandonment']);
+      expect(ex.example?.en, 'I will not abandon you.');
+      expect(ex.example?.zh, '我不会放弃你的。');
+
+      final back = dictCardBack(abandon);
+      expect(back, contains('n. 不可数 [U]'));
+      expect(back, contains('易混淆：affect (influence)'));
+      expect(back, contains('我不会放弃你的。'));
+
+      // US/UK spelling fallback: colour -> color.
+      final colour = dict.lookup('colour')!;
+      expect(colour.entry.word, 'color');
+      expect(colour.inflectionNote, 'colour 为 color 的英式拼写');
+
+      // Phrasal verb & derivative fallback.
+      final putOff = dict.lookup('put off')!;
+      expect(putOff.entry.word, 'put off');
+      expect(putOff.entry.senses.first.pos, 'phr. v.');
+      expect(putOff.entry.senses.first.meaning, 'to delay until later');
+
+      final puttingOff = dict.lookup('putting off')!;
+      expect(puttingOff.entry.word, 'put off');
+      expect(puttingOff.inflectionNote, 'putting off 是 put off 的变形');
+    });
   });
 
   group('OfflineDictionary on the bundled assets', () {
@@ -160,6 +215,36 @@ void main() {
       expect(['child', 'children'], contains(children!.entry.word));
 
       expect(dict.lookup('xyzzyqq'), isNull);
+    });
+
+    test('bundled dict_extras enriches real lookups', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final dict = await OfflineDictionary.load(rootBundle);
+
+      final advice = dict.lookup('advice');
+      expect(advice, isNotNull);
+      expect(advice!.entry.extras, isNotNull);
+      expect(advice.entry.extras!.countability, anyOf('U', 'CU'));
+      expect(advice.entry.extras!.collocations, isNotEmpty);
+
+      final affect = dict.lookup('affect');
+      expect(affect?.entry.extras?.confusables.any((c) => c.word == 'effect'), isTrue);
+
+      final colour = dict.lookup('colour');
+      expect(colour, isNotNull);
+      expect(colour!.entry.extras?.variantWord, 'color');
+
+      final abandon = dict.lookup('abandon');
+      expect(abandon?.entry.extras?.collocations, isNotEmpty);
+      expect(abandon?.entry.extras?.synonyms, isNotEmpty);
+
+      final decide = dict.lookup('decide');
+      expect(decide?.entry.extras?.family, isNotEmpty);
+
+      final puttingOff = dict.lookup('putting off');
+      expect(puttingOff, isNotNull);
+      expect(puttingOff!.entry.word, 'put off');
+      expect(puttingOff.inflectionNote, 'putting off 是 put off 的变形');
     });
 
     test('instance() caches one shared dictionary', () async {

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 const String _entriesAsset = 'assets/dict/ecdict_lite.tsv';
 const String _formsAsset = 'assets/dict/ecdict_forms.tsv';
+const String _extrasAsset = 'assets/dict/dict_extras.tsv';
+const String _phrasalFormsAsset = 'assets/dict/phrasal_forms.tsv';
 
 /// Characters trimmed from both ends of a lookup, including spaces.
 const String _edgePunctuation = ' .,;:!?"\'()[]';
@@ -24,6 +26,75 @@ class DictSense {
   final String meaning;
 }
 
+/// A confusable word paired with an optional short English hint.
+class DictConfusable {
+  const DictConfusable({required this.word, this.hint = ''});
+
+  final String word;
+  final String hint;
+}
+
+/// A bilingual example sentence for a dictionary entry.
+class DictExample {
+  const DictExample({required this.en, required this.zh});
+
+  final String en;
+  final String zh;
+}
+
+/// Supplementary learning metadata attached to a [DictEntry] from
+/// `dict_extras.tsv`.
+class DictExtras {
+  const DictExtras({
+    this.countability = '',
+    this.cefr = '',
+    this.variantType = '',
+    this.variantWord = '',
+    this.confusables = const [],
+    this.collocations = const [],
+    this.synonyms = const [],
+    this.antonyms = const [],
+    this.family = const [],
+    this.example,
+    this.phrasalMeaning = '',
+    this.phrasalExample = '',
+  });
+
+  /// 'U' (uncountable), 'CU' (partly countable), or ''.
+  final String countability;
+
+  /// CEFR level ('A1'..'C2') or ''.
+  final String cefr;
+
+  /// 'US' or 'UK' when [variantWord] is populated, else ''.
+  final String variantType;
+
+  /// Equivalent US or UK spelling, or ''.
+  final String variantWord;
+
+  final List<DictConfusable> confusables;
+  final List<String> collocations;
+  final List<String> synonyms;
+  final List<String> antonyms;
+  final List<String> family;
+  final DictExample? example;
+  final String phrasalMeaning;
+  final String phrasalExample;
+
+  bool get isEmpty =>
+      countability.isEmpty &&
+      cefr.isEmpty &&
+      variantWord.isEmpty &&
+      confusables.isEmpty &&
+      collocations.isEmpty &&
+      synonyms.isEmpty &&
+      antonyms.isEmpty &&
+      family.isEmpty &&
+      example == null &&
+      phrasalMeaning.isEmpty &&
+      phrasalExample.isEmpty;
+}
+
 /// A dictionary entry as shown to the user.
 class DictEntry {
   const DictEntry({
@@ -35,6 +106,7 @@ class DictEntry {
     required this.oxford3000,
     required this.rank,
     required this.forms,
+    this.extras,
   });
 
   final String word;
@@ -53,6 +125,21 @@ class DictEntry {
 
   /// Display label to inflected form, e.g. '过去式' to 'went'.
   final Map<String, String> forms;
+
+  /// Optional supplementary metadata (countability, CEFR, confusables, etc.).
+  final DictExtras? extras;
+
+  DictEntry copyWith({DictExtras? extras}) => DictEntry(
+        word: word,
+        phonetic: phonetic,
+        senses: senses,
+        tags: tags,
+        collins: collins,
+        oxford3000: oxford3000,
+        rank: rank,
+        forms: forms,
+        extras: extras ?? this.extras,
+      );
 }
 
 /// Result of a lookup.
@@ -77,12 +164,19 @@ class DictLookup {
 /// The TSV files are kept as bytes. Line start offsets are indexed once and
 /// lookups binary-search the sorted key bytes; only the matched line is decoded.
 class OfflineDictionary {
-  OfflineDictionary._(this._entries, this._forms);
+  OfflineDictionary._(
+    this._entries,
+    this._forms, [
+    this._extras,
+    this._phrasalForms,
+  ]);
 
   static Future<OfflineDictionary>? _instanceFuture;
 
   final _LineIndex _entries;
   final _LineIndex _forms;
+  final _LineIndex? _extras;
+  final _LineIndex? _phrasalForms;
 
   /// Shared dictionary for this isolate/engine, loaded from [rootBundle] once.
   static Future<OfflineDictionary> instance() {
@@ -97,18 +191,46 @@ class OfflineDictionary {
   static Future<OfflineDictionary> load(AssetBundle bundle) async {
     final entriesData = await bundle.load(_entriesAsset);
     final formsData = await bundle.load(_formsAsset);
+    final extrasIndex = await _tryLoadIndex(bundle, _extrasAsset);
+    final phrasalFormsIndex = await _tryLoadIndex(bundle, _phrasalFormsAsset);
     return OfflineDictionary._(
       _LineIndex(_bytesOf(entriesData)),
       _LineIndex(_bytesOf(formsData)),
+      extrasIndex,
+      phrasalFormsIndex,
     );
+  }
+
+  static Future<_LineIndex?> _tryLoadIndex(
+    AssetBundle bundle,
+    String asset,
+  ) async {
+    try {
+      final data = await bundle.load(asset);
+      final bytes = _bytesOf(data);
+      return bytes.isEmpty ? null : _LineIndex(bytes);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Builds a dictionary from TSV text. Entries must be sorted by key and the
   /// forms by form, as the build script writes them.
-  factory OfflineDictionary.fromStrings(String entriesTsv, String formsTsv) {
+  factory OfflineDictionary.fromStrings(
+    String entriesTsv,
+    String formsTsv, {
+    String extrasTsv = '',
+    String phrasalFormsTsv = '',
+  }) {
     return OfflineDictionary._(
       _LineIndex(Uint8List.fromList(utf8.encode(entriesTsv))),
       _LineIndex(Uint8List.fromList(utf8.encode(formsTsv))),
+      extrasTsv.isEmpty
+          ? null
+          : _LineIndex(Uint8List.fromList(utf8.encode(extrasTsv))),
+      phrasalFormsTsv.isEmpty
+          ? null
+          : _LineIndex(Uint8List.fromList(utf8.encode(phrasalFormsTsv))),
     );
   }
 
@@ -122,20 +244,21 @@ class OfflineDictionary {
     return trimmed.split(_whitespace).length <= 4;
   }
 
-  /// Looks up [text]: exact entry, then inflected form, then a possessive "'s".
+  /// Looks up [text]: exact entry, inflected form, possessive "'s",
+  /// US/UK spelling variant, then phrasal verb (or its derivative).
   DictLookup? lookup(String text) {
     final query = _collapse(text);
     final key = _stripEdges(query).toLowerCase();
     if (key.isEmpty || !looksLikeEnglishTerm(key)) return null;
 
-    final direct = _entry(key);
+    final direct = _entryWithExtras(key);
     if (direct != null) {
       return DictLookup(entry: direct, query: query);
     }
 
     final form = _formOf(key);
     if (form != null) {
-      final lemmaEntry = _entry(form.lemma);
+      final lemmaEntry = _entryWithExtras(form.lemma);
       if (lemmaEntry != null) {
         final label = _formLabels[form.type] ?? '变形';
         return DictLookup(
@@ -147,12 +270,90 @@ class OfflineDictionary {
     }
 
     if (key.length > 2 && key.endsWith("'s")) {
-      final base = _entry(key.substring(0, key.length - 2));
+      final base = _entryWithExtras(key.substring(0, key.length - 2));
       if (base != null) {
         return DictLookup(entry: base, query: query);
       }
     }
+
+    final keyExtras = _extrasOf(key);
+    if (keyExtras != null && keyExtras.variantWord.isNotEmpty) {
+      final variantEntry = _entryWithExtras(keyExtras.variantWord);
+      if (variantEntry != null) {
+        final label = keyExtras.variantType == 'US' ? '英式拼写' : '美式拼写';
+        return DictLookup(
+          entry: variantEntry,
+          query: query,
+          inflectionNote: '$key 为 ${keyExtras.variantWord} 的$label',
+        );
+      }
+    }
+
+    final phrasalLemma = _phrasalLemmaOf(key);
+    if (phrasalLemma != null) {
+      final note = '$key 是 $phrasalLemma 的变形';
+      final lemmaEntry = _entryWithExtras(phrasalLemma);
+      if (lemmaEntry != null) {
+        return DictLookup(
+          entry: lemmaEntry,
+          query: query,
+          inflectionNote: note,
+        );
+      }
+      final lemmaExtras = _extrasOf(phrasalLemma);
+      final synthetic = _syntheticPhrasalEntry(phrasalLemma, lemmaExtras);
+      if (synthetic != null) {
+        return DictLookup(
+          entry: synthetic,
+          query: query,
+          inflectionNote: note,
+        );
+      }
+    }
+
+    final syntheticDirect = _syntheticPhrasalEntry(key, keyExtras);
+    if (syntheticDirect != null) {
+      return DictLookup(entry: syntheticDirect, query: query);
+    }
     return null;
+  }
+
+  DictEntry? _entryWithExtras(String key) {
+    final entry = _entry(key);
+    if (entry == null) return null;
+    final extras = _extrasOf(key);
+    return (extras == null || extras.isEmpty)
+        ? entry
+        : entry.copyWith(extras: extras);
+  }
+
+  DictEntry? _syntheticPhrasalEntry(String lemma, DictExtras? extras) {
+    if (extras == null || extras.phrasalMeaning.isEmpty) return null;
+    return DictEntry(
+      word: lemma,
+      phonetic: '',
+      senses: [DictSense(pos: 'phr. v.', meaning: extras.phrasalMeaning)],
+      tags: const [],
+      collins: 0,
+      oxford3000: false,
+      rank: 0,
+      forms: const {},
+      extras: extras,
+    );
+  }
+
+  DictExtras? _extrasOf(String key) {
+    final index = _extras?.find(utf8.encode(key)) ?? -1;
+    if (index < 0) return null;
+    return _parseExtras(_extras!.lineAt(index));
+  }
+
+  String? _phrasalLemmaOf(String key) {
+    final index = _phrasalForms?.find(utf8.encode(key)) ?? -1;
+    if (index < 0) return null;
+    final fields = _phrasalForms!.lineAt(index).split('\t');
+    if (fields.length < 2 || fields[1].isEmpty) return null;
+    return fields[1];
   }
 
   DictEntry? _entry(String key) {
@@ -256,6 +457,79 @@ List<DictSense> _parseSenses(String translation) {
     senses.add(DictSense(pos: pos, meaning: meaning));
   }
   return senses;
+}
+
+List<String> _splitPipe(String raw) {
+  if (raw.isEmpty) return const [];
+  return raw.split('|').where((s) => s.isNotEmpty).toList();
+}
+
+DictExtras? _parseExtras(String line) {
+  final fields = line.split('\t');
+  if (fields.length < 11) return null;
+  final variantRaw = fields[3];
+  var variantType = '';
+  var variantWord = '';
+  final colon = variantRaw.indexOf(':');
+  if (colon > 0 && colon < variantRaw.length - 1) {
+    variantType = variantRaw.substring(0, colon);
+    variantWord = variantRaw.substring(colon + 1);
+  }
+
+  final confusables = <DictConfusable>[];
+  for (final item in _splitPipe(fields[4])) {
+    final sep = item.indexOf(':');
+    if (sep > 0) {
+      confusables.add(
+        DictConfusable(
+          word: item.substring(0, sep),
+          hint: item.substring(sep + 1),
+        ),
+      );
+    } else {
+      confusables.add(DictConfusable(word: item));
+    }
+  }
+
+  DictExample? example;
+  final exRaw = fields[9];
+  if (exRaw.isNotEmpty) {
+    final sep = exRaw.indexOf('||');
+    if (sep > 0 && sep + 2 < exRaw.length) {
+      example = DictExample(
+        en: exRaw.substring(0, sep),
+        zh: exRaw.substring(sep + 2),
+      );
+    }
+  }
+
+  var phrasalMeaning = '';
+  var phrasalExample = '';
+  final phrRaw = fields[10];
+  if (phrRaw.isNotEmpty) {
+    final sep = phrRaw.indexOf('||');
+    if (sep >= 0) {
+      phrasalMeaning = phrRaw.substring(0, sep);
+      phrasalExample = phrRaw.substring(sep + 2);
+    } else {
+      phrasalMeaning = phrRaw;
+    }
+  }
+
+  return DictExtras(
+    countability: fields[1],
+    cefr: fields[2],
+    variantType: variantType,
+    variantWord: variantWord,
+    confusables: confusables,
+    collocations: _splitPipe(fields[5]),
+    synonyms: _splitPipe(fields[6]),
+    antonyms: _splitPipe(fields[7]),
+    family: _splitPipe(fields[8]),
+    example: example,
+    phrasalMeaning: phrasalMeaning,
+    phrasalExample: phrasalExample,
+  );
 }
 
 String _collapse(String text) {
