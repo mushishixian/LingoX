@@ -147,6 +147,7 @@ class LingoXApp extends StatelessWidget {
         return MaterialApp(
           title: 'LingoX',
           debugShowCheckedModeBanner: false,
+          themeAnimationDuration: Duration.zero,
           theme: ThemeData(
             fontFamily: lingoFontFamily(controller.settings),
             fontFamilyFallback: _cjkFallback,
@@ -183,6 +184,7 @@ class LingoXApp extends StatelessWidget {
               data: mq.copyWith(textScaler: TextScaler.linear(scale)),
               child: FTheme(
                 data: theme,
+                motion: const FThemeMotion(duration: Duration.zero),
                 child: DefaultTextStyle.merge(
                   style: TextStyle(
                     fontFamily: lingoFontFamily(controller.settings),

@@ -29,6 +29,7 @@ import 'package:lingox/core/ui/font_options.dart';
 import 'package:lingox/core/ui/smooth_scroll.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/selectable.dart';
+import 'package:lingox/core/ui/theme_reveal.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/core/update/update_service.dart';
 import 'package:lingox/core/update/update_sheet.dart';
@@ -1938,14 +1939,28 @@ class _SettingsPageState extends State<SettingsPage> {
                 for (var i = 0; i < themes.length; i++) ...[
                   if (i > 0) SizedBox(width: compact ? 8 : 12),
                   Expanded(
-                    child: _ThemeOptionCard(
-                      title: themes[i].title,
-                      subtitle: themes[i].subtitle,
-                      palette: themes[i].palette,
-                      selected: effectiveMode == themes[i].mode,
-                      onTap: () => _saveSettings(
-                        settings.copyWith(themeMode: themes[i].mode),
-                        showToast: false,
+                    child: Builder(
+                      builder: (cardContext) => _ThemeOptionCard(
+                        title: themes[i].title,
+                        subtitle: themes[i].subtitle,
+                        palette: themes[i].palette,
+                        selected: effectiveMode == themes[i].mode,
+                        onTap: () {
+                          if (effectiveMode == themes[i].mode) return;
+                          void apply() => _saveSettings(
+                            settings.copyWith(themeMode: themes[i].mode),
+                            showToast: false,
+                          );
+                          final reveal = ThemeRevealHost.maybeOf(cardContext);
+                          if (reveal != null) {
+                            reveal.switchTheme(
+                              origin: ThemeRevealHost.centerOf(cardContext),
+                              apply: apply,
+                            );
+                          } else {
+                            apply();
+                          }
+                        },
                       ),
                     ),
                   ),

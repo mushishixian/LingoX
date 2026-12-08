@@ -104,6 +104,18 @@ clean_msvc_locks() {
   rm -f "${DST%/}"/build/windows/x64/runner/lingox.dir/Debug/vc*.pdb 2>/dev/null || true
 }
 
+# Terminate leaked dart/dartvm/dartaotruntime child processes from prior runs.
+clean_leaked_flutter_procs() {
+  powershell.exe -NoProfile -Command "
+    Get-CimInstance Win32_Process |
+      Where-Object {
+        \$_.Name -in @('dart.exe','dartvm.exe','dartaotruntime.exe') -and
+        (\$_.CommandLine -like '*${DST_WIN}*' -or \$_.CommandLine -like '*flutter_tools*')
+      } |
+      ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
+  " </dev/null >/dev/null 2>&1 || true
+}
+
 send_key() {
   tmux send-keys -t "$SESSION:flutter" "$1" Enter
 }
@@ -153,21 +165,89 @@ watch_loop() {
   done
 }
 
+wait_for_launch() {
+  local start_ts now elapsed stage frame=0
+  local -a frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+  local is_tty=0
+  [[ -t 1 ]] && is_tty=1
+  start_ts="$(date +%s)"
+
+  local interrupted=0
+  trap 'interrupted=1' INT
+
+  while (( !interrupted )); do
+    now="$(date +%s)"
+    elapsed=$((now - start_ts))
+
+    if grep -q "Flutter run key commands" "$LOG" 2>/dev/null; then
+      trap - INT
+      if (( is_tty )); then printf "\r\033[K"; fi
+      log "lingox.exe 已启动 (耗时 ${elapsed}s)"
+      return 0
+    fi
+
+    if grep -qE "Error:|FAILURE|Build failed|Unable to generate build files" "$LOG" 2>/dev/null; then
+      trap - INT
+      if (( is_tty )); then printf "\r\033[K"; fi
+      log "启动失败，最后日志："
+      tail -n 20 "$LOG" >&2
+      return 1
+    fi
+
+    if (( elapsed >= 180 )); then
+      trap - INT
+      if (( is_tty )); then printf "\r\033[K"; fi
+      log "等待超时 (180s)，请查看日志: $LOG 或执行 tools/dev_windows.sh attach"
+      return 1
+    fi
+
+    if grep -q "Built build" "$LOG" 2>/dev/null; then
+      stage="启动 lingox.exe..."
+    elif grep -q "Building Windows application" "$LOG" 2>/dev/null; then
+      stage="编译 Windows 应用..."
+    elif grep -qE "Resolving dependencies|Downloading packages" "$LOG" 2>/dev/null; then
+      stage="同步依赖 (pub get)..."
+    else
+      stage="启动 Flutter..."
+    fi
+
+    if (( is_tty )); then
+      printf "\r\033[K[%s] %s (%ds)" "${frames[frame % ${#frames[@]}]}" "$stage" "$elapsed"
+      frame=$((frame + 1))
+    fi
+    sleep 0.25
+  done
+
+  trap - INT
+  if (( is_tty )); then printf "\r\033[K"; fi
+  log "已取消等待；后台仍在构建，可用 tools/dev_windows.sh attach 查看"
+  return 0
+}
+
 cmd_start() {
   if tmux has-session -t "$SESSION" 2>/dev/null; then
-    log "killing existing tmux session '$SESSION'"
-    tmux kill-session -t "$SESSION"
+    log "stopping existing tmux session '$SESSION'"
+    send_key q || true
+    local i
+    for ((i = 0; i < 5; i++)); do
+      app_running || break
+      sleep 1
+    done
+    tmux kill-session -t "$SESSION" 2>/dev/null || true
   fi
   # A previous app instance can outlive its tmux pane; clear it so the new run starts clean.
   if app_running; then
     log "stopping leftover lingox.exe"
     taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
   fi
+  clean_leaked_flutter_procs
   clean_msvc_locks
   touch "$STAMP"
   rm -rf "$PREV" && mkdir -p "$PREV"
   log "initial sync $SRC -> $DST"
   do_sync
+
+  : > "$LOG"
 
   # The watch window inherits the paths explicitly, since the tmux server may have an older environment.
   local env_prefix watch_cmd
@@ -180,6 +260,9 @@ cmd_start() {
   log "session '$SESSION' started: flutter run in window 'flutter', watcher in window 'sync'"
   log "log: $LOG"
   log "attach with: tools/dev_windows.sh attach   (or: tmux attach -t $SESSION)"
+  if [[ "${NO_WAIT:-0}" != "1" ]]; then
+    wait_for_launch
+  fi
 }
 
 cmd_stop() {
@@ -191,6 +274,7 @@ cmd_stop() {
   sleep 3
   tmux kill-session -t "$SESSION" 2>/dev/null || true
   app_running && taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
+  clean_leaked_flutter_procs
   log "stopped"
 }
 
