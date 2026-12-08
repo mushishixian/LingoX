@@ -29,3 +29,4 @@ key.properties
 *.keystore
 *.pem
 dist/
+__pycache__/
