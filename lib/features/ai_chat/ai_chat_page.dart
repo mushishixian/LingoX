@@ -527,7 +527,12 @@ class _AiChatPageState extends State<AiChatPage> {
     if (!mounted) return;
     // Parts not yet shown (or all of them, with no stream) pace in from here.
     _revealMsgId = saved.id;
-    _reveal.setParts(splitChatReply(reply.reply));
+    final replyParts = splitChatReply(reply.reply);
+    _reveal.setParts(replyParts);
+    for (final part in replyParts) {
+      final speech = TtsService.englishForSpeech(part);
+      if (speech != null) TtsService.instance.prefetch(speech);
+    }
     // Load the saved reply before the live bubble goes, so it never flickers.
     await _loadMessages(session.id);
     if (!mounted) return;
@@ -1778,21 +1783,27 @@ class _AiChatPageState extends State<AiChatPage> {
     required bool compact,
     required double pad,
   }) {
-    final assist = LxChipBar(
+    final assist = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        LxChip(
-          label: compact ? '润色' : '纠正润色',
+        _ComposerAssistButton(
           icon: FIcons.sparkles,
+          tooltip: '纠正润色',
+          compact: compact,
           onTap: _assisting ? null : _runPolish,
         ),
-        LxChip(
-          label: compact ? '评估' : '表达评估',
+        const SizedBox(width: 4),
+        _ComposerAssistButton(
           icon: FIcons.check,
+          tooltip: '表达评估',
+          compact: compact,
           onTap: _assisting ? null : _runEvaluate,
         ),
-        LxChip(
-          label: compact ? '接话' : '帮我接话',
+        const SizedBox(width: 4),
+        _ComposerAssistButton(
           icon: FIcons.messageSquare,
+          tooltip: '帮我接话',
+          compact: compact,
           onTap: _assisting ? null : _runSuggestReplies,
         ),
       ],
@@ -1810,46 +1821,31 @@ class _AiChatPageState extends State<AiChatPage> {
     );
     final send = _SendButton(
       busy: _sending,
+      compact: compact,
       onTap: _sending ? null : _sendMessage,
     );
 
-    final body = compact
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              assist,
-              const SizedBox(height: 10),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(child: field),
-                  const SizedBox(width: 8),
-                  send,
-                ],
-              ),
-            ],
-          )
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              field,
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: assist),
-                  const SizedBox(width: 12),
-                  send,
-                ],
-              ),
-            ],
-          );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        field,
+        SizedBox(height: compact ? 8 : 10),
+        Row(
+          children: [
+            assist,
+            const Spacer(),
+            send,
+          ],
+        ),
+      ],
+    );
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(pad, 8, pad, compact ? 12 : 16),
+      padding: EdgeInsets.fromLTRB(pad, 6, pad, compact ? 10 : 14),
       child: _centered(
         _Panel(
           radius: BorderRadius.circular(LxRadius.xl),
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 8),
           child: body,
         ),
       ),
@@ -3041,16 +3037,94 @@ class _SessionTile extends StatelessWidget {
   }
 }
 
-/// Circular 44 px send button. Shows a spinner while a reply is pending.
-class _SendButton extends StatelessWidget {
-  final bool busy;
+/// Compact icon-only assist button (纠正润色 / 表达评估 / 帮我接话) in the composer.
+class _ComposerAssistButton extends StatefulWidget {
+  final IconData icon;
+  final String tooltip;
   final VoidCallback? onTap;
+  final bool compact;
 
-  const _SendButton({required this.busy, this.onTap});
+  const _ComposerAssistButton({
+    required this.icon,
+    required this.tooltip,
+    this.onTap,
+    this.compact = false,
+  });
+
+  @override
+  State<_ComposerAssistButton> createState() => _ComposerAssistButtonState();
+}
+
+class _ComposerAssistButtonState extends State<_ComposerAssistButton> {
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
+    final size = widget.compact ? 34.0 : 30.0;
+    final enabled = widget.onTap != null;
+    final highlighted = enabled && (_hovered || _pressed);
+
+    return FTooltip(
+      tipBuilder: (context, _) => Text(widget.tooltip),
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.tooltip,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() {
+            _hovered = false;
+            _pressed = false;
+          }),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: size,
+              height: size,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: highlighted
+                    ? lx.surfaceMuted
+                    : lx.surfaceMuted.withAlpha(0),
+                borderRadius: BorderRadius.circular(LxRadius.pill),
+              ),
+              child: Opacity(
+                opacity: enabled ? 1.0 : 0.4,
+                child: Icon(widget.icon, size: 16, color: lx.textMuted),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Circular send button. Shows a spinner while a reply is pending.
+class _SendButton extends StatelessWidget {
+  final bool busy;
+  final bool compact;
+  final VoidCallback? onTap;
+
+  const _SendButton({
+    required this.busy,
+    this.compact = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final size = compact ? 36.0 : 38.0;
+    final iconSize = compact ? 16.0 : 17.0;
     final Color bg;
     if (busy) {
       bg = lx.surfaceMuted;
@@ -3070,13 +3144,13 @@ class _SendButton extends StatelessWidget {
           onTap: onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 150),
-            width: 44,
-            height: 44,
+            width: size,
+            height: size,
             alignment: Alignment.center,
             decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
             child: busy
                 ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
-                : Icon(FIcons.send, size: 18, color: lx.onAccent),
+                : Icon(FIcons.send, size: iconSize, color: lx.onAccent),
           ),
         ),
       ),

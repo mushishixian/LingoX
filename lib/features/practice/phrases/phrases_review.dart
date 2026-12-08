@@ -64,6 +64,10 @@ class PhrasesReviewView extends StatelessWidget {
       save: repo.savePhraseProgress,
       addCard: (item) => addPhraseCard(repo, item),
       loadCardIds: () => phraseCardItemIds(repo),
+      prefetchTexts: (item) => [
+        for (final e in item.examples)
+          if (e.en.isNotEmpty) e.en,
+      ],
       extraFeedback: (context, item, question, chosen) =>
           question is PhraseQuestion
           ? PhraseSimilarPanel(

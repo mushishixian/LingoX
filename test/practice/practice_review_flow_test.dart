@@ -447,4 +447,20 @@ void main() {
     expect(tester.getBottomLeft(find.text('提交')).dy, lessThanOrEqualTo(844 - 300));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('phone: 2-option choice renders side-by-side with compact height', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(tester, c, [_noQuizGroup]);
+    await _settle(tester);
+
+    expect(_tiles, findsNWidgets(2));
+    final r0 = tester.getRect(_tiles.at(0));
+    final r1 = tester.getRect(_tiles.at(1));
+    expect((r0.top - r1.top).abs(), lessThan(1));
+    expect(r0.right, lessThan(r1.left));
+    expect(r0.height, lessThanOrEqualTo(46));
+    expect(tester.takeException(), isNull);
+  });
 }

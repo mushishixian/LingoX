@@ -325,8 +325,11 @@ class PracticeOptionTile extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),
-          constraints: BoxConstraints(minHeight: compact ? 56 : 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          constraints: BoxConstraints(minHeight: compact ? 42 : 40),
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 12 : 14,
+            vertical: 8,
+          ),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(LxRadius.md),
@@ -335,43 +338,70 @@ class PracticeOptionTile extends StatelessWidget {
               width: state == PracticeOptionState.idle ? 1 : 1.5,
             ),
           ),
-          child: Row(
-            children: [
-              if (!compact) ...[
-                Container(
-                  width: 22,
-                  height: 22,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: lx.borderStrong),
-                  ),
-                  child: Text(
-                    '$index',
-                    style: typography.xs.copyWith(
-                      color: lx.textMuted,
-                      fontWeight: FontWeight.w600,
+          child: compact
+              ? Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.md.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
+                      ),
                     ),
-                  ),
+                    if (state == PracticeOptionState.correct) ...[
+                      const SizedBox(width: 6),
+                      Icon(FIcons.check, size: 16, color: lx.success),
+                    ],
+                    if (state == PracticeOptionState.wrong) ...[
+                      const SizedBox(width: 6),
+                      Icon(FIcons.x, size: 16, color: lx.danger),
+                    ],
+                  ],
+                )
+              : Row(
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: lx.borderStrong),
+                      ),
+                      child: Text(
+                        '$index',
+                        style: typography.xs.copyWith(
+                          color: lx.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: LxSpace.md),
+                    Expanded(
+                      child: Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: typography.md.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: fg,
+                        ),
+                      ),
+                    ),
+                    if (state == PracticeOptionState.correct)
+                      Icon(FIcons.check, size: 16, color: lx.success),
+                    if (state == PracticeOptionState.wrong)
+                      Icon(FIcons.x, size: 16, color: lx.danger),
+                  ],
                 ),
-                const SizedBox(width: LxSpace.md),
-              ],
-              Expanded(
-                child: Text(
-                  text,
-                  style: typography.md.copyWith(
-                    fontSize: compact ? 18 : 17,
-                    fontWeight: FontWeight.w600,
-                    color: fg,
-                  ),
-                ),
-              ),
-              if (state == PracticeOptionState.correct)
-                Icon(FIcons.check, size: 18, color: lx.success),
-              if (state == PracticeOptionState.wrong)
-                Icon(FIcons.x, size: 18, color: lx.danger),
-            ],
-          ),
         ),
       ),
     );

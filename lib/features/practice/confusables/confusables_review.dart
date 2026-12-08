@@ -58,6 +58,10 @@ class ConfusableReviewView extends StatelessWidget {
       save: repo.saveConfusableProgress,
       addCard: (group) => addConfusableCard(repo, group),
       loadCardIds: () => confusableCardGroupIds(repo),
+      prefetchTexts: (group) => [
+        for (final w in group.words)
+          if (w.example.isNotEmpty) w.example,
+      ],
     );
   }
 }

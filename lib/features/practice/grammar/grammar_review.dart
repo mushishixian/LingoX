@@ -65,6 +65,7 @@ class GrammarReviewView extends StatelessWidget {
       save: repo.saveGrammarProgress,
       addCard: (item) => addGrammarCard(repo, item, catalog),
       loadCardIds: () => grammarCardItemIds(repo),
+      prefetchTexts: (item) => [if (item.right.isNotEmpty) item.right],
     );
   }
 

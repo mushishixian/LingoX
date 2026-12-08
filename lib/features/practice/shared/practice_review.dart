@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:lingox/core/practice/practice_kind.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/practice/practice_question.dart';
 import 'package:lingox/core/practice/practice_srs.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -52,6 +54,7 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
     required this.addCard,
     required this.loadCardIds,
     this.extraFeedback,
+    this.prefetchTexts,
   });
 
   final AppController controller;
@@ -107,6 +110,10 @@ class PracticeReviewView<T extends PracticeItem, Q extends PracticeQuestion>
     String? chosen,
   )?
   extraFeedback;
+
+  /// Optional English example texts to prefetch in the background as soon as
+  /// [item] is answered, so tapping a speak button starts immediately.
+  final List<String> Function(T item)? prefetchTexts;
 
   @override
   State<PracticeReviewView<T, Q>> createState() =>
@@ -199,6 +206,7 @@ class _PracticeReviewViewState<
     super.initState();
     _startQueue();
     _loadCardIds();
+    unawaited(TtsService.instance.warmUp());
   }
 
   @override
@@ -431,6 +439,12 @@ class _PracticeReviewViewState<
       }
     });
     _focusKeys();
+    final prefetch = widget.prefetchTexts?.call(item.item);
+    if (prefetch != null) {
+      for (final text in prefetch.where((s) => s.trim().isNotEmpty).take(3)) {
+        TtsService.instance.prefetch(text, language: 'en-US');
+      }
+    }
     if (item.practice || item.retry) return;
     _saving = true;
     try {
@@ -722,9 +736,9 @@ class _PracticeReviewViewState<
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   pad,
-                  0,
+                  8,
                   pad,
-                  pad + MediaQuery.viewInsetsOf(context).bottom,
+                  10 + MediaQuery.viewInsetsOf(context).bottom,
                 ),
                 child: Align(
                   alignment: Alignment.topCenter,
@@ -869,7 +883,7 @@ class _PracticeReviewViewState<
         const SizedBox(height: LxSpace.md),
         ..._answerControls(context, item, compact: false),
         if (answered) ...[
-          const SizedBox(height: LxSpace.sm),
+          const SizedBox(height: LxSpace.md),
           _buildFeedback(context, item, question, compact: compact),
           const SizedBox(height: LxSpace.md),
           FButton(onPress: _next, child: const Text('下一题')),
@@ -945,18 +959,68 @@ class _PracticeReviewViewState<
       ];
     }
     final options = _optionsFor(item);
-    return [
-      for (var i = 0; i < options.length; i++) ...[
-        PracticeOptionTile(
-          index: i + 1,
-          text: options[i],
-          compact: compact,
-          state: _optionState(options[i], question.answer, _chosen),
-          onTap: answered ? null : () => _choose(options[i]),
+    return _optionGrid(
+      options: options,
+      answer: question.answer,
+      compact: compact,
+      answered: answered,
+    );
+  }
+
+  List<Widget> _optionGrid({
+    required List<String> options,
+    required String answer,
+    required bool compact,
+    required bool answered,
+  }) {
+    final maxLen = options.fold<int>(0, (m, o) => math.max(m, o.length));
+    final int columns;
+    if (options.length <= 1 || maxLen > (compact ? 22 : 36)) {
+      columns = 1;
+    } else if (options.length == 2) {
+      columns = 2;
+    } else if (options.length == 3 && maxLen <= (compact ? 12 : 18)) {
+      columns = 3;
+    } else {
+      columns = 2;
+    }
+
+    Widget tileAt(int i) => PracticeOptionTile(
+      index: i + 1,
+      text: options[i],
+      compact: compact,
+      state: _optionState(options[i], answer, _chosen),
+      onTap: answered ? null : () => _choose(options[i]),
+    );
+
+    if (columns == 1) {
+      return [
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0) const SizedBox(height: LxSpace.sm),
+          tileAt(i),
+        ],
+      ];
+    }
+
+    final rows = <Widget>[];
+    for (var start = 0; start < options.length; start += columns) {
+      if (start > 0) rows.add(const SizedBox(height: LxSpace.sm));
+      final end = math.min(start + columns, options.length);
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = start; i < end; i++) ...[
+                if (i > start) const SizedBox(width: LxSpace.sm),
+                Expanded(child: tileAt(i)),
+              ],
+            ],
+          ),
         ),
-        const SizedBox(height: LxSpace.sm),
-      ],
-    ];
+      );
+    }
+    return rows;
   }
 
   /// What the prompt shows as the chosen answer (see [promptBuilder]).

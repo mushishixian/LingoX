@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart' show Colors;
-import 'package:flutter/services.dart' show SystemNavigator;
+import 'package:flutter/services.dart' show SystemNavigator, SystemUiOverlayStyle;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
@@ -334,18 +334,28 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   }
 
   Widget _buildMobile(BuildContext context, int current, Widget body) {
-    return SafeArea(
-      child: Column(
-        children: [
-          Expanded(child: body),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: _MobileBottomNav(
+    final lx = LxColors.of(context);
+    final iconBrightness = lx.isDark ? Brightness.light : Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: lx.isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarIconBrightness: iconBrightness,
+      ),
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Expanded(child: body),
+            _MobileBottomNav(
               current: current,
               onSelect: controller.setTab,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1062,31 +1072,47 @@ class _DesktopNavHoverState extends State<_DesktopNavHover>
   }
 }
 
-/// Floating bottom navigation for the phone layout.
+/// Docked edge-to-edge bottom navigation for the phone layout.
 class _MobileBottomNav extends StatelessWidget {
   final int current;
   final ValueChanged<int> onSelect;
 
   const _MobileBottomNav({required this.current, required this.onSelect});
 
-  static const double _rowHeight = 60;
+  static const double _rowHeight = 52;
   static const double _pillWidth = 48;
   static const double _pillHeight = 30;
 
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
     // Each item is a centred column of [pill, 2 px gap, label], so the shared
     // pill's top is the top of that column.
     final columnHeight =
         _pillHeight + 2 + _measureLabelHeight(context);
     final pillTop = (_rowHeight - columnHeight) / 2;
 
-    return GlassSurface(
-      glass: lx.glass,
-      radius: 22,
-      blur: 22,
-      padding: const EdgeInsets.all(6),
+    return Container(
+      key: const ValueKey('mobile-bottom-nav'),
+      decoration: BoxDecoration(
+        color: lx.surface,
+        border: Border(
+          top: BorderSide(
+            color: lx.border.withValues(alpha: lx.isDark ? 0.85 : 0.75),
+          ),
+        ),
+        boxShadow: lx.isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: lx.text.withValues(alpha: 0.04),
+                  blurRadius: 10,
+                  offset: const Offset(0, -2),
+                ),
+              ],
+      ),
+      padding: EdgeInsets.fromLTRB(6, 4, 6, math.max(bottomInset, 6.0)),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final itemWidth = constraints.maxWidth / _navItems.length;
@@ -1235,8 +1261,8 @@ class _MobileNavItemState extends State<_MobileNavItem>
         onTapCancel: () => setState(() => _pressed = false),
         behavior: HitTestBehavior.opaque,
         child: SizedBox(
-          height: 60,
-          // Shrinks the item only when a large UI scale would overflow the 60 px slot.
+          height: _MobileBottomNav._rowHeight,
+          // Shrinks the item only when a large UI scale would overflow the slot.
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Column(
@@ -1268,7 +1294,7 @@ class _MobileNavItemState extends State<_MobileNavItem>
                               ),
                             ),
                           ),
-                          child: Icon(widget.icon, size: 22, color: iconColor),
+                          child: Icon(widget.icon, size: 20, color: iconColor),
                         ),
                       ),
                     ),

@@ -62,6 +62,10 @@ class IrregularReviewView extends StatelessWidget {
       save: repo.saveIrregularProgress,
       addCard: (verb) => addIrregularCard(repo, verb),
       loadCardIds: () => irregularCardItemIds(repo),
+      prefetchTexts: (verb) => [
+        for (final e in verb.examples)
+          if (e.en.isNotEmpty) e.en,
+      ],
     );
   }
 

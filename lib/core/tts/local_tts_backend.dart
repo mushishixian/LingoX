@@ -174,7 +174,7 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
       final cacheDir = await _cacheDirectory();
       if (!_pruned) {
         _pruned = true;
-        await pruneLocalTtsCache(cacheDir);
+        unawaited(pruneLocalTtsCache(cacheDir));
       }
 
       final path = p.join(

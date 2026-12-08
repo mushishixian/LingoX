@@ -80,10 +80,9 @@ abstract interface class LocalTtsSynth {
 /// How long the worker may sit idle before its model is freed.
 const kLocalTtsIdleUnload = Duration(minutes: 3);
 
-/// Silence in milliseconds prepended to every synthesized clip. Audio devices
-/// (especially Bluetooth) swallow the first 100 to 300 ms of playback, so this
-/// keeps the first word from being clipped. Part of [localTtsCacheKey].
-const kLocalTtsLeadInMs = 200;
+/// Short silence in milliseconds prepended to every synthesized clip so audio
+/// devices don't clip the very first syllable. Part of [localTtsCacheKey].
+const kLocalTtsLeadInMs = 70;
 
 /// One queued unit of worker work (see [SherpaLocalTts]).
 class _LocalTtsJob {
@@ -185,7 +184,7 @@ class SherpaLocalTts implements LocalTtsSynth {
     'formsTsv': r.formsTsv,
     'sid': r.voice.sid,
     'speed': r.speed,
-    'threads': math.min(4, Platform.numberOfProcessors),
+    'threads': math.min(Platform.isAndroid ? 2 : 4, Platform.numberOfProcessors),
   };
 
   Future<void> _warmNow(LocalTtsRequest r) async {
@@ -518,7 +517,7 @@ class _LocalTtsWorker {
       ..setRange(leadIn, leadIn + audio.samples.length, audio.samples);
 
     final tmp = File('$outPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
-    await tmp.writeAsBytes(encodeWav16(samples, audio.sampleRate), flush: true);
+    await tmp.writeAsBytes(encodeWav16(samples, audio.sampleRate));
     try {
       await tmp.rename(outPath);
     } on FileSystemException {

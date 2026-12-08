@@ -314,6 +314,65 @@ void main() {
     expect(_hoverOpacity(tester), 1.0);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('phone nav: docked bottom bar extends behind gesture inset', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.padding = const FakeViewPadding(bottom: 24);
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(
+      repository: LocalFallbackRepository.inMemory(),
+    );
+    await controller.initialize();
+    await tester.pumpWidget(LingoXApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    final nav = find.byKey(const ValueKey('mobile-bottom-nav'));
+    expect(nav, findsOneWidget);
+    final navRect = tester.getRect(nav);
+    expect(navRect.left, 0);
+    expect(navRect.right, 390);
+    expect(navRect.bottom, 844);
+
+    for (final label in ['对话', '练习', '查询', '卡片', '复习', '设置']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone chat composer: 3 assist buttons are icon-only', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final controller = AppController(
+      repository: LocalFallbackRepository.inMemory(),
+    );
+    await controller.initialize();
+    await tester.pumpWidget(LingoXApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    expect(_navIcon(FIcons.sparkles), findsOneWidget);
+    expect(_navIcon(FIcons.check), findsOneWidget);
+    expect(_navIcon(FIcons.messageSquare), findsOneWidget);
+
+    expect(find.text('润色'), findsNothing);
+    expect(find.text('评估'), findsNothing);
+    expect(find.text('接话'), findsNothing);
+    expect(find.text('纠正润色'), findsNothing);
+    expect(find.text('表达评估'), findsNothing);
+    expect(find.text('帮我接话'), findsNothing);
+
+    expect(find.bySemanticsLabel('纠正润色'), findsOneWidget);
+    expect(find.bySemanticsLabel('表达评估'), findsOneWidget);
+    expect(find.bySemanticsLabel('帮我接话'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// Global rect of the nav tile whose label is [label] (its tap target).
