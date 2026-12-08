@@ -10,6 +10,7 @@ import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/chat_reply.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/ai_streaming.dart';
@@ -45,6 +46,12 @@ class _AiChatPageState extends State<AiChatPage> {
   /// Live assistant reply of the message being sent.
   final ValueNotifier<AiStreamUpdate?> _liveReply = ValueNotifier(null);
 
+  /// Which parts of a reply are shown so far, with typing pauses between them.
+  final ChatReplyReveal _reveal = ChatReplyReveal();
+
+  /// Saved reply whose parts may still be revealed (see [_reveal]).
+  int? _revealMsgId;
+
   /// Live result of 纠正 / 评估 / 接话 while [_assisting].
   final ValueNotifier<AiStreamUpdate?> _assistLive = ValueNotifier(null);
 
@@ -75,8 +82,13 @@ class _AiChatPageState extends State<AiChatPage> {
     super.initState();
     _lastDataVersion = widget.controller.dataVersion;
     widget.controller.addListener(_onControllerChanged);
+    _reveal.addListener(_onRevealChanged);
     _syncAddedCards();
     _loadSessions();
+  }
+
+  void _onRevealChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onControllerChanged() {
@@ -121,6 +133,8 @@ class _AiChatPageState extends State<AiChatPage> {
     for (final cancel in _liveCancels) {
       cancel.cancel();
     }
+    _reveal.removeListener(_onRevealChanged);
+    _reveal.dispose();
     _liveReply.dispose();
     _assistLive.dispose();
     for (final live in _translateLive.values) {
@@ -467,6 +481,9 @@ class _AiChatPageState extends State<AiChatPage> {
     _inputController.clear();
     final cancel = _newCancel();
     _liveReply.value = null;
+    _reveal.reset();
+    _reveal.reducedMotion = MediaQuery.disableAnimationsOf(context);
+    _revealMsgId = null;
     setState(() {
       _sending = true;
       _clearAssistantPanel();
@@ -487,7 +504,9 @@ class _AiChatPageState extends State<AiChatPage> {
       targetWords: _maimemoTargetWords,
       customSystemPrompt: session.systemPrompt,
       onUpdate: (update) {
-        if (mounted) _liveReply.value = update;
+        if (!mounted) return;
+        _liveReply.value = update;
+        _reveal.setParts(liveChatParts(update.text));
       },
       cancel: cancel,
     );
@@ -496,7 +515,8 @@ class _AiChatPageState extends State<AiChatPage> {
     // text, which must not be saved.
     if (cancel.isCancelled) return;
 
-    await widget.controller.repository.addChatMessage(
+    // Saving never waits for the typing pauses; they only pace what is shown.
+    final saved = await widget.controller.repository.addChatMessage(
       sessionId: session.id,
       role: 'assistant',
       content: reply.reply,
@@ -505,6 +525,9 @@ class _AiChatPageState extends State<AiChatPage> {
     );
 
     if (!mounted) return;
+    // Parts not yet shown (or all of them, with no stream) pace in from here.
+    _revealMsgId = saved.id;
+    _reveal.setParts(splitChatReply(reply.reply));
     // Load the saved reply before the live bubble goes, so it never flickers.
     await _loadMessages(session.id);
     if (!mounted) return;
@@ -620,7 +643,7 @@ class _AiChatPageState extends State<AiChatPage> {
     setState(() => _translatingIds.add(msg.id));
     final zh = await widget.controller.aiClient.translateToZh(
       settings: widget.controller.settings,
-      englishText: msg.content,
+      englishText: chatReplyPlainText(msg.content),
       onUpdate: (update) {
         if (mounted) live.value = update;
       },
@@ -1844,11 +1867,15 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   /// Speaker for the English in a message; nothing when it has none.
-  Widget _speakerFor(ChatMessage msg, {required bool canSpeak}) {
+  Widget _speakerFor(ChatMessage msg, {required bool canSpeak}) =>
+      _speakerForText(msg.content, 'chat:${msg.id}', canSpeak: canSpeak);
+
+  /// Speaker for one bubble's English. [id] keeps each bubble's playback apart.
+  Widget _speakerForText(String text, String id, {required bool canSpeak}) {
     if (!canSpeak) return const SizedBox.shrink();
-    final speech = TtsService.englishForSpeech(msg.content);
+    final speech = TtsService.englishForSpeech(text);
     if (speech == null) return const SizedBox.shrink();
-    return LxSpeakButton(text: speech, id: 'chat:${msg.id}');
+    return LxSpeakButton(text: speech, id: id);
   }
 
   Widget _buildUserMessage(
@@ -1974,6 +2001,35 @@ class _AiChatPageState extends State<AiChatPage> {
               : '纠错 (${msg.issues.length})')
         : (showCorrections ? '收起提示' : '提示');
 
+    // One reply can hold several chat messages: each part is its own bubble.
+    final parts = splitChatReply(msg.content);
+    final lastPart = parts.length - 1;
+    final revealing = _revealMsgId == msg.id && _reveal.hidingParts;
+    final shown = revealing
+        ? min(_reveal.visibleCount, parts.length)
+        : parts.length;
+
+    Widget? translationBox;
+    if (translated != null || _translateLive[msg.id] != null) {
+      translationBox = Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: lx.surfaceMuted,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: translated != null
+            ? Text(
+                translated,
+                style: typography.sm.copyWith(
+                  color: lx.textMuted,
+                  height: 1.5,
+                ),
+              )
+            : _buildLiveTranslation(lx, typography, _translateLive[msg.id]!),
+      );
+    }
+
     return Align(
       alignment: Alignment.centerLeft,
       child: ConstrainedBox(
@@ -1981,62 +2037,37 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _avatar(lx),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: _Panel(
-                    radius: _aiBubbleRadius,
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                    child: LxSelectable(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          // Immersive English only; translation is opt-in.
-                          Text(
-                            msg.content,
-                            style: typography.sm.copyWith(
-                              height: 1.6,
-                              color: lx.text,
-                            ),
-                          ),
-                          if (translated != null ||
-                              _translateLive[msg.id] != null) ...[
-                            const SizedBox(height: 10),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              decoration: BoxDecoration(
-                                color: lx.surfaceMuted,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: translated != null
-                                  ? Text(
-                                      translated,
-                                      style: typography.sm.copyWith(
-                                        color: lx.textMuted,
-                                        height: 1.5,
-                                      ),
-                                    )
-                                  : _buildLiveTranslation(
-                                      lx,
-                                      typography,
-                                      _translateLive[msg.id]!,
-                                    ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+            for (var i = 0; i < shown; i++) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _aiBubbleRow(
+                lx,
+                first: i == 0,
+                // Immersive English only; translation is opt-in.
+                bubble: _aiBubble(
+                  lx,
+                  typography,
+                  parts[i],
+                  extra: i == lastPart ? translationBox : null,
+                ),
+              ),
+              if (i < lastPart)
+                Padding(
+                  padding: const EdgeInsets.only(left: 36, top: 2),
+                  child: _speakerForText(
+                    parts[i],
+                    'chat:${msg.id}:$i',
+                    canSpeak: canSpeak,
                   ),
                 ),
-              ],
-            ),
+            ],
+            if (revealing && _reveal.typing) ...[
+              if (shown > 0) const SizedBox(height: 6),
+              _aiBubbleRow(
+                lx,
+                first: shown == 0,
+                bubble: _typingBubble(context, lx),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.only(left: 36, top: 6),
               child: Wrap(
@@ -2057,9 +2088,15 @@ class _AiChatPageState extends State<AiChatPage> {
                   _PillAction(
                     icon: FIcons.bookPlus,
                     label: '收词',
-                    onTap: () => _showQuickAddWordDialog(msg.content),
+                    onTap: () =>
+                        _showQuickAddWordDialog(chatReplyPlainText(msg.content)),
                   ),
-                  _speakerFor(msg, canSpeak: canSpeak),
+                  if (lastPart >= 0)
+                    _speakerForText(
+                      parts[lastPart],
+                      'chat:${msg.id}:$lastPart',
+                      canSpeak: canSpeak && shown == parts.length,
+                    ),
                   if (hasCorrection)
                     _PillAction(
                       icon: FIcons.circleAlert,
@@ -2096,7 +2133,77 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  /// One assistant bubble. The avatar sits on the first bubble of a reply only.
+  Widget _aiBubbleRow(
+    LxColors lx, {
+    required bool first,
+    required Widget bubble,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (first) _avatar(lx) else const SizedBox(width: 28),
+        const SizedBox(width: 8),
+        Flexible(child: bubble),
+      ],
+    );
+  }
+
+  Widget _aiBubble(
+    LxColors lx,
+    FTypography typography,
+    String text, {
+    Widget? extra,
+    bool caret = false,
+  }) {
+    final style = typography.sm.copyWith(height: 1.6, color: lx.text);
+    return _Panel(
+      radius: _aiBubbleRadius,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: LxSelectable(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (caret)
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: text),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 2),
+                        child: AiStreamingCaret(color: lx.accent),
+                      ),
+                    ),
+                  ],
+                ),
+                style: style,
+              )
+            else
+              Text(text, style: style),
+            if (extra != null) ...[const SizedBox(height: 10), extra],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Bubble holding three dots while the next message of a reply is typed.
+  Widget _typingBubble(BuildContext context, LxColors lx) {
+    return _Panel(
+      radius: _aiBubbleRadius,
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      child: _TypingDots(
+        key: const ValueKey('chat-typing-dots'),
+        color: lx.textMuted,
+        animate: !MediaQuery.disableAnimationsOf(context),
+      ),
+    );
+  }
+
   /// The assistant reply that is still being written, after the last message.
+  /// Each finished part is its own bubble; a typing pause comes before the next.
   Widget _buildLiveAiBubble(
     BuildContext context, {
     required double maxBubbleWidth,
@@ -2107,51 +2214,56 @@ class _AiChatPageState extends State<AiChatPage> {
       alignment: Alignment.centerLeft,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _avatar(lx),
-            const SizedBox(width: 8),
-            Flexible(
-              child: _Panel(
-                radius: _aiBubbleRadius,
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: ValueListenableBuilder<AiStreamUpdate?>(
-                  valueListenable: _liveReply,
-                  builder: (context, update, _) {
-                    final text = update?.text ?? '';
-                    if (text.isEmpty) {
-                      return const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: FCircularProgress(
-                          size: FCircularProgressSizeVariant.sm,
-                        ),
-                      );
-                    }
-                    return Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(text: text),
-                          WidgetSpan(
-                            alignment: PlaceholderAlignment.middle,
-                            child: Padding(
-                              padding: const EdgeInsets.only(left: 2),
-                              child: AiStreamingCaret(color: lx.accent),
-                            ),
-                          ),
-                        ],
-                      ),
-                      style: typography.sm.copyWith(
-                        height: 1.6,
-                        color: lx.text,
-                      ),
-                    );
-                  },
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_liveReply, _reveal]),
+          builder: (context, _) {
+            final parts = liveChatParts(_liveReply.value?.text ?? '');
+            if (parts.isEmpty) {
+              return _aiBubbleRow(
+                lx,
+                first: true,
+                bubble: _Panel(
+                  radius: _aiBubbleRadius,
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: FCircularProgress(
+                      size: FCircularProgressSizeVariant.sm,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
+              );
+            }
+            final shown = min(_reveal.visibleCount, parts.length);
+            final streaming = !_reveal.typing && shown == parts.length;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < shown; i++) ...[
+                  if (i > 0) const SizedBox(height: 6),
+                  _aiBubbleRow(
+                    lx,
+                    first: i == 0,
+                    bubble: _aiBubble(
+                      lx,
+                      typography,
+                      parts[i],
+                      caret: streaming && i == shown - 1,
+                    ),
+                  ),
+                ],
+                if (_reveal.typing) ...[
+                  if (shown > 0) const SizedBox(height: 6),
+                  _aiBubbleRow(
+                    lx,
+                    first: shown == 0,
+                    bubble: _typingBubble(context, lx),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
@@ -2966,6 +3078,88 @@ class _SendButton extends StatelessWidget {
                 ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
                 : Icon(FIcons.send, size: 18, color: lx.onAccent),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Three dots that rise in turn while the next chat message is being typed.
+/// With [animate] false they stay still.
+class _TypingDots extends StatefulWidget {
+  const _TypingDots({super.key, required this.color, required this.animate});
+
+  final Color color;
+  final bool animate;
+
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.animate) _controller.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TypingDots oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animate == oldWidget.animate) return;
+    if (widget.animate) {
+      _controller.repeat();
+    } else {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 0 at rest, 1 at the top of a bounce. Each dot lags the one before it.
+  double _lift(int dot) {
+    final phase = (_controller.value + dot * 0.2) % 1.0;
+    return phase < 0.5 ? phase * 2 : (1 - phase) * 2;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 14,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++)
+              Padding(
+                padding: EdgeInsets.only(right: i < 2 ? 5 : 0),
+                child: Transform.translate(
+                  offset: Offset(0, widget.animate ? -3 * _lift(i) : 0),
+                  child: Opacity(
+                    opacity: widget.animate ? 0.35 + 0.65 * _lift(i) : 0.7,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: widget.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );

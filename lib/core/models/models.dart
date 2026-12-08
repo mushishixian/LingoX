@@ -892,6 +892,8 @@ class AppSettings {
   final String correctionStyle;
   final String customCorrectionPrompt;
   final String customQaPrompt;
+  /// Style applied before every AI chat conversation; '' = built-in default.
+  final String chatGlobalPrompt;
   final String maimemoToken;
   final String maimemoBaseUrl;
   final double uiScale;
@@ -1034,6 +1036,7 @@ final String irregularQuizKind;
     this.correctionStyle = 'gentle',
     this.customCorrectionPrompt = '',
     this.customQaPrompt = '',
+    this.chatGlobalPrompt = '',
     this.maimemoToken = '',
     this.maimemoBaseUrl = '',
     this.uiScale = 1.0,
@@ -1160,6 +1163,7 @@ this.irregularQuizKind = 'auto',
     String? correctionStyle,
     String? customCorrectionPrompt,
     String? customQaPrompt,
+    String? chatGlobalPrompt,
     String? maimemoToken,
     String? maimemoBaseUrl,
     double? uiScale,
@@ -1252,6 +1256,7 @@ String? irregularQuizKind,
     customCorrectionPrompt:
         customCorrectionPrompt ?? this.customCorrectionPrompt,
     customQaPrompt: customQaPrompt ?? this.customQaPrompt,
+    chatGlobalPrompt: chatGlobalPrompt ?? this.chatGlobalPrompt,
     maimemoToken: maimemoToken ?? this.maimemoToken,
     maimemoBaseUrl: maimemoBaseUrl ?? this.maimemoBaseUrl,
     uiScale: uiScale ?? this.uiScale,
@@ -1346,6 +1351,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'correctionStyle': correctionStyle,
     'customCorrectionPrompt': customCorrectionPrompt,
     'customQaPrompt': customQaPrompt,
+    'chatGlobalPrompt': chatGlobalPrompt,
     'maimemoToken': maimemoToken,
     'maimemoBaseUrl': maimemoBaseUrl,
     'uiScale': uiScale,
@@ -1441,6 +1447,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'correctionStyle': correctionStyle,
     'customCorrectionPrompt': customCorrectionPrompt,
     'customQaPrompt': customQaPrompt,
+    'chatGlobalPrompt': chatGlobalPrompt,
     'maimemoToken': maimemoToken,
     'maimemoBaseUrl': maimemoBaseUrl,
     'uiScale': uiScale,
@@ -1600,6 +1607,7 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
       correctionStyle: m['correctionStyle'] as String? ?? 'gentle',
       customCorrectionPrompt: m['customCorrectionPrompt'] as String? ?? '',
       customQaPrompt: m['customQaPrompt'] as String? ?? '',
+      chatGlobalPrompt: m['chatGlobalPrompt'] as String? ?? '',
       maimemoToken: m['maimemoToken'] as String? ?? '',
       maimemoBaseUrl: m['maimemoBaseUrl'] as String? ?? '',
       uiScale: (m['uiScale'] as num?)?.toDouble() ?? 1.0,

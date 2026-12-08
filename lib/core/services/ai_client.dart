@@ -7,6 +7,7 @@ export 'package:lingox/core/services/ai_stream.dart'
     show AiCancelToken, AiStreamUpdate, AiUpdateCallback;
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_stream.dart';
+import 'package:lingox/core/services/chat_reply.dart';
 import 'package:lingox/features/translation/translation_diff.dart';
 
 /// Topic seeds for AI-generated practice questions (deduplicated).
@@ -654,13 +655,16 @@ class AiClient {
 
     final customBlock = _customPromptBlock(settings);
     final qaBlock = _qaPromptBlock(settings);
+    final globalStyle = effectiveChatGlobalPrompt(settings.chatGlobalPrompt);
     final chatMessages = <Map<String, String>>[
       {
         'role': 'system',
         'content':
+            'Global style (applies to every conversation): $globalStyle\n'
             'You are an immersive English conversation partner. $personaRule$vocabHint\n'
             'STRICT RULE FOR IMMERSION:\n'
-            '- "reply" MUST be 100% pure, natural, in-character English dialogue ONLY (2-3 sentences). '
+            '- "reply" MUST be 100% pure, natural, in-character English dialogue ONLY. Its length and tone follow the global style. '
+            'To send several separate chat messages in one reply, put the exact token ||| between them (at most 3; most replies are a single message with no |||), e.g. "Wait, really?|||You did what?". '
             'NEVER mention grammar rules, corrections, typos, or phrasing advice inside "reply"!\n'
             '- Put ALL corrections and phrasing improvements strictly inside the "issues" array '
             '(create a SEPARATE item for EACH distinct point in the user message, even if there are 2, 3, or more).\n'
@@ -693,7 +697,7 @@ class AiClient {
       if (parsed != null) {
         // Main call returned proper JSON: use its reply + issues + feedback.
         return AiChatReply(
-          reply: parsed['reply']?.toString() ?? raw.trim(),
+          reply: normalizeChatReply(parsed['reply']?.toString() ?? raw.trim()),
           feedback: parsed['feedback']?.toString(),
           issues: _parseIssues(parsed['issues'] as List?, userInput),
         );
@@ -726,7 +730,7 @@ class AiClient {
           : null;
       final parts = raw.split('[表达建议]');
       return AiChatReply(
-        reply: parts.first.trim(),
+        reply: normalizeChatReply(parts.first),
         feedback: correctionParsed?['feedback']?.toString() ??
             (parts.length > 1 ? parts[1].trim() : null),
         issues: _parseIssues(correctionParsed?['issues'] as List?, userInput),

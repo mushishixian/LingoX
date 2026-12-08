@@ -9,6 +9,7 @@ import 'package:lingox/core/storage/local_data.dart';
 import 'package:lingox/core/storage/local_state_format.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/chat_reply.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_fields.dart';
 import 'package:lingox/core/services/anki_lingox_model.dart';
@@ -98,6 +99,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final TextEditingController _maimemoBaseUrlCtrl;
   late final TextEditingController _correctionPromptCtrl;
   late final TextEditingController _qaPromptCtrl;
+  late final TextEditingController _chatPromptCtrl;
   late final TextEditingController _srsNewPerDayCtrl;
   late final TextEditingController _srsReviewsPerDayCtrl;
   late final TextEditingController _srsDayStartCtrl;
@@ -167,6 +169,9 @@ class _SettingsPageState extends State<SettingsPage> {
       text: s.customCorrectionPrompt,
     );
     _qaPromptCtrl = TextEditingController(text: s.customQaPrompt);
+    _chatPromptCtrl = TextEditingController(
+      text: effectiveChatGlobalPrompt(s.chatGlobalPrompt),
+    );
     _srsNewPerDayCtrl = TextEditingController();
     _srsReviewsPerDayCtrl = TextEditingController();
     _srsDayStartCtrl = TextEditingController();
@@ -206,6 +211,7 @@ class _SettingsPageState extends State<SettingsPage> {
     'maimemoBaseUrl': s.maimemoBaseUrl,
     'correctionPrompt': s.customCorrectionPrompt,
     'qaPrompt': s.customQaPrompt,
+    'chatPrompt': effectiveChatGlobalPrompt(s.chatGlobalPrompt),
     'newPerDay': '${s.srsNewPerDay}',
     'reviewsPerDay': '${s.srsReviewsPerDay}',
     'dayStart': '${s.srsDayStartHour}',
@@ -237,6 +243,7 @@ class _SettingsPageState extends State<SettingsPage> {
       'maimemoBaseUrl': _maimemoBaseUrlCtrl,
       'correctionPrompt': _correctionPromptCtrl,
       'qaPrompt': _qaPromptCtrl,
+      'chatPrompt': _chatPromptCtrl,
       'newPerDay': _srsNewPerDayCtrl,
       'reviewsPerDay': _srsReviewsPerDayCtrl,
       'dayStart': _srsDayStartCtrl,
@@ -299,6 +306,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _maimemoBaseUrlCtrl.dispose();
     _correctionPromptCtrl.dispose();
     _qaPromptCtrl.dispose();
+    _chatPromptCtrl.dispose();
     _hoveredNavIndex.dispose();
     super.dispose();
   }
@@ -1484,6 +1492,40 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               child: const Text('保存 Prompt'),
+            ),
+          ),
+          FTextField.multiline(
+            control: FTextFieldControl.managed(controller: _chatPromptCtrl),
+            label: _fieldLabel(context, '全局对话提示词'),
+            minLines: 3,
+            maxLines: 6,
+            hint: '加在每个对话的最前面，影响所有 AI 对话的说话风格',
+          ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.ghost,
+                onPress: () {
+                  _chatPromptCtrl.text = kDefaultChatGlobalPrompt;
+                  _saveSettings(settings.copyWith(chatGlobalPrompt: ''));
+                },
+                child: const Text('恢复默认'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: () {
+                final text = _chatPromptCtrl.text.trim();
+                // The default is stored as '' so later default changes reach
+                // users who never edited it.
+                final stored = text == kDefaultChatGlobalPrompt ? '' : text;
+                if (stored.isEmpty) _chatPromptCtrl.text = kDefaultChatGlobalPrompt;
+                _saveSettings(settings.copyWith(chatGlobalPrompt: stored));
+              },
+              child: const Text('保存对话提示词'),
             ),
           ),
         ],
