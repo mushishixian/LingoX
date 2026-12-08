@@ -4254,7 +4254,7 @@ class _TtsSettingsCard extends StatefulWidget {
 }
 
 class _TtsSettingsCardState extends State<_TtsSettingsCard> {
-  static const _previewText = 'Hello! This is how LingoX reads English.';
+  static const _previewText = 'Hello! This is how I will read English for you.';
 
   List<TtsVoice> _voices = const [];
   TtsAvailability _availability = TtsAvailability.ok;

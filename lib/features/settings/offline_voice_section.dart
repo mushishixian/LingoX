@@ -1,6 +1,6 @@
 part of 'settings_page.dart';
 
-const _offlineVoicePreviewText = 'Hello! This is how LingoX reads English.';
+const _offlineVoicePreviewText = 'Hello! This is how I will read English for you.';
 
 /// Files larger than this ask before a download on phones.
 const _offlineVoiceWarnBytes = 100 * 1000 * 1000;
