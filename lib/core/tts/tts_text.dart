@@ -250,7 +250,34 @@ List<String> splitForLocalTts(String text) {
       parts[parts.length - 1] = '${parts.last} $carry';
     }
   }
+  if (parts.isNotEmpty) {
+    final head = _splitFirstClause(parts.first);
+    if (head != null) parts.replaceRange(0, 1, head);
+  }
   return parts;
+}
+
+/// First sentences longer than this many words are split at a comma (see
+/// [_splitFirstClause]).
+const _longFirstWords = 8;
+
+final _clauseBreak = RegExp(r'(?<=[,，])\s+|\s+(?=[—–]\s)');
+
+/// A long first sentence split at its first comma (or dash) that leaves at
+/// least [_minPieceWords] words on each side, so the first clip is short and
+/// speech starts sooner; the pause falls where a comma pauses anyway. Null
+/// when the sentence is short or has no such break.
+List<String>? _splitFirstClause(String sentence) {
+  if (_wordCount(sentence) <= _longFirstWords) return null;
+  for (final m in _clauseBreak.allMatches(sentence)) {
+    final head = sentence.substring(0, m.start).trim();
+    final tail = sentence.substring(m.end).trim();
+    if (_wordCount(head) >= _minPieceWords &&
+        _wordCount(tail) >= _minPieceWords) {
+      return [head, tail];
+    }
+  }
+  return null;
 }
 
 int _wordCount(String s) =>

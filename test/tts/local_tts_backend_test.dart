@@ -75,14 +75,14 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('localTtsIdleUnloadFor', () {
-    test('phones free the model after 3 minutes', () {
+    test('phones free the model after 10 minutes', () {
       expect(
         localTtsIdleUnloadFor(TargetPlatform.android),
-        const Duration(minutes: 3),
+        const Duration(minutes: 10),
       );
       expect(
         localTtsIdleUnloadFor(TargetPlatform.iOS),
-        const Duration(minutes: 3),
+        const Duration(minutes: 10),
       );
     });
 

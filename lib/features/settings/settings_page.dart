@@ -6,6 +6,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/tts/local_tts_backend.dart';
 import 'package:lingox/core/tts/local_tts_catalog.dart';
 import 'package:lingox/core/tts/local_tts_models.dart';
+import 'package:lingox/core/tts/tts_text.dart';
 import 'package:lingox/core/update/changelog_sheet.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/storage/local_data.dart';
@@ -4303,8 +4304,14 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
     final settings = widget.settings;
     final tts = TtsService.instance;
     if (settings.ttsEngine != 'system') {
+      // Only the first sentence: speak() reads sentence by sentence and finds
+      // this one in the cache. Sampling the whole text would synthesize it a
+      // second time before anything plays.
       final fellBack =
-          await DefaultLocalTtsBackend.instance.sample(_previewText, settings) ==
+          await DefaultLocalTtsBackend.instance.sample(
+            splitForLocalTts(_previewText).first,
+            settings,
+          ) ==
           null;
       if (!mounted) return;
       if (fellBack) {

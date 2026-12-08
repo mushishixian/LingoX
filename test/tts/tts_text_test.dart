@@ -189,5 +189,26 @@ void main() {
       expect(splitForLocalTts('apple'), ['apple']);
       expect(splitForLocalTts('  '), isEmpty);
     });
+  
+    test('a long first sentence is split at a comma, a short one is not', () {
+      expect(
+        splitForLocalTts(
+          'When I got home last night, the whole family was already asleep. '
+          'Then I went to bed.',
+        ),
+        [
+          'When I got home last night,',
+          'the whole family was already asleep.',
+          'Then I went to bed.',
+        ],
+      );
+      expect(splitForLocalTts('Yes, I will be there by noon tomorrow.'), [
+        'Yes, I will be there by noon tomorrow.',
+      ]);
+      expect(
+        splitForLocalTts('I would like a cup of coffee, please, if you can.'),
+        ['I would like a cup of coffee,', 'please, if you can.'],
+      );
+    });
   });
 }

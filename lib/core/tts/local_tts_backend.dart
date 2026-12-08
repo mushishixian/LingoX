@@ -36,12 +36,13 @@ abstract interface class LocalTtsBackend {
 }
 
 /// How long the synth worker may sit idle before its model is freed. Desktop
-/// keeps it loaded longer (15 min); phones free memory sooner (3 min).
+/// keeps it loaded longer (15 min). Phones free memory sooner (10 min): a
+/// reload there takes seconds, so a pause in study should not trigger one.
 Duration localTtsIdleUnloadFor(TargetPlatform platform) {
   switch (platform) {
     case TargetPlatform.android:
     case TargetPlatform.iOS:
-      return const Duration(minutes: 3);
+      return const Duration(minutes: 10);
     case TargetPlatform.windows:
     case TargetPlatform.macOS:
     case TargetPlatform.linux:
