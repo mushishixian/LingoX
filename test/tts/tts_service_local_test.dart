@@ -14,6 +14,8 @@ class _FakeBackend implements LocalTtsBackend {
   final List<String> plays = [];
   Completer<void>? playDone;
   int stops = 0;
+  int warmUps = 0;
+  final List<String> prefetched = [];
 
   @override
   Future<String?> prepare(String text, AppSettings settings) {
@@ -21,6 +23,16 @@ class _FakeBackend implements LocalTtsBackend {
     final gate = prepareGate;
     if (gate != null) return gate.future;
     return Future.value(path);
+  }
+
+  @override
+  Future<void> warmUp(AppSettings settings) async {
+    warmUps++;
+  }
+
+  @override
+  Future<void> prefetch(String text, AppSettings settings) async {
+    prefetched.add(text);
   }
 
   @override
@@ -139,5 +151,56 @@ void main() {
   test('stop() reaches the backend even when nothing is speaking', () async {
     await tts.stop();
     expect(backend.stops, 1);
+  });
+
+  test('warmUp loads the offline voice unless the engine is system', () async {
+    useEngine('system');
+    await tts.warmUp();
+    expect(backend.warmUps, 0);
+
+    useEngine('kitten');
+    await tts.warmUp();
+    expect(backend.warmUps, 1);
+  });
+
+  test('prefetch synthesizes English text with a local engine', () async {
+    useEngine('kokoro');
+
+    tts.prefetch('hello world');
+    await _settle();
+
+    expect(backend.prefetched, ['hello world']);
+  });
+
+  test('prefetch skips Chinese text and an explicit non-English language', () async {
+    useEngine('kokoro');
+
+    tts.prefetch('你好世界');
+    tts.prefetch('hello world', language: 'zh-CN');
+    await _settle();
+
+    expect(backend.prefetched, isEmpty);
+  });
+
+  test('prefetch does nothing for the system engine', () async {
+    useEngine('system');
+
+    tts.prefetch('hello world');
+    await _settle();
+
+    expect(backend.prefetched, isEmpty);
+  });
+
+  test('prefetch does not change speaking', () async {
+    useEngine('kokoro');
+    final seen = <String?>[];
+    tts.speaking.addListener(() => seen.add(tts.speaking.value));
+
+    tts.prefetch('hello world');
+    await _settle();
+
+    expect(backend.prefetched, ['hello world']);
+    expect(tts.speaking.value, isNull);
+    expect(seen, isEmpty);
   });
 }

@@ -28,9 +28,25 @@ Future<void> main() async {
   applySmoothScroll();
   controller.addListener(applySmoothScroll);
 
-  void applyTts() => TtsService.instance.configure(controller.settings);
+  // Engine and voices last warmed; a change of any of them re-warms the offline voice.
+  var ttsKey = (
+    controller.settings.ttsEngine,
+    controller.settings.ttsKokoroVoice,
+    controller.settings.ttsKittenVoice,
+  );
+  void applyTts() {
+    TtsService.instance.configure(controller.settings);
+    final s = controller.settings;
+    final key = (s.ttsEngine, s.ttsKokoroVoice, s.ttsKittenVoice);
+    if (key == ttsKey) return;
+    ttsKey = key;
+    unawaited(TtsService.instance.warmUp());
+  }
+
   applyTts();
   controller.addListener(applyTts);
+  // Loads the offline voice a few seconds after launch, off the startup path.
+  Timer(const Duration(seconds: 3), () => TtsService.instance.warmUp());
 
   // Startup update check: 5 s after launch, silent, at most every 12 h.
   Timer(const Duration(seconds: 5), () => controller.checkForUpdatesOnStartup());

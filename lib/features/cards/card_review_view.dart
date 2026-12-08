@@ -107,6 +107,8 @@ class _CardReviewViewState extends State<CardReviewView>
     _seenSettings = _settingsKey(_controller.settings);
     _controller.addListener(_onControllerChanged);
     _reload();
+    // Loads the offline voice before the first card is spoken.
+    unawaited(TtsService.instance.warmUp());
   }
 
   @override
@@ -151,6 +153,19 @@ class _CardReviewViewState extends State<CardReviewView>
       TtsService.instance.speak(text, id: _speakId(card, revealed: revealed)),
     );
     return true;
+  }
+
+  /// Synthesizes in the background the speech that comes next: the back of
+  /// [card] and the front of the card after it. Skips sides without English.
+  void _prefetchAhead(StudyCard card) {
+    final next = _queue?.order.where((c) => c.id != card.id).firstOrNull;
+    final texts = [
+      _speechFor(card, revealed: true),
+      if (next != null) _speechFor(next, revealed: false),
+    ];
+    for (final text in texts) {
+      if (text != null) TtsService.instance.prefetch(text);
+    }
   }
 
   static String _settingsKey(AppSettings s) => jsonEncode(s.toJson());
@@ -239,6 +254,8 @@ class _CardReviewViewState extends State<CardReviewView>
       if (card != null && _controller.settings.ttsAutoPlayReview) {
         _speakSide(card, revealed: false);
       }
+      // After the speak above, so the current card's speech is queued first.
+      if (card != null) _prefetchAhead(card);
     }
     _current = card;
   }

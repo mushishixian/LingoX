@@ -60,6 +60,11 @@ class LocalTtsSynthResult {
 abstract interface class LocalTtsSynth {
   Future<LocalTtsSynthResult> synthesize(LocalTtsRequest r, String outPath);
 
+  /// Loads the model for [r] if needed and runs one throwaway generation so
+  /// the runtime is warm. Returns at once when that model is already loaded.
+  /// Never throws.
+  Future<void> warmUp(LocalTtsRequest r);
+
   /// Frees the model and any worker it runs in. The next call reloads it.
   Future<void> unload();
 }
@@ -95,10 +100,49 @@ class SherpaLocalTts implements LocalTtsSynth {
   }
 
   @override
+  Future<void> warmUp(LocalTtsRequest r) {
+    final run = _chain.then((_) => _warmNow(r));
+    _chain = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  @override
   Future<void> unload() {
     final run = _chain.then((_) => _unloadNow());
     _chain = run.then<void>((_) {}, onError: (_) {});
     return run;
+  }
+
+  /// The model fields every worker request needs, for [r].
+  Map<String, Object?> _modelFields(LocalTtsRequest r) => <String, Object?>{
+    'kind': r.model.kind,
+    'dir': r.modelDir,
+    'lexicon': r.model.lexiconFor(r.voice.accent),
+    'formsTsv': r.formsTsv,
+    'sid': r.voice.sid,
+    'speed': r.speed,
+    'threads': math.min(4, Platform.numberOfProcessors),
+  };
+
+  Future<void> _warmNow(LocalTtsRequest r) async {
+    _idle?.cancel();
+    _idle = null;
+    try {
+      final inbox = await _workerInbox();
+      final id = ++_seq;
+      final reply = Completer<Map<Object?, Object?>>();
+      _pending[id] = reply;
+      inbox.send(<String, Object?>{
+        'id': id,
+        'op': 'warm',
+        ..._modelFields(r),
+      });
+      await reply.future;
+    } catch (_) {
+      // Best effort: the first real request loads the model instead.
+    } finally {
+      _armIdle();
+    }
   }
 
   Future<LocalTtsSynthResult> _synthesizeNow(
@@ -115,15 +159,9 @@ class SherpaLocalTts implements LocalTtsSynth {
       inbox.send(<String, Object?>{
         'id': id,
         'op': 'synth',
-        'kind': r.model.kind,
-        'dir': r.modelDir,
-        'lexicon': r.model.lexiconFor(r.voice.accent),
-        'formsTsv': r.formsTsv,
-        'sid': r.voice.sid,
-        'speed': r.speed,
+        ..._modelFields(r),
         'text': r.text,
         'outPath': outPath,
-        'threads': math.min(4, Platform.numberOfProcessors),
       });
       final msg = await reply.future;
       final error = msg['error'];
@@ -265,6 +303,10 @@ class _LocalTtsWorker {
         _free();
         return {'id': id};
       }
+      if (m['op'] == 'warm') {
+        await _warm(m);
+        return {'id': id};
+      }
       return {'id': id, ...await _synth(m)};
     } catch (e) {
       return {'id': id, 'error': '$e'};
@@ -278,11 +320,28 @@ class _LocalTtsWorker {
     _keys = {};
   }
 
-  Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
+  String _keyOf(Map<String, Object?> m) =>
+      '${m['kind']}|${m['dir']}|${m['lexicon']}';
+
+  /// Loads the model named by [m] unless it is already the loaded one.
+  Future<void> _warm(Map<String, Object?> m) async {
+    if (_key == _keyOf(m)) return;
+    await _ensureLoaded(m);
+    _tts!.generateWithConfig(
+      text: 'Hi.',
+      config: sherpa.OfflineTtsGenerationConfig(
+        sid: m['sid'] as int,
+        speed: (m['speed'] as num).toDouble(),
+      ),
+    );
+  }
+
+  /// Loads the model named by [m] unless it is already the loaded one.
+  Future<void> _ensureLoaded(Map<String, Object?> m) async {
     final kind = m['kind'] as String;
     final dir = m['dir'] as String;
     final lexiconFile = m['lexicon'] as String;
-    final key = '$kind|$dir|$lexiconFile';
+    final key = _keyOf(m);
     if (_key != key) {
       _free();
       final lexiconPath = lexiconFile.isEmpty
@@ -359,6 +418,10 @@ class _LocalTtsWorker {
       _keys = keys;
       _key = key;
     }
+  }
+
+  Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
+    await _ensureLoaded(m);
 
     final text = expandUnknownAcronyms(
       normalizeForLocalTts(m['text'] as String),

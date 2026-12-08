@@ -192,6 +192,34 @@ class TtsService {
     }
   }
 
+  /// Loads the offline voice for the configured engine so the first English
+  /// sentence starts sooner. Does nothing for the system voice. Never throws.
+  Future<void> warmUp() async {
+    final backend = localBackend;
+    if (backend == null || _settings.ttsEngine == 'system') return;
+    try {
+      await backend.warmUp(_settings);
+    } catch (_) {
+      // Best effort: speak() loads the voice when it needs it.
+    }
+  }
+
+  /// Synthesizes English [text] with the offline voice in the background, so a
+  /// later [speak] of it starts quickly. Does not change [speaking].
+  void prefetch(String text, {String? language}) {
+    final backend = localBackend;
+    if (backend == null || _settings.ttsEngine == 'system') return;
+    final spoken = cleanText(text);
+    if (spoken.isEmpty) return;
+    final lang = language ?? detectLanguage(spoken, _accent);
+    if (!lang.startsWith('en')) return;
+    unawaited(
+      Future<void>.sync(
+        () => backend.prefetch(spoken, _settings),
+      ).catchError((Object _) {}),
+    );
+  }
+
   /// Installed Android system TTS engine package names. Empty on other
   /// platforms or when unavailable.
   Future<List<String>> systemEngines() async {

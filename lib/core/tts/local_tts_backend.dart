@@ -21,17 +21,44 @@ abstract interface class LocalTtsBackend {
   /// system voice.
   Future<String?> prepare(String text, AppSettings settings);
 
+  /// Loads the model for [settings] and warms the runtime, so the first
+  /// sentence is not slow. Does nothing when local TTS cannot run. Never throws.
+  Future<void> warmUp(AppSettings settings);
+
+  /// Synthesizes [text] into the cache ahead of time (same as [prepare], result
+  /// ignored), so a later speak of it starts at once.
+  Future<void> prefetch(String text, AppSettings settings);
+
   /// Plays [path]; completes when playback ends or is stopped.
   Future<void> play(String path);
 
   Future<void> stop();
 }
 
+/// How long the synth worker may sit idle before its model is freed. Desktop
+/// keeps it loaded longer (15 min); phones free memory sooner (3 min).
+Duration localTtsIdleUnloadFor(TargetPlatform platform) {
+  switch (platform) {
+    case TargetPlatform.android:
+    case TargetPlatform.iOS:
+      return const Duration(minutes: 3);
+    case TargetPlatform.windows:
+    case TargetPlatform.macOS:
+    case TargetPlatform.linux:
+    case TargetPlatform.fuchsia:
+      return const Duration(minutes: 15);
+  }
+}
+
 /// Production backend: installed models through [LocalTtsSynth] (sherpa-onnx)
 /// and one audioplayers [AudioPlayer]. Use [instance].
 class DefaultLocalTtsBackend implements LocalTtsBackend {
   DefaultLocalTtsBackend({LocalTtsSynth? synth})
-    : _synth = synth ?? SherpaLocalTts();
+    : _synth =
+          synth ??
+          SherpaLocalTts(
+            idleTimeout: localTtsIdleUnloadFor(defaultTargetPlatform),
+          );
 
   static final DefaultLocalTtsBackend instance = DefaultLocalTtsBackend();
 
@@ -42,9 +69,18 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
   AudioPlayer? _player;
   Completer<void>? _playing;
 
+  /// Syntheses still running, by cache path. A second [prepare] for the same
+  /// path joins the running one instead of synthesizing twice.
+  final Map<String, Future<String?>> _inFlight = {};
+
   /// Test seam: when set, [manager] returns this instead of the real one.
   @visibleForTesting
   static LocalTtsModelManager? debugManager;
+
+  /// Test seam: when set, the cache folder is `<debugCacheRoot>/tts_cache`
+  /// instead of one under the platform temporary directory.
+  @visibleForTesting
+  static String? debugCacheRoot;
 
   /// The shared model manager (catalog, installs, downloads). The settings UI
   /// uses this same instance. Loads the catalog and refreshes it on first use.
@@ -70,36 +106,51 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
       .loadString('assets/dict/ecdict_forms.tsv')
       .catchError((Object _) => '');
 
+  /// The synthesis request for [text] with the engine and voice in [settings],
+  /// plus the package hash that names its cache file. Null when local TTS
+  /// cannot run it (engine 'system', platform, model not installed).
+  Future<({LocalTtsRequest request, String sha})?> _buildRequest(
+    String text,
+    AppSettings settings,
+  ) async {
+    final engine = settings.ttsEngine;
+    if (engine != 'kokoro' && engine != 'kitten') return null;
+    final platformKey = localTtsPlatformKey();
+    if (platformKey == null) return null;
+
+    final mgr = await manager;
+    final model = mgr.models.where((m) => m.kind == engine).firstOrNull;
+    if (model == null || !mgr.isInstalled(model.id)) return null;
+    final dir = await mgr.installedDir(model.id);
+    if (dir == null) return null;
+
+    final voice = model.voiceOrDefault(
+      engine == 'kokoro' ? settings.ttsKokoroVoice : settings.ttsKittenVoice,
+    );
+    final formsTsv = await _loadFormsTsv();
+    final request = LocalTtsRequest(
+      model: model,
+      voice: voice,
+      modelDir: dir.path,
+      text: text,
+      speed: settings.ttsSpeed.clamp(0.5, 1.5).toDouble(),
+      formsTsv: formsTsv,
+    );
+    return (request: request, sha: model.packageFor(platformKey)!.sha256);
+  }
+
   @override
   Future<String?> prepare(String text, AppSettings settings) async {
     try {
-      final engine = settings.ttsEngine;
-      if (engine != 'kokoro' && engine != 'kitten') return null;
-      final platformKey = localTtsPlatformKey();
-      if (platformKey == null) return null;
-
-      final mgr = await manager;
-      final model = mgr.models.where((m) => m.kind == engine).firstOrNull;
-      if (model == null || !mgr.isInstalled(model.id)) return null;
-      final dir = await mgr.installedDir(model.id);
-      if (dir == null) return null;
-
-      final voice = model.voiceOrDefault(
-        engine == 'kokoro' ? settings.ttsKokoroVoice : settings.ttsKittenVoice,
-      );
-      final formsTsv = await _loadFormsTsv();
-      final request = LocalTtsRequest(
-        model: model,
-        voice: voice,
-        modelDir: dir.path,
-        text: text,
-        speed: settings.ttsSpeed.clamp(0.5, 1.5).toDouble(),
-        formsTsv: formsTsv,
-      );
-      final sha = model.packageFor(platformKey)!.sha256;
+      final built = await _buildRequest(text, settings);
+      if (built == null) return null;
+      final request = built.request;
 
       final cacheDir = Directory(
-        p.join((await getTemporaryDirectory()).path, 'tts_cache'),
+        p.join(
+          debugCacheRoot ?? (await getTemporaryDirectory()).path,
+          'tts_cache',
+        ),
       );
       await cacheDir.create(recursive: true);
       if (!_pruned) {
@@ -109,24 +160,62 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
 
       final path = p.join(
         cacheDir.path,
-        '${localTtsCacheKey(request, sha)}.wav',
+        '${localTtsCacheKey(request, built.sha)}.wav',
       );
+      final running = _inFlight[path];
+      if (running != null) return await running;
       if (await File(path).exists()) return path;
 
+      // Registered before any await, so a concurrent call sees it. The removal
+      // runs after completion (whenComplete is always asynchronous).
+      final run = _synthesizeTo(request, path);
+      _inFlight[path] = run;
+      unawaited(
+        run.whenComplete(() {
+          if (identical(_inFlight[path], run)) _inFlight.remove(path);
+        }),
+      );
+      return await run;
+    } catch (e) {
+      debugPrint('[tts] prepare failed: $e');
+      return null;
+    }
+  }
+
+  /// Runs one synthesis into [path]. Never throws; null when it failed.
+  Future<String?> _synthesizeTo(LocalTtsRequest request, String path) async {
+    try {
       final result = await _synth.synthesize(request, path);
       if (result.ok) return result.path;
       if (result.unknownWords.isNotEmpty) {
         debugPrint(
-          '[tts] unknown words for $engine: ${result.unknownWords.join(', ')}',
+          '[tts] unknown words for ${request.model.kind}: '
+          '${result.unknownWords.join(', ')}',
         );
       } else {
         debugPrint('[tts] synthesis failed: ${result.error}');
       }
       return null;
     } catch (e) {
-      debugPrint('[tts] prepare failed: $e');
+      debugPrint('[tts] synthesis failed: $e');
       return null;
     }
+  }
+
+  @override
+  Future<void> warmUp(AppSettings settings) async {
+    try {
+      final built = await _buildRequest('Hi.', settings);
+      if (built == null) return;
+      await _synth.warmUp(built.request);
+    } catch (e) {
+      debugPrint('[tts] warm-up failed: $e');
+    }
+  }
+
+  @override
+  Future<void> prefetch(String text, AppSettings settings) async {
+    await prepare(text, settings);
   }
 
   /// Same as [prepare]; the settings screen's 试听 (listen) button uses it.
