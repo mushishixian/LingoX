@@ -9,6 +9,7 @@ import 'package:lingox/core/platform/window_controls.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/glass.dart';
+import 'package:lingox/core/ui/theme_reveal.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/core/update/update_sheet.dart';
 import 'package:lingox/features/ai_chat/ai_chat_page.dart';
@@ -84,8 +85,7 @@ class ResponsiveShell extends StatefulWidget {
   State<ResponsiveShell> createState() => _ResponsiveShellState();
 }
 
-class _ResponsiveShellState extends State<ResponsiveShell>
-    with SingleTickerProviderStateMixin {
+class _ResponsiveShellState extends State<ResponsiveShell> {
   late final List<Widget> _pages;
 
   /// Only one sidebar tile may be hovered at a time. A notifier lets each tile
@@ -97,25 +97,7 @@ class _ResponsiveShellState extends State<ResponsiveShell>
   final List<GlobalKey> _navTileKeys =
       List.generate(_navItems.length, (_) => GlobalKey());
 
-  /// Drives the minimalist full-screen theme switch overlay: fades in a solid
-  /// cover with a centered icon, switches the theme while fully covered so the
-  /// underlying rebuild is hidden, then smoothly fades out.
-  late final AnimationController _themeWash =
-      AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 560),
-      )..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _themeWashColor = null;
-            _themeWashIcon = null;
-          });
-        }
-      });
-  Color? _themeWashColor;
-  Color _themeWashFg = const Color(0xFF111827);
-  IconData? _themeWashIcon;
-  String? _pendingThemeMode;
+  final GlobalKey _themeButtonKey = GlobalKey();
 
   AppController get controller => widget.controller;
 
@@ -126,7 +108,6 @@ class _ResponsiveShellState extends State<ResponsiveShell>
   @override
   void initState() {
     super.initState();
-    _themeWash.addListener(_onThemeWashTick);
     controller.update.addListener(_onUpdateChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showStorageWarning());
     _pages = [
@@ -140,36 +121,21 @@ class _ResponsiveShellState extends State<ResponsiveShell>
   }
 
   void _cycleThemeMode() {
-    final cur = _pendingThemeMode ?? controller.settings.themeMode;
+    final cur = controller.settings.themeMode;
     final next = (cur == 'dark' || cur == 'glass') ? 'light' : 'dark';
-
-    if (MediaQuery.disableAnimationsOf(context)) {
-      controller.updateSettings(controller.settings.copyWith(themeMode: next));
-      return;
-    }
-
-    final (bg, fg, icon) = next == 'light'
-        ? (const Color(0xFFF6F7FB), const Color(0xFF111827), FIcons.sun)
-        : (const Color(0xFF0D0F16), const Color(0xFFF3F4F8), FIcons.moon);
-
-    _pendingThemeMode = next;
-    setState(() {
-      _themeWashColor = bg;
-      _themeWashFg = fg;
-      _themeWashIcon = icon;
-    });
-    _themeWash.forward(from: 0.0);
-  }
-
-  void _onThemeWashTick() {
-    final pending = _pendingThemeMode;
-    // Switch the theme only after the cover is 100% opaque, leaving ~260 ms
-    // of solid cover while FTheme and the pages finish rebuilding underneath.
-    if (pending != null && _themeWash.value >= 0.24) {
-      _pendingThemeMode = null;
-      controller.updateSettings(
-        controller.settings.copyWith(themeMode: pending),
-      );
+    final origin = _themeButtonKey.currentContext != null
+        ? ThemeRevealHost.centerOf(_themeButtonKey.currentContext!)
+        : null;
+    void apply() => controller.updateSettings(
+      controller.settings.copyWith(themeMode: next),
+    );
+    final reveal = _lxContext != null
+        ? ThemeRevealHost.maybeOf(_lxContext!)
+        : null;
+    if (reveal != null) {
+      reveal.switchTheme(origin: origin, apply: apply);
+    } else {
+      apply();
     }
   }
 
@@ -216,8 +182,6 @@ class _ResponsiveShellState extends State<ResponsiveShell>
 
   @override
   void dispose() {
-    _themeWash.removeListener(_onThemeWashTick);
-    _themeWash.dispose();
     controller.update.removeListener(_onUpdateChanged);
     _hoveredNavIndex.dispose();
     super.dispose();
@@ -244,54 +208,36 @@ class _ResponsiveShellState extends State<ResponsiveShell>
     final glass = isGlassMode(settings);
     final platformBrightness = MediaQuery.platformBrightnessOf(context);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final phonePreview = controller.phonePreview;
-        final isMobile =
-            phonePreview || constraints.maxWidth < ResponsiveShell.mobileBreakpoint;
+    return ThemeRevealHost(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final phonePreview = controller.phonePreview;
+          final isMobile =
+              phonePreview || constraints.maxWidth < ResponsiveShell.mobileBreakpoint;
 
-        // Theme and scope are provided here (not in app.dart) because the
-        // touch/desktop choice depends on the layout width.
-        final shell = FTheme(
-          data: buildLingoTheme(settings, platformBrightness, touch: isMobile),
-          child: LxScope(
-            glass: glass,
-            compact: isMobile,
-            accent: settings.themeColor,
-            child: Builder(
-              builder: (context) {
-                _lxContext = context;
-                return _buildFrame(
-                  context,
-                  isMobile: isMobile,
-                  phonePreview: phonePreview,
-                );
-              },
-            ),
-          ),
-        );
-
-        final washColor = _themeWashColor;
-        final washIcon = _themeWashIcon;
-        if (washColor == null || washIcon == null) return shell;
-
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            shell,
-            Positioned.fill(
-              child: IgnorePointer(
-                child: _ThemeSwitchOverlay(
-                  animation: _themeWash,
-                  background: washColor,
-                  foreground: _themeWashFg,
-                  icon: washIcon,
-                ),
+          // Theme and scope are provided here (not in app.dart) because the
+          // touch/desktop choice depends on the layout width.
+          return FTheme(
+            data: buildLingoTheme(settings, platformBrightness, touch: isMobile),
+            motion: const FThemeMotion(duration: Duration.zero),
+            child: LxScope(
+              glass: glass,
+              compact: isMobile,
+              accent: settings.themeColor,
+              child: Builder(
+                builder: (context) {
+                  _lxContext = context;
+                  return _buildFrame(
+                    context,
+                    isMobile: isMobile,
+                    phonePreview: phonePreview,
+                  );
+                },
               ),
             ),
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -494,6 +440,7 @@ class _ResponsiveShellState extends State<ResponsiveShell>
             ),
             const SizedBox(width: 6),
             _SidebarThemeButton(
+              key: _themeButtonKey,
               icon: themeIcon,
               onPress: _cycleThemeMode,
             ),
@@ -1413,84 +1360,12 @@ Widget _applyNavIconMotion({
   }
 }
 
-/// Minimalist full-screen theme switch overlay: fades in a solid background
-/// with a centered rotating icon, holds while the theme rebuilds underneath,
-/// then smoothly fades out.
-class _ThemeSwitchOverlay extends StatelessWidget {
-  final Animation<double> animation;
-  final Color background;
-  final Color foreground;
-  final IconData icon;
-
-  const _ThemeSwitchOverlay({
-    required this.animation,
-    required this.background,
-    required this.foreground,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: animation,
-        builder: (context, child) {
-          final v = animation.value;
-          final double opacity;
-          final double iconScale;
-          final double iconTurns;
-
-          if (v < 0.22) {
-            final t = Curves.easeOutCubic.transform(v / 0.22);
-            opacity = t;
-            iconScale = 0.76 + 0.24 * t;
-            iconTurns = -0.15 * (1.0 - t);
-          } else if (v < 0.68) {
-            final t = (v - 0.22) / 0.46;
-            opacity = 1.0;
-            iconScale = 1.0 + 0.03 * math.sin(t * math.pi);
-            iconTurns = 0.0;
-          } else {
-            final t = Curves.easeInOutCubic.transform((v - 0.68) / 0.32);
-            opacity = (1.0 - t).clamp(0.0, 1.0);
-            iconScale = 1.0 + 0.08 * t;
-            iconTurns = 0.06 * t;
-          }
-
-          return Opacity(
-            opacity: opacity,
-            child: ColoredBox(
-              color: background,
-              child: Center(
-                child: Transform.rotate(
-                  angle: iconTurns * 2 * math.pi,
-                  child: Transform.scale(scale: iconScale, child: child),
-                ),
-              ),
-            ),
-          );
-        },
-        child: Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: foreground.withValues(alpha: 0.08),
-            shape: BoxShape.circle,
-            border: Border.all(color: foreground.withValues(alpha: 0.14)),
-          ),
-          child: Center(child: Icon(icon, size: 24, color: foreground)),
-        ),
-      ),
-    );
-  }
-}
-
 /// Animated theme switcher button in the desktop sidebar footer.
 class _SidebarThemeButton extends StatefulWidget {
   final IconData icon;
   final VoidCallback onPress;
 
-  const _SidebarThemeButton({required this.icon, required this.onPress});
+  const _SidebarThemeButton({super.key, required this.icon, required this.onPress});
 
   @override
   State<_SidebarThemeButton> createState() => _SidebarThemeButtonState();
