@@ -245,11 +245,19 @@ void _workerMain(SendPort events) {
   });
 }
 
+/// Returns `<modelDir>/espeak-ng-data` when present on disk, or `''` for
+/// older installs packaged without espeak-ng phonemizer data.
+String resolveLocalTtsDataDir(String modelDir) {
+  final dir = Directory(p.join(modelDir, 'espeak-ng-data'));
+  return dir.existsSync() ? dir.path : '';
+}
+
 /// Worker-side state: one loaded model and its lexicon keys.
 class _LocalTtsWorker {
   sherpa.OfflineTts? _tts;
   String? _key;
   Set<String> _keys = {};
+  bool _hasDataDir = false;
 
   Future<Map<Object?, Object?>> handle(Map<String, Object?> m) async {
     final id = m['id'];
@@ -269,21 +277,24 @@ class _LocalTtsWorker {
     _tts = null;
     _key = null;
     _keys = {};
+    _hasDataDir = false;
   }
 
   Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
     final kind = m['kind'] as String;
     final dir = m['dir'] as String;
     final lexiconFile = m['lexicon'] as String;
-    final key = '$kind|$dir|$lexiconFile';
+    final dataDir = resolveLocalTtsDataDir(dir);
+    final hasDataDir = dataDir.isNotEmpty;
+    final key = '$kind|$dir|$lexiconFile|$dataDir';
     if (_key != key) {
       _free();
       final lexiconPath = lexiconFile.isEmpty
           ? ''
           : p.join(dir, lexiconFile);
-      final keys = lexiconPath.isEmpty
-          ? <String>{}
-          : parseLexiconKeys(await File(lexiconPath).readAsString());
+      final keys = (!hasDataDir && lexiconPath.isNotEmpty)
+          ? parseLexiconKeys(await File(lexiconPath).readAsString())
+          : <String>{};
       final threads = m['threads'] as int;
       final sherpa.OfflineTtsModelConfig model;
       switch (kind) {
@@ -293,6 +304,7 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
+              dataDir: dataDir,
               lexicon: lexiconPath,
             ),
             numThreads: threads,
@@ -304,6 +316,7 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
+              dataDir: dataDir,
               lexicon: lexiconPath,
             ),
             numThreads: threads,
@@ -316,12 +329,15 @@ class _LocalTtsWorker {
         sherpa.OfflineTtsConfig(model: model, maxNumSentences: 1),
       );
       _keys = keys;
+      _hasDataDir = hasDataDir;
       _key = key;
     }
 
     final text = normalizeForLocalTts(m['text'] as String);
-    final unknown = unknownLexiconWords(text, _keys);
-    if (unknown.isNotEmpty) return {'unknown': unknown};
+    if (!_hasDataDir) {
+      final unknown = unknownLexiconWords(text, _keys);
+      if (unknown.isNotEmpty) return {'unknown': unknown};
+    }
 
     final audio = _tts!.generateWithConfig(
       text: text,

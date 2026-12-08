@@ -2,9 +2,9 @@
 """Package the offline TTS models (Kokoro, KittenTTS) for the LingoX app.
 
 Downloads the sherpa-onnx TTS archives into the cache dir (only when missing),
-reads the files the app needs straight out of the tarballs, and writes three
-flat, reproducible zips plus the manifest the app uses to list voices and find
-each package.
+reads the files the app needs straight out of the tarballs (including the
+espeak-ng-data/ phonemizer directory), and writes three reproducible zips plus
+the manifest the app uses to list voices and find each package.
 
 Inputs:
 - --cache-dir (default build/tts-cache, relative to the repo root). Missing
@@ -17,9 +17,10 @@ Inputs:
 
 Outputs:
 - --out-dir (default dist/tts-models, relative to the repo root):
-  kokoro-v1_0-int8.zip, kokoro-v1_0-fp32.zip, kitten-nano-v0_8-int8.zip.
-  Files sit at the zip root, entries are sorted, timestamps are fixed to
-  2026-01-01 00:00:00, and compression is ZIP_DEFLATED at level 6.
+  kokoro-v1_0-int8-r2.zip, kokoro-v1_0-fp32-r2.zip, kitten-nano-v0_8-int8-r2.zip.
+  Files sit at the zip root alongside espeak-ng-data/, entries are sorted,
+  timestamps are fixed to 2026-01-01 00:00:00, and compression is ZIP_DEFLATED
+  at level 6.
 - assets/tts/tts_models.json (UTF-8, LF, indent 1, ensure_ascii=False) with
   bytes, sha256 and installedBytes filled in for every package.
 """
@@ -51,9 +52,9 @@ KITTEN_ARCHIVE = "kitten-nano-en-v0_8-int8.tar.bz2"
 LEXICON_FILE = "lexicon-en-us.txt"
 DOWNLOADS = [KOKORO_INT8_ARCHIVE, KOKORO_FP32_ARCHIVE, KITTEN_ARCHIVE, LEXICON_FILE]
 
-KOKORO_INT8_ZIP = "kokoro-v1_0-int8.zip"
-KOKORO_FP32_ZIP = "kokoro-v1_0-fp32.zip"
-KITTEN_ZIP = "kitten-nano-v0_8-int8.zip"
+KOKORO_INT8_ZIP = "kokoro-v1_0-int8-r2.zip"
+KOKORO_FP32_ZIP = "kokoro-v1_0-fp32-r2.zip"
+KITTEN_ZIP = "kitten-nano-v0_8-int8-r2.zip"
 
 ZIP_DATE_TIME = (2026, 1, 1, 0, 0, 0)
 ZIP_COMPRESS_LEVEL = 6
@@ -101,12 +102,14 @@ class ZipSpec:
     """One output zip.
 
     members: (name inside the archive's top folder, arcname in the zip).
+    dirs: (directory inside the archive's top folder, prefix in the zip).
     cache_files: (file in the cache dir, arcname in the zip).
     """
 
     name: str
     archive: str
     members: tuple[tuple[str, str], ...]
+    dirs: tuple[tuple[str, str], ...] = ()
     cache_files: tuple[tuple[str, str], ...] = ()
 
     @property
@@ -126,6 +129,7 @@ ZIP_SPECS = [
             ("lexicon-gb-en.txt", "lexicon-gb.txt"),
             ("LICENSE", "LICENSE"),
         ),
+        dirs=(("espeak-ng-data", "espeak-ng-data"),),
     ),
     ZipSpec(
         name=KOKORO_FP32_ZIP,
@@ -138,6 +142,7 @@ ZIP_SPECS = [
             ("lexicon-gb-en.txt", "lexicon-gb.txt"),
             ("LICENSE", "LICENSE"),
         ),
+        dirs=(("espeak-ng-data", "espeak-ng-data"),),
     ),
     ZipSpec(
         name=KITTEN_ZIP,
@@ -148,6 +153,7 @@ ZIP_SPECS = [
             ("tokens.txt", "tokens.txt"),
             ("LICENSE", "LICENSE"),
         ),
+        dirs=(("espeak-ng-data", "espeak-ng-data"),),
         cache_files=((LEXICON_FILE, "lexicon-us.txt"),),
     ),
 ]
@@ -172,23 +178,40 @@ def ensure_download(name: str, cache_dir: Path) -> Path:
 def stage_files(spec: ZipSpec, cache_dir: Path, stage: Path) -> list[tuple[str, Path]]:
     """Copy the zip's files out of its tarball (and cache) into the staging dir."""
     wanted = {f"{spec.folder}/{member}": arc for member, arc in spec.members}
+    dir_prefixes = [(f"{spec.folder}/{src_dir}/", dst_dir) for src_dir, dst_dir in spec.dirs]
+    dir_matched = {src_dir: False for src_dir, _ in spec.dirs}
     staged: list[tuple[str, Path]] = []
     with tarfile.open(cache_dir / spec.archive, "r:bz2") as tar:
         for info in tar:
+            if not info.isfile():
+                continue
             arc = wanted.pop(info.name, None)
-            if arc is None or not info.isfile():
+            if arc is None:
+                for idx, (prefix, dst_dir) in enumerate(dir_prefixes):
+                    if info.name.startswith(prefix):
+                        rel = info.name[len(prefix) :].lstrip("/")
+                        if rel:
+                            arc = f"{dst_dir}/{rel}"
+                            dir_matched[spec.dirs[idx][0]] = True
+                        break
+            if arc is None:
                 continue
             dest = stage / arc
+            dest.parent.mkdir(parents=True, exist_ok=True)
             with tar.extractfile(info) as src, dest.open("wb") as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
-            staged.append((arc, dest))
+            staged.append((arc.replace("\\", "/"), dest))
     if wanted:
         missing = ", ".join(sorted(wanted))
         raise SystemExit(f"{spec.archive} is missing: {missing}")
+    missing_dirs = [d for d, ok in dir_matched.items() if not ok]
+    if missing_dirs:
+        raise SystemExit(f"{spec.archive} is missing directory: {', '.join(sorted(missing_dirs))}")
     for cache_name, arc in spec.cache_files:
         dest = stage / arc
+        dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(cache_dir / cache_name, dest)
-        staged.append((arc, dest))
+        staged.append((arc.replace("\\", "/"), dest))
     return staged
 
 

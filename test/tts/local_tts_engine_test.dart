@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/tts/local_tts_catalog.dart';
 import 'package:lingox/core/tts/local_tts_engine.dart';
+import 'package:path/path.dart' as p;
 
 LocalTtsModel _model() => LocalTtsModel.fromJson({
   'id': 'kokoro',
@@ -145,6 +146,28 @@ void main() {
 
     test('a missing folder is not an error', () async {
       await pruneLocalTtsCache(Directory('${dir.path}/nope'));
+    });
+  });
+
+  group('resolveLocalTtsDataDir', () {
+    late Directory modelDir;
+
+    setUp(() {
+      modelDir = Directory.systemTemp.createTempSync('tts_datadir_test');
+    });
+
+    tearDown(() {
+      modelDir.deleteSync(recursive: true);
+    });
+
+    test('returns empty string when espeak-ng-data is absent', () {
+      expect(resolveLocalTtsDataDir(modelDir.path), '');
+    });
+
+    test('returns espeak-ng-data path when directory exists', () {
+      final dataDir = Directory(p.join(modelDir.path, 'espeak-ng-data'))
+        ..createSync();
+      expect(resolveLocalTtsDataDir(modelDir.path), dataDir.path);
     });
   });
 }

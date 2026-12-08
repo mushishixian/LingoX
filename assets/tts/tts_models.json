@@ -156,16 +156,16 @@
    ],
    "packages": {
     "android": {
-     "file": "kokoro-v1_0-int8.zip",
-     "bytes": 118085547,
-     "sha256": "8e26a83f7d66e6dec6c3625f763e0500940084357c0f2b8782ab5840f2112a27",
-     "installedBytes": 154739518
+     "file": "kokoro-v1_0-int8-r2.zip",
+     "bytes": 127099527,
+     "sha256": "bf5b41e09207123baf1e62e021d3c524c6d020e469c8b1547f1d4a895ba6c566",
+     "installedBytes": 172731169
     },
     "windows": {
-     "file": "kokoro-v1_0-fp32.zip",
-     "bytes": 330392603,
-     "sha256": "9a7f30ac4d303996ce609b8faec546e2642b3551093400218f5109abaab30930",
-     "installedBytes": 366097081
+     "file": "kokoro-v1_0-fp32-r2.zip",
+     "bytes": 339406583,
+     "sha256": "6a34b0a46afa5225e2728f48d8dc984b04175178f3f8d9430dfa79552a55b24a",
+     "installedBytes": 384088732
     }
    }
   },
@@ -232,16 +232,16 @@
    ],
    "packages": {
     "android": {
-     "file": "kitten-nano-v0_8-int8.zip",
-     "bytes": 24968743,
-     "sha256": "28f3e2373920aed947c144f1856c1484619c207d55f5ad57ba10776a9210cda7",
-     "installedBytes": 33965873
+     "file": "kitten-nano-v0_8-int8-r2.zip",
+     "bytes": 33982723,
+     "sha256": "45ea25329e864ae24647fc14f7f4eba1167dc9506edce88a74acd6ca767c277e",
+     "installedBytes": 51957524
     },
     "windows": {
-     "file": "kitten-nano-v0_8-int8.zip",
-     "bytes": 24968743,
-     "sha256": "28f3e2373920aed947c144f1856c1484619c207d55f5ad57ba10776a9210cda7",
-     "installedBytes": 33965873
+     "file": "kitten-nano-v0_8-int8-r2.zip",
+     "bytes": 33982723,
+     "sha256": "45ea25329e864ae24647fc14f7f4eba1167dc9506edce88a74acd6ca767c277e",
+     "installedBytes": 51957524
     }
    }
   }

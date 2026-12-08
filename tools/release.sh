@@ -265,8 +265,8 @@ SETUP_NAME="LingoX-${TAG}-setup.exe"
 
 # --- 3. Android --------------------------------------------------------------
 if [[ $SKIP_ANDROID == 0 ]]; then
-  log "building Android APK (log: dist/apk-build.log)"
-  if ! "$FLUTTER" build apk --release >"$DIST/apk-build.log" 2>&1; then
+  log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
+  if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
     tail -n 40 "$DIST/apk-build.log" >&2
     die "flutter build apk failed"
   fi
@@ -280,7 +280,7 @@ fi
 if [[ $SKIP_WINDOWS == 0 ]]; then
   # Same one-way mirror as tools/dev_windows.sh (same excludes).
   log "syncing tree to Windows mirror $MIRROR_WSL"
-  rsync -a --delete --exclude=build --exclude=.dart_tool --exclude=rust/target \
+  rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
     --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
     "$ROOT/" "$MIRROR_WSL/"
 

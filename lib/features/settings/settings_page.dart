@@ -4476,7 +4476,7 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
             },
           ),
           Text(
-            '离线语音仅含常用英文词库；长句若包含未收录词（如缩写或部分复数）会自动回退到系统语音。',
+            '离线语音用于英文朗读；若合成失败会自动回退到系统语音。',
             style: _ts(context, size: 12.5, color: lx.textMuted),
           ),
         ] else ...[

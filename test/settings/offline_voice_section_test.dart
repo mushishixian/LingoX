@@ -113,8 +113,8 @@ void main() {
     expect(find.text('离线语音模型'), findsOneWidget);
     expect(find.text('Kokoro'), findsOneWidget);
     expect(find.text('KittenTTS'), findsOneWidget);
-    expect(find.text('下载 118 MB · 占用 155 MB · Apache-2.0'), findsOneWidget);
-    expect(find.text('下载 25.0 MB · 占用 34.0 MB · Apache-2.0'), findsOneWidget);
+    expect(find.text('下载 127 MB · 占用 173 MB · Apache-2.0'), findsOneWidget);
+    expect(find.text('下载 34.0 MB · 占用 52.0 MB · Apache-2.0'), findsOneWidget);
     expect(find.text('下载'), findsNWidgets(2));
     expect(find.text('试听'), findsOneWidget);
   });

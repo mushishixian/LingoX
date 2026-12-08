@@ -213,7 +213,7 @@ Settings `autoCheckUpdates` and `lastUpdateCheck` are device-local (not synced).
 | `release.sh`: "version X is not newer than the pubspec version Y" | Pick a higher version. If Y is a release that was never published, an earlier run failed after bumping `pubspec.yaml`: check `git diff pubspec.yaml` and the server's `latest.json` before choosing. |
 | Full test run fails only in `update_changelog_test` / `update_history_test` | They read the real `docs/changelog.json`. Keep them independent of which release is newest. |
 | Windows: the app crashes the first time an offline voice speaks | Windows' own, older `System32\onnxruntime.dll` got into the process. `PreloadBundledOnnxRuntime` in `windows/runner/main.cpp` loads the bundled copy first: keep it, and keep `onnxruntime.dll` + `sherpa-onnx-c-api.dll` next to `lingox.exe` in the installer. To check, run `(Get-Process lingox).Modules \| ? ModuleName -like 'onnx*'` in PowerShell: it must show the app folder and version 1.28+. |
-| APK much bigger than expected | The native libraries (sherpa-onnx and ONNX Runtime, ~26 MB per ABI) ship for every Android ABI. An arm64-only build (`--target-platform android-arm64`) roughly halves the APK. Only do it when the user agrees. |
+| APK much bigger than expected | Universal APKs ship native libraries (`sherpa-onnx` and ONNX Runtime, ~20–32 MB per ABI) for every Android ABI. `tools/release.sh` passes `--target-platform android-arm64` by default to keep only 64-bit ARM. |
 
 ## 9. Offline voice models (`/lingox/tts/`)
 
