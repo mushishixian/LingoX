@@ -5,6 +5,7 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/practice/confusables/confusables_page.dart';
+import 'package:lingox/features/practice/grammar/grammar_page.dart';
 import 'package:lingox/features/practice/irregular/irregular_page.dart';
 import 'package:lingox/features/practice/phrases/phrases_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
@@ -68,6 +69,15 @@ final _modules = <_PracticeModule>[
     summary: (controller) => IrregularVerbsSummary(controller: controller),
     page: (controller, onBack) =>
         IrregularVerbsPage(controller: controller, onBack: onBack),
+  ),
+  _PracticeModule(
+    id: 'grammar',
+    title: '语法',
+    description: '主谓一致、时态、冠词、介词等：选择、判断、改错',
+    icon: FIcons.penLine,
+    summary: (controller) => GrammarSummary(controller: controller),
+    page: (controller, onBack) =>
+        GrammarPage(controller: controller, onBack: onBack),
   ),
 ];
 

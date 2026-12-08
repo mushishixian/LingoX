@@ -46,3 +46,4 @@ flutter:
     - assets/phrases/phrasal_verbs.json
     - assets/phrases/oxford_phrases.json
     - assets/irregular/irregular_verbs.json
+    - assets/grammar/grammar.json

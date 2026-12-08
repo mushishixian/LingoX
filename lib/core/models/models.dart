@@ -943,6 +943,8 @@ class AppSettings {
   final int phraseNewPerDay;
   /// Irregular verbs introduced per day: same choices as confusableNewPerDay.
   final int irregularNewPerDay;
+  /// Grammar sentences introduced per day: same choices as confusableNewPerDay.
+  final int grammarNewPerDay;
 /// Question kind for confusables: 'auto' (mixed by familiarity), 'choice',
 /// 'trueFalse' or 'input'. See kQuizKinds in lib/core/practice/practice_kind.dart.
 final String confusableQuizKind;
@@ -950,6 +952,8 @@ final String confusableQuizKind;
 final String phraseQuizKind;
 /// Question kind for irregular verbs: same values as confusableQuizKind.
 final String irregularQuizKind;
+/// Question kind for grammar: same values as confusableQuizKind.
+final String grammarQuizKind;
   final String srsNewOrder;
   final bool srsShowIntervals;
   final bool srsTypeAnswer;
@@ -1067,9 +1071,11 @@ final String irregularQuizKind;
     this.confusableNewPerDay = 10,
     this.phraseNewPerDay = 10,
     this.irregularNewPerDay = 10,
+    this.grammarNewPerDay = 10,
 this.confusableQuizKind = 'auto',
 this.phraseQuizKind = 'auto',
 this.irregularQuizKind = 'auto',
+this.grammarQuizKind = 'auto',
     this.srsNewOrder = 'oldest',
     this.srsShowIntervals = true,
     this.srsTypeAnswer = true,
@@ -1194,9 +1200,11 @@ this.irregularQuizKind = 'auto',
     int? confusableNewPerDay,
     int? phraseNewPerDay,
     int? irregularNewPerDay,
+    int? grammarNewPerDay,
 String? confusableQuizKind,
 String? phraseQuizKind,
 String? irregularQuizKind,
+String? grammarQuizKind,
     String? srsNewOrder,
     bool? srsShowIntervals,
     bool? srsTypeAnswer,
@@ -1287,9 +1295,11 @@ String? irregularQuizKind,
     confusableNewPerDay: confusableNewPerDay ?? this.confusableNewPerDay,
     phraseNewPerDay: phraseNewPerDay ?? this.phraseNewPerDay,
     irregularNewPerDay: irregularNewPerDay ?? this.irregularNewPerDay,
+    grammarNewPerDay: grammarNewPerDay ?? this.grammarNewPerDay,
 confusableQuizKind: confusableQuizKind ?? this.confusableQuizKind,
 phraseQuizKind: phraseQuizKind ?? this.phraseQuizKind,
 irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
+grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     srsNewOrder: srsNewOrder ?? this.srsNewOrder,
     srsShowIntervals: srsShowIntervals ?? this.srsShowIntervals,
     srsTypeAnswer: srsTypeAnswer ?? this.srsTypeAnswer,
@@ -1388,9 +1398,11 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'confusableNewPerDay': confusableNewPerDay,
     'phraseNewPerDay': phraseNewPerDay,
     'irregularNewPerDay': irregularNewPerDay,
+    'grammarNewPerDay': grammarNewPerDay,
 'confusableQuizKind': confusableQuizKind,
 'phraseQuizKind': phraseQuizKind,
 'irregularQuizKind': irregularQuizKind,
+'grammarQuizKind': grammarQuizKind,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
@@ -1473,9 +1485,11 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
     'confusableNewPerDay': confusableNewPerDay,
     'phraseNewPerDay': phraseNewPerDay,
     'irregularNewPerDay': irregularNewPerDay,
+    'grammarNewPerDay': grammarNewPerDay,
 'confusableQuizKind': confusableQuizKind,
 'phraseQuizKind': phraseQuizKind,
 'irregularQuizKind': irregularQuizKind,
+'grammarQuizKind': grammarQuizKind,
     'srsNewOrder': srsNewOrder,
     'srsShowIntervals': srsShowIntervals,
     'srsTypeAnswer': srsTypeAnswer,
@@ -1659,6 +1673,12 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
           )
           ? (m['irregularNewPerDay'] as num).toInt()
           : 10,
+      grammarNewPerDay:
+          const [5, 10, 20, 30].contains(
+            (m['grammarNewPerDay'] as num?)?.toInt(),
+          )
+          ? (m['grammarNewPerDay'] as num).toInt()
+          : 10,
       confusableQuizKind:
           const ['auto', 'choice', 'trueFalse', 'input'].contains(
             m['confusableQuizKind'],
@@ -1676,6 +1696,12 @@ irregularQuizKind: irregularQuizKind ?? this.irregularQuizKind,
             m['irregularQuizKind'],
           )
           ? m['irregularQuizKind'] as String
+          : 'auto',
+      grammarQuizKind:
+          const ['auto', 'choice', 'trueFalse', 'input'].contains(
+            m['grammarQuizKind'],
+          )
+          ? m['grammarQuizKind'] as String
           : 'auto',
       srsNewOrder: m['srsNewOrder'] as String? ?? 'oldest',
       srsShowIntervals: m['srsShowIntervals'] as bool? ?? true,

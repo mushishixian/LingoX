@@ -9,6 +9,7 @@ abstract final class SyncEntityType {
   static const confusableProgress = 'confusable_progress';
   static const phraseProgress = 'phrase_progress';
   static const irregularProgress = 'irregular_progress';
+  static const grammarProgress = 'grammar_progress';
 
   static const ordered = <String>[
     settings,
@@ -20,6 +21,7 @@ abstract final class SyncEntityType {
     confusableProgress,
     phraseProgress,
     irregularProgress,
+    grammarProgress,
   ];
 }
 

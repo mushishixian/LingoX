@@ -78,3 +78,15 @@
 | 文件 | 大小 | 说明 |
 |---|---|---|
 | `cmn.txt` | 4.4M | 英语-中文双语平行例句（Tab 分隔：`en\tzh\tattribution`） |
+
+---
+
+## 7. 语法练习 (`07_grammar/`)
+
+| 文件 | 说明 | 来源 | 许可证 |
+|---|---|---|---|
+| `languagetool_en_grammar.xml` | LanguageTool 英语语法规则，含错误句与修正示例 | [languagetool-org/languagetool](https://github.com/languagetool-org/languagetool) | LGPL-2.1-or-later |
+| `gec_targeted_corrections_esl.jsonl` | 针对英语学习者常见错误的语法纠错句对 | [martinsr/gec-targeted-corrections-esl](https://huggingface.co/datasets/martinsr/gec-targeted-corrections-esl) | MIT |
+| `blimp/*.jsonl` | BLiMP 16 类语法对比句（合乎语法 / 不合乎语法） | [alexwarstadt/blimp](https://github.com/alexwarstadt/blimp) | CC BY 4.0 |
+| `english_5k.jsonl` | 英语语法选择题（动词形式、冠词、介词） | [Abhilash-AI-Lab/english-5k](https://huggingface.co/datasets/Abhilash-AI-Lab/english-5k) | Apache-2.0 |
+| `esl_grammar_error_patterns.csv` | ESL 常见语法错误模式、修正与规则说明 | [theluckystrike/esl-grammar-error-patterns](https://huggingface.co/datasets/theluckystrike/esl-grammar-error-patterns) | CC BY 4.0 |

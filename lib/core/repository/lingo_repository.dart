@@ -175,6 +175,10 @@ abstract class LingoRepository {
   Future<List<PracticeProgress>> listIrregularProgress();
   Future<PracticeProgress> saveIrregularProgress(PracticeProgress progress);
 
+  // Grammar (语法): the same progress model, its own sync type.
+  Future<List<PracticeProgress>> listGrammarProgress();
+  Future<PracticeProgress> saveGrammarProgress(PracticeProgress progress);
+
   // Cloud sync (PocketBase)
   set onLocalMutation(void Function()? callback);
   Future<SyncLocalState> exportSyncState();
@@ -216,6 +220,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<ConfusableProgress> _confusableProgress = [];
   final List<PracticeProgress> _phraseProgress = [];
   final List<PracticeProgress> _irregularProgress = [];
+  final List<PracticeProgress> _grammarProgress = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -310,6 +315,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.irregularProgress: [
         for (final p in _irregularProgress) p.toJson(),
       ],
+      LocalCollection.grammarProgress: [
+        for (final p in _grammarProgress) p.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -342,6 +350,7 @@ class LocalFallbackRepository implements LingoRepository {
     _confusableProgress.clear();
     _phraseProgress.clear();
     _irregularProgress.clear();
+    _grammarProgress.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -417,6 +426,11 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.irregularProgress,
       PracticeProgress.fromJson,
       _irregularProgress,
+    );
+    loadRows(
+      LocalCollection.grammarProgress,
+      PracticeProgress.fromJson,
+      _grammarProgress,
     );
 
     _ankiDeletions
@@ -1098,6 +1112,18 @@ class LocalFallbackRepository implements LingoRepository {
         progress,
       );
 
+  @override
+  Future<List<PracticeProgress>> listGrammarProgress() async =>
+      List.unmodifiable(_grammarProgress);
+
+  @override
+  Future<PracticeProgress> saveGrammarProgress(PracticeProgress progress) =>
+      _saveProgress(
+        _grammarProgress,
+        SyncEntityType.grammarProgress,
+        progress,
+      );
+
   /// Stores [progress] in [rows] (one row per item id), stamps it and queues
   /// it for sync under [entityType].
   Future<PracticeProgress> _saveProgress(
@@ -1357,6 +1383,7 @@ class LocalFallbackRepository implements LingoRepository {
       (SyncEntityType.confusableProgress, _confusableProgress),
       (SyncEntityType.phraseProgress, _phraseProgress),
       (SyncEntityType.irregularProgress, _irregularProgress),
+      (SyncEntityType.grammarProgress, _grammarProgress),
     ]) {
       for (final p in rows) {
         final comp = _composite(type, p.itemId);
@@ -1646,11 +1673,13 @@ class LocalFallbackRepository implements LingoRepository {
           case SyncEntityType.confusableProgress:
           case SyncEntityType.phraseProgress:
           case SyncEntityType.irregularProgress:
+          case SyncEntityType.grammarProgress:
             // Progress only: the newer copy wins as a whole (see _isRemoteNewer).
             final remote = PracticeProgress.fromJson(item.payload);
             final rows = switch (type) {
               SyncEntityType.phraseProgress => _phraseProgress,
               SyncEntityType.irregularProgress => _irregularProgress,
+              SyncEntityType.grammarProgress => _grammarProgress,
               _ => _confusableProgress,
             };
             final idx = rows.indexWhere((p) => p.itemId == remote.itemId);

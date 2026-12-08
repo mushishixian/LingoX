@@ -81,6 +81,9 @@ String inferCardKindFrom({
       f.startsWith('不规则动词')) {
     return 'irregular';
   }
+  if (tags.any((t) => t.startsWith('grammar:'))) {
+    return 'grammar';
+  }
   if (tags.any((t) => t.startsWith('phrase:')) || f.startsWith('短语：')) {
     return 'phrase';
   }

@@ -45,7 +45,7 @@ void main() {
     tmp.deleteSync(recursive: true);
   });
 
-  test('verb progress survives a SQLite restart; the schema is at version 4',
+  test('verb progress survives a SQLite restart; the schema is at version 5',
       () async {
     final path = '${tmp.path}/lingox.db';
     final store = SqliteLocalStore.open(path)..ensureSchema();
@@ -55,7 +55,7 @@ void main() {
     store.close();
 
     final reopened = SqliteLocalStore.open(path)..ensureSchema();
-    expect(kLocalDbSchemaVersion, 4);
+    expect(kLocalDbSchemaVersion, 5);
     expect(reopened.schemaVersion, kLocalDbSchemaVersion);
     final repo2 = LocalFallbackRepository(store: reopened);
     await repo2.init();
@@ -82,7 +82,7 @@ void main() {
     final opened = openLocalStorage();
     expect(opened.warning, isNull);
     final store = opened.store as SqliteLocalStore;
-    expect(store.schemaVersion, 4);
+    expect(store.schemaVersion, 5);
     final repo = LocalFallbackRepository(store: store);
     await repo.init();
     await repo.saveIrregularProgress(_progress('have'));
