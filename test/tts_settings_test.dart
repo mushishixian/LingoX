@@ -9,6 +9,12 @@ import 'package:lingox/core/state/app_controller.dart';
 
 class _VoiceTts extends TtsService {
   @override
+  Future<List<String>> systemEngines() async =>
+      defaultTargetPlatform == TargetPlatform.android
+      ? const ['com.google.android.tts', 'org.nobody.multitts']
+      : const [];
+
+  @override
   Future<List<TtsVoice>> voices({String? languagePrefix}) async => const [
     TtsVoice(name: 'Samantha', locale: 'en-US'),
     TtsVoice(name: 'Daniel', locale: 'en-GB'),
@@ -34,9 +40,11 @@ Future<AppController> _pump(WidgetTester tester, {required Size size}) async {
   return controller;
 }
 
-Future<void> _openAppearance(WidgetTester tester, {required bool desktop}) async {
-  // Desktop has the tab in the sidebar and the settings row; take the last.
-  final finder = find.text('通用外观');
+Future<void> _openLocalData(
+  WidgetTester tester, {
+  required bool desktop,
+}) async {
+  final finder = find.text('本地数据');
   await tester.ensureVisible(desktop ? finder.last : finder.first);
   await tester.pumpAndSettle();
   await tester.tap(desktop ? finder.last : finder.first);
@@ -65,10 +73,13 @@ void main() {
         tester,
         size: phone ? const Size(390, 844) : const Size(1280, 800),
       );
-      await _openAppearance(tester, desktop: !phone);
+      await _openLocalData(tester, desktop: !phone);
 
-      expect(find.text('朗读'), findsOneWidget);
-      expect(find.text('使用系统语音朗读单词和句子'), findsOneWidget);
+      expect(find.text('全局朗读'), findsOneWidget);
+      expect(
+        find.text('控制整个软件（AI 对话、卡片、复习、查词、练习）的朗读语音与语速'),
+        findsOneWidget,
+      );
       expect(find.text('美式'), findsOneWidget);
       expect(find.text('英式'), findsOneWidget);
       expect(find.text('语速'), findsOneWidget);
@@ -82,7 +93,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final controller = await _pump(tester, size: const Size(1280, 800));
-    await _openAppearance(tester, desktop: true);
+    await _openLocalData(tester, desktop: true);
 
     expect(controller.settings.ttsAccent, 'en-US');
     await tester.ensureVisible(find.text('英式').first);
@@ -96,7 +107,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final controller = await _pump(tester, size: const Size(1280, 800));
-    await _openAppearance(tester, desktop: true);
+    await _openLocalData(tester, desktop: true);
 
     // Pointer drags do not reach forui's slider in widget tests, so call the
     // slider's onEnd (what a release fires) directly. 0.7 of the track is
@@ -128,6 +139,35 @@ void main() {
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(controller.settings.ttsAutoPlayReview, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Android system TTS engine picker saves selection and resets voice', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final controller = await _pump(tester, size: const Size(390, 844));
+    await controller.updateSettings(
+      controller.settings.copyWith(ttsVoice: 'Samantha'),
+    );
+    await _openLocalData(tester, desktop: false);
+
+    expect(find.text('系统引擎'), findsOneWidget);
+    final engineRow = find.text('系统默认').first;
+    await tester.ensureVisible(engineRow);
+    await tester.pumpAndSettle();
+    await tester.tap(engineRow);
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择系统引擎'), findsOneWidget);
+    final multiTts = find.text('MultiTTS (org.nobody.multitts)');
+    await tester.ensureVisible(multiTts);
+    await tester.tap(multiTts);
+    await tester.pumpAndSettle();
+
+    expect(controller.settings.ttsSystemEngine, 'org.nobody.multitts');
+    expect(controller.settings.ttsVoice, '');
     expect(tester.takeException(), isNull);
   });
 }

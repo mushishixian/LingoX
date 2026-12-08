@@ -333,12 +333,22 @@ class _LocalTtsWorker {
     if (audio.samples.isEmpty) return {'error': 'no audio was generated'};
 
     final outPath = m['outPath'] as String;
-    final tmp = File('$outPath.tmp');
+    if (await File(outPath).exists()) return {'path': outPath};
+
+    final tmp = File('$outPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
     await tmp.writeAsBytes(
       encodeWav16(audio.samples, audio.sampleRate),
       flush: true,
     );
-    await tmp.rename(outPath);
+    try {
+      await tmp.rename(outPath);
+    } on FileSystemException {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+      if (await File(outPath).exists()) return {'path': outPath};
+      rethrow;
+    }
     return {'path': outPath};
   }
 }

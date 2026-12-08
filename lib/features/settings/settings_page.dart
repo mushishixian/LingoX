@@ -2022,11 +2022,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-      _TtsSettingsCard(
-        key: const ValueKey('tts-settings'),
-        settings: settings,
-        onSave: (next) => _saveSettings(next, showToast: false),
-      ),
       _FormCard(
         title: '主题色板',
         description: '选择应用的主色调',
@@ -3127,11 +3122,19 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
-  List<Widget> _storageCards(BuildContext context) => [
-    _LocalDataSection(controller: widget.controller),
-    if (localTtsPlatformKey() != null)
-      _OfflineVoiceSection(controller: widget.controller),
-  ];
+  List<Widget> _storageCards(BuildContext context) {
+    final settings = widget.controller.settings;
+    return [
+      _LocalDataSection(controller: widget.controller),
+      _TtsSettingsCard(
+        key: const ValueKey('tts-settings'),
+        settings: settings,
+        onSave: (next) => _saveSettings(next, showToast: false),
+      ),
+      if (localTtsPlatformKey() != null)
+        _OfflineVoiceSection(controller: widget.controller),
+    ];
+  }
 }
 
 /// Text style helper: forui small typography (keeps the CJK fallback).
@@ -4236,9 +4239,9 @@ class _PaletteSwatch extends StatelessWidget {
   }
 }
 
-/// 朗读 (text-to-speech) card on the 通用外观 tab. The voice list and the
-/// availability check load when the tab opens. Accent and voice save on tap;
-/// speed saves when the slider is released.
+/// 全局朗读 (text-to-speech) card on the 本地数据 tab. Lets the user pick the
+/// global engine (system voice or an installed offline model), accent/voice,
+/// speed, and preview.
 class _TtsSettingsCard extends StatefulWidget {
   final AppSettings settings;
   final Future<void> Function(AppSettings next) onSave;
@@ -4256,22 +4259,30 @@ class _TtsSettingsCard extends StatefulWidget {
 class _TtsSettingsCardState extends State<_TtsSettingsCard> {
   static const _previewText = 'Hello! This is how I will read English for you.';
 
+  List<String> _engines = const [];
   List<TtsVoice> _voices = const [];
   TtsAvailability _availability = TtsAvailability.ok;
   double? _speedDraft;
+  Future<LocalTtsModelManager>? _managerFuture;
 
   @override
   void initState() {
     super.initState();
+    if (localTtsPlatformKey() != null) {
+      _managerFuture = DefaultLocalTtsBackend.instance.manager
+        ..then((m) => m.refresh());
+    }
     _load();
   }
 
   Future<void> _load() async {
     final tts = TtsService.instance;
+    final engines = await tts.systemEngines();
     final voices = await tts.voices(languagePrefix: 'en');
     final availability = await tts.availability();
     if (!mounted) return;
     setState(() {
+      _engines = engines;
       _voices = voices;
       _availability = availability;
     });
@@ -4289,7 +4300,20 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
   }
 
   Future<void> _preview() async {
+    final settings = widget.settings;
     final tts = TtsService.instance;
+    if (settings.ttsEngine != 'system') {
+      final fellBack =
+          await DefaultLocalTtsBackend.instance.sample(_previewText, settings) ==
+          null;
+      if (!mounted) return;
+      if (fellBack) {
+        showFToast(
+          context: context,
+          title: const Text('无法使用离线语音，已改用系统语音'),
+        );
+      }
+    }
     final result = await tts.speak(_previewText, id: 'tts-preview');
     if (result != TtsResult.unavailable || !mounted) return;
     final hint = ttsAvailabilityHint(await tts.availability());
@@ -4305,6 +4329,27 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
   static double _speedFrom(double fraction) =>
       ((0.5 + fraction) * 10).round() / 10;
 
+  static const _knownEngineNames = <String, String>{
+    'com.google.android.tts': 'Google 语音服务',
+    'com.samsung.SMT': '三星语音引擎',
+    'com.iflytek.speechcloud': '讯飞语音',
+    'com.iflytek.tts': '讯飞语音',
+    'org.nobody.multitts': 'MultiTTS',
+    'com.xiaomi.mibrain.speech': '小米语音',
+    'com.huawei.hiai': '华为语音',
+    'com.huawei.tts': '华为语音',
+  };
+
+  String _engineLabel(String pkg) {
+    if (pkg.isEmpty) return '系统默认';
+    final friendly = _knownEngineNames[pkg];
+    final base = friendly == null ? pkg : '$friendly ($pkg)';
+    if (_engines.isNotEmpty && !_engines.contains(pkg)) {
+      return '$base（未安装）';
+    }
+    return base;
+  }
+
   String _voiceLabel(String name) {
     if (name.isEmpty) return '系统默认';
     for (final v in _voices) {
@@ -4315,31 +4360,66 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
 
   @override
   Widget build(BuildContext context) {
+    final managerFuture = _managerFuture;
+    if (managerFuture == null) return _buildCard(context, null);
+    return FutureBuilder<LocalTtsModelManager>(
+      future: managerFuture,
+      builder: (context, snapshot) {
+        final manager = snapshot.data;
+        if (manager == null) return _buildCard(context, null);
+        return ListenableBuilder(
+          listenable: manager,
+          builder: (context, _) => _buildCard(context, manager),
+        );
+      },
+    );
+  }
+
+  Widget _buildCard(BuildContext context, LocalTtsModelManager? manager) {
     final lx = LxColors.of(context);
     final settings = widget.settings;
     final speed = _speedDraft ?? settings.ttsSpeed;
     final speedLabel = '${speed.toStringAsFixed(1)}×';
     final hint = ttsAvailabilityHint(_availability);
+    final models = manager?.models ?? const <LocalTtsModel>[];
+    final selectedOffline = manager == null
+        ? null
+        : models
+              .where(
+                (m) => m.kind == settings.ttsEngine && manager.isInstalled(m.id),
+              )
+              .firstOrNull;
+    final isOffline = selectedOffline != null;
+
+    Widget offlineChip(LocalTtsModel model) {
+      final installed = manager!.isInstalled(model.id);
+      final chip = LxChip(
+        label: installed ? model.name : '${model.name} · 未下载',
+        selected: settings.ttsEngine == model.kind,
+        onTap: installed
+            ? () => _save(settings.copyWith(ttsEngine: model.kind))
+            : null,
+      );
+      return installed ? chip : Opacity(opacity: 0.5, child: chip);
+    }
 
     return _FormCard(
-      title: '朗读',
-      description: '使用系统语音朗读单词和句子',
+      title: '全局朗读',
+      description: '控制整个软件（AI 对话、卡片、复习、查词、练习）的朗读语音与语速',
       children: [
-        Text('口音', style: _ts(context, size: 14, weight: FontWeight.w600)),
-        LxChipBar(
-          children: [
-            LxChip(
-              label: '美式',
-              selected: settings.ttsAccent != 'en-GB',
-              onTap: () => _save(settings.copyWith(ttsAccent: 'en-US')),
-            ),
-            LxChip(
-              label: '英式',
-              selected: settings.ttsAccent == 'en-GB',
-              onTap: () => _save(settings.copyWith(ttsAccent: 'en-GB')),
-            ),
-          ],
-        ),
+        if (models.isNotEmpty) ...[
+          Text('朗读引擎', style: _ts(context, size: 14, weight: FontWeight.w600)),
+          LxChipBar(
+            children: [
+              LxChip(
+                label: '系统语音',
+                selected: settings.ttsEngine == 'system' || !isOffline,
+                onTap: () => _save(settings.copyWith(ttsEngine: 'system')),
+              ),
+              for (final model in models) offlineChip(model),
+            ],
+          ),
+        ],
         Row(
           children: [
             Text('语速', style: _ts(context, size: 14, weight: FontWeight.w600)),
@@ -4356,22 +4436,104 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
           tooltipBuilder: (_, v) => Text('${_speedFrom(v).toStringAsFixed(1)}×'),
           onEnd: (v) => _save(settings.copyWith(ttsSpeed: _speedFrom(v.max))),
         ),
-        Text('语音', style: _ts(context, size: 14, weight: FontWeight.w600)),
-        _TtsSelectRow(
-          value: _voiceLabel(settings.ttsVoice),
-          onTap: () => showLxSheet<void>(
-            context,
-            title: '选择语音',
-            builder: (sheetContext) => _TtsVoiceSheet(
-              voices: _voices,
-              current: settings.ttsVoice,
-              onSelect: (name) async {
-                await _save(settings.copyWith(ttsVoice: name));
-                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-              },
+        if (isOffline) ...[
+          Builder(
+            builder: (context) {
+              final voiceId = selectedOffline.kind == 'kitten'
+                  ? settings.ttsKittenVoice
+                  : settings.ttsKokoroVoice;
+              final voice = selectedOffline.voiceOrDefault(voiceId);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '声音',
+                    style: _ts(context, size: 14, weight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  _TtsSelectRow(
+                    value: voice.labelZh,
+                    onTap: () => showLxSheet<void>(
+                      context,
+                      title: '选择声音',
+                      builder: (sheetContext) => _OfflineVoiceSheet(
+                        voices: selectedOffline.voices,
+                        current: voice.id,
+                        onSelect: (id) async {
+                          final next = selectedOffline.kind == 'kitten'
+                              ? settings.copyWith(ttsKittenVoice: id)
+                              : settings.copyWith(ttsKokoroVoice: id);
+                          await _save(next);
+                          if (sheetContext.mounted) {
+                            Navigator.of(sheetContext).pop();
+                          }
+                        },
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          Text(
+            '离线语音仅含常用英文词库；长句若包含未收录词（如缩写或部分复数）会自动回退到系统语音。',
+            style: _ts(context, size: 12.5, color: lx.textMuted),
+          ),
+        ] else ...[
+          Text('口音', style: _ts(context, size: 14, weight: FontWeight.w600)),
+          LxChipBar(
+            children: [
+              LxChip(
+                label: '美式',
+                selected: settings.ttsAccent != 'en-GB',
+                onTap: () => _save(settings.copyWith(ttsAccent: 'en-US')),
+              ),
+              LxChip(
+                label: '英式',
+                selected: settings.ttsAccent == 'en-GB',
+                onTap: () => _save(settings.copyWith(ttsAccent: 'en-GB')),
+              ),
+            ],
+          ),
+          if (_engines.isNotEmpty || settings.ttsSystemEngine.isNotEmpty) ...[
+            Text('系统引擎', style: _ts(context, size: 14, weight: FontWeight.w600)),
+            _TtsSelectRow(
+              value: _engineLabel(settings.ttsSystemEngine),
+              onTap: () => showLxSheet<void>(
+                context,
+                title: '选择系统引擎',
+                builder: (sheetContext) => _TtsEngineSheet(
+                  engines: _engines,
+                  current: settings.ttsSystemEngine,
+                  labelOf: _engineLabel,
+                  onSelect: (engine) async {
+                    if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                    await _save(
+                      settings.copyWith(ttsSystemEngine: engine, ttsVoice: ''),
+                    );
+                    await _load();
+                  },
+                ),
+              ),
+            ),
+          ],
+          Text('语音', style: _ts(context, size: 14, weight: FontWeight.w600)),
+          _TtsSelectRow(
+            value: _voiceLabel(settings.ttsVoice),
+            onTap: () => showLxSheet<void>(
+              context,
+              title: '选择语音',
+              builder: (sheetContext) => _TtsVoiceSheet(
+                voices: _voices,
+                current: settings.ttsVoice,
+                onSelect: (name) async {
+                  await _save(settings.copyWith(ttsVoice: name));
+                  if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                },
+              ),
             ),
           ),
-        ),
+        ],
         Align(
           alignment: Alignment.centerLeft,
           child: FButton(
@@ -4383,7 +4545,7 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
             child: const Text('试听'),
           ),
         ),
-        if (hint != null)
+        if (!isOffline && hint != null)
           Text(hint, style: _ts(context, size: 13, color: lx.textMuted)),
       ],
     );
@@ -4429,6 +4591,50 @@ class _TtsSelectRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TtsEngineSheet extends StatelessWidget {
+  final List<String> engines;
+  final String current;
+  final String Function(String pkg) labelOf;
+  final ValueChanged<String> onSelect;
+
+  const _TtsEngineSheet({
+    required this.engines,
+    required this.current,
+    required this.labelOf,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _TtsOptionTile(
+          label: '系统默认',
+          selected: current.isEmpty,
+          onTap: () => onSelect(''),
+        ),
+        for (final pkg in engines) ...[
+          const SizedBox(height: 8),
+          _TtsOptionTile(
+            label: labelOf(pkg),
+            selected: current == pkg,
+            onTap: () => onSelect(pkg),
+          ),
+        ],
+        if (engines.isEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            '未检测到可用的第三方语音引擎',
+            style: _ts(context, size: 13, color: lx.textMuted),
+          ),
+        ],
+      ],
     );
   }
 }

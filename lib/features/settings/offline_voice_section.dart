@@ -1,13 +1,10 @@
 part of 'settings_page.dart';
 
-const _offlineVoicePreviewText = 'Hello! This is how I will read English for you.';
-
 /// Files larger than this ask before a download on phones.
 const _offlineVoiceWarnBytes = 100 * 1000 * 1000;
 
-/// 离线语音 card: installs the offline voice models (Kokoro, KittenTTS), picks
-/// the engine and the voice, and plays a preview. Shown only where offline
-/// voices exist (see [localTtsPlatformKey]); the caller omits it elsewhere.
+/// 离线语音模型 card: downloads, verifies and deletes offline voice models
+/// (Kokoro, KittenTTS). Engine selection lives in the 全局朗读 card above.
 class _OfflineVoiceSection extends StatefulWidget {
   final AppController controller;
 
@@ -29,26 +26,10 @@ class _OfflineVoiceSectionState extends State<_OfflineVoiceSection> {
 
   bool get _isPhone => defaultTargetPlatform == TargetPlatform.android;
 
-  void _toast(String title, [String? description]) {
-    if (!mounted) return;
-    showFToast(
-      context: context,
-      title: Text(title),
-      description: description == null ? null : Text(description),
-    );
-  }
-
   /// "118 MB" or "12.3 MB": one decimal under 100 MB, else a whole number.
   static String _mb(int bytes) {
     final mb = bytes / 1000000;
     return mb < 100 ? '${mb.toStringAsFixed(1)} MB' : '${mb.round()} MB';
-  }
-
-  Future<void> _selectEngine(String engine) async {
-    final settings = widget.controller.settings;
-    await widget.controller.updateSettings(
-      settings.copyWith(ttsEngine: engine),
-    );
   }
 
   Future<void> _download(
@@ -114,30 +95,6 @@ class _OfflineVoiceSectionState extends State<_OfflineVoiceSection> {
     }
   }
 
-  Future<void> _setVoice(LocalTtsModel model, String voiceId) async {
-    final settings = widget.controller.settings;
-    final next = model.kind == 'kitten'
-        ? settings.copyWith(ttsKittenVoice: voiceId)
-        : settings.copyWith(ttsKokoroVoice: voiceId);
-    await widget.controller.updateSettings(next);
-  }
-
-  Future<void> _preview() async {
-    final settings = widget.controller.settings;
-    final backend = DefaultLocalTtsBackend.instance;
-    final fellBack =
-        settings.ttsEngine != 'system' &&
-        await backend.sample(_offlineVoicePreviewText, settings) == null;
-    if (!mounted) return;
-    if (fellBack) {
-      _toast('无法使用离线语音，已改用系统语音');
-    }
-    await TtsService.instance.speak(
-      _offlineVoicePreviewText,
-      id: 'offline-tts-preview',
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     if (localTtsPlatformKey() == null) return const SizedBox.shrink();
@@ -148,7 +105,7 @@ class _OfflineVoiceSectionState extends State<_OfflineVoiceSection> {
         if (manager == null) {
           if (snapshot.hasError) return const SizedBox.shrink();
           return _FormCard(
-            title: '离线语音',
+            title: '离线语音模型',
             description: _description,
             children: [
               Text(
@@ -159,7 +116,7 @@ class _OfflineVoiceSectionState extends State<_OfflineVoiceSection> {
           );
         }
         return ListenableBuilder(
-          listenable: Listenable.merge([widget.controller, manager]),
+          listenable: manager,
           builder: (context, _) => _buildCard(context, manager),
         );
       },
@@ -167,92 +124,16 @@ class _OfflineVoiceSectionState extends State<_OfflineVoiceSection> {
   }
 
   static const _description =
-      '下载后不联网也能朗读英文，声音更自然。只用于英文；遇到词库里没有的词时自动改用系统语音。';
+      '下载离线模型后，可在上方「全局朗读」中切换为全软件默认朗读引擎。';
 
   Widget _buildCard(BuildContext context, LocalTtsModelManager manager) {
-    final settings = widget.controller.settings;
-    final engine = settings.ttsEngine;
     final models = manager.models;
-    final selected = models.where((m) => m.kind == engine).firstOrNull;
 
     return _FormCard(
-      title: '离线语音',
+      title: '离线语音模型',
       description: _description,
       children: [
-        Text('朗读引擎', style: _ts(context, size: 14, weight: FontWeight.w600)),
-        LxChipBar(
-          children: [
-            LxChip(
-              label: '系统语音',
-              selected: engine == 'system',
-              onTap: () => _selectEngine('system'),
-            ),
-            for (final model in models)
-              _engineChip(manager, model, selected: engine == model.kind),
-          ],
-        ),
         for (final model in models) _modelRow(context, manager, model),
-        if (selected != null) _voiceGroup(context, manager, selected, settings),
-      ],
-    );
-  }
-
-  Widget _engineChip(
-    LocalTtsModelManager manager,
-    LocalTtsModel model, {
-    required bool selected,
-  }) {
-    final installed = manager.isInstalled(model.id);
-    final chip = LxChip(
-      label: installed ? model.name : '${model.name} · 未下载',
-      selected: selected,
-      onTap: installed ? () => _selectEngine(model.kind) : null,
-    );
-    return installed ? chip : Opacity(opacity: 0.5, child: chip);
-  }
-
-  Widget _voiceGroup(
-    BuildContext context,
-    LocalTtsModelManager manager,
-    LocalTtsModel model,
-    AppSettings settings,
-  ) {
-    final voiceId = model.kind == 'kitten'
-        ? settings.ttsKittenVoice
-        : settings.ttsKokoroVoice;
-    final voice = model.voiceOrDefault(voiceId);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('声音', style: _ts(context, size: 14, weight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        _TtsSelectRow(
-          value: voice.labelZh,
-          onTap: () => showLxSheet<void>(
-            context,
-            title: '选择声音',
-            builder: (sheetContext) => _OfflineVoiceSheet(
-              voices: model.voices,
-              current: voice.id,
-              onSelect: (id) async {
-                await _setVoice(model, id);
-                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-              },
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FButton(
-            size: FButtonSizeVariant.sm,
-            mainAxisSize: MainAxisSize.min,
-            variant: FButtonVariant.outline,
-            prefix: const Icon(FIcons.volume2, size: 15),
-            onPress: _preview,
-            child: const Text('试听'),
-          ),
-        ),
       ],
     );
   }

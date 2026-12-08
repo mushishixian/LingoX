@@ -66,6 +66,8 @@ class TtsService {
   String _accent = 'en-US';
   double _speed = 1.0;
   String _voice = '';
+  String _systemEngine = '';
+  String? _appliedSystemEngine;
   AppSettings _settings = const AppSettings();
 
   /// End/cancel events still expected from utterances that [stop] interrupted,
@@ -86,11 +88,17 @@ class TtsService {
   /// Id of the text currently speaking, or null when idle.
   ValueListenable<String?> get speaking => _speaking;
 
-  /// Applies accent, speed and voice from [settings]. Cheap; call on change.
+  /// Applies accent, speed, voice and system engine from [settings]. Cheap;
+  /// call on change.
   void configure(AppSettings settings) {
     _accent = settings.ttsAccent == 'en-GB' ? 'en-GB' : 'en-US';
     _speed = settings.ttsSpeed.clamp(0.5, 1.5).toDouble();
     _voice = settings.ttsVoice;
+    if (settings.ttsSystemEngine != _systemEngine) {
+      _systemEngine = settings.ttsSystemEngine;
+      _voiceCache = null;
+      _langAvailable.clear();
+    }
     _settings = settings;
   }
 
@@ -123,6 +131,7 @@ class TtsService {
     if (_useNative) return _speakNative(key, spoken, lang);
     _speaking.value = key;
     try {
+      await _ensureSystemEngine();
       final tts = _tts;
       await tts.awaitSpeakCompletion(false);
       await tts.setSpeechRate(speechRate(_speed, defaultTargetPlatform));
@@ -183,11 +192,56 @@ class TtsService {
     }
   }
 
+  /// Installed Android system TTS engine package names. Empty on other
+  /// platforms or when unavailable.
+  Future<List<String>> systemEngines() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return const [];
+    }
+    try {
+      final raw = await _tts.getEngines;
+      if (raw is! List) return const [];
+      final seen = <String>{};
+      final out = <String>[];
+      for (final item in raw) {
+        final pkg = item?.toString().trim() ?? '';
+        if (pkg.isEmpty || !seen.add(pkg)) continue;
+        out.add(pkg);
+      }
+      return out;
+    } on Exception {
+      return const [];
+    }
+  }
+
+  Future<void> _ensureSystemEngine() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (_appliedSystemEngine == null && _systemEngine.isEmpty) return;
+    if (_appliedSystemEngine == _systemEngine) return;
+    try {
+      final String target;
+      if (_systemEngine.isNotEmpty) {
+        target = _systemEngine;
+      } else {
+        final def = await _tts.getDefaultEngine;
+        if (def is! String || def.isEmpty) return;
+        target = def;
+      }
+      await _tts.setEngine(target);
+      _appliedSystemEngine = _systemEngine;
+      _voiceCache = null;
+      _langAvailable.clear();
+    } on Exception {
+      // MissingPluginException or engine unavailable: degrade gracefully.
+    }
+  }
+
   /// Installed voices, optionally only those whose locale is [languagePrefix]
   /// (e.g. 'en' matches en-US and en-GB). Empty when unavailable.
   Future<List<TtsVoice>> voices({String? languagePrefix}) async {
     if (!_platformSupported) return const [];
     try {
+      if (!_useNative) await _ensureSystemEngine();
       final raw = _useNative
           ? await _nativeChannel.invokeMethod<Object?>('voices')
           : await _tts.getVoices;
@@ -468,6 +522,7 @@ class TtsService {
       }
     }
     try {
+      await _ensureSystemEngine();
       final ok = await _tts.isLanguageAvailable(lang);
       if (ok is bool) return ok;
     } on Exception {

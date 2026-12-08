@@ -110,12 +110,13 @@ void main() {
     await _pump(tester, size: const Size(1280, 800));
 
     expect(tester.takeException(), isNull);
-    expect(find.text('离线语音'), findsOneWidget);
+    expect(find.text('离线语音模型'), findsOneWidget);
     expect(find.text('Kokoro'), findsOneWidget);
     expect(find.text('KittenTTS'), findsOneWidget);
     expect(find.text('下载 118 MB · 占用 155 MB · Apache-2.0'), findsOneWidget);
     expect(find.text('下载 25.0 MB · 占用 34.0 MB · Apache-2.0'), findsOneWidget);
     expect(find.text('下载'), findsNWidgets(2));
+    expect(find.text('试听'), findsOneWidget);
   });
 
   _test(
@@ -196,7 +197,7 @@ void main() {
       await _settle(tester);
       expect(controller.settings.ttsEngine, 'kitten');
 
-      expect(find.text('离线语音'), findsOneWidget);
+      expect(find.text('离线语音模型'), findsOneWidget);
       expect(find.text('KittenTTS'), findsWidgets);
       expect(tester.takeException(), isNull);
     });
