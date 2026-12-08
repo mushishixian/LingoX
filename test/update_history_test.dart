@@ -10,6 +10,7 @@ import 'package:lingox/app/app.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/update/update_service.dart';
+import 'package:lingox/core/update/changelog.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 const _base = 'https://pb.mushishixian.space/lingox/';
@@ -106,7 +107,15 @@ void main() {
           lessThan(12),
         );
         // The newest is expanded, the others are collapsed.
-        expect(find.textContaining('追问卡片', findRichText: true), findsOneWidget);
+        final newest = parseChangelog(changelogSource).first.notes
+            .split('\n')
+            .first
+            .split('：')
+            .last;
+        expect(
+          find.textContaining(newest.substring(0, 6), findRichText: true),
+          findsOneWidget,
+        );
         expect(find.textContaining('FSRS 参数优化', findRichText: true), findsNothing);
 
         await tester.ensureVisible(find.text('v0.1.7'));

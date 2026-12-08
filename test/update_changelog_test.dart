@@ -113,13 +113,18 @@ void main() {
       expect(await service.loadChangelog(), isEmpty);
     });
 
-    test('the bundled asset in the repo parses and lists every release up to 0.1.8', () async {
+    test('the bundled asset in the repo parses and lists every release, newest first', () async {
       final source = File('docs/changelog.json').readAsStringSync();
       final entries = parseChangelog(source);
-      expect(entries.map((e) => e.version), [
+      // Each release adds an entry on top; the history from 0.1.8 down stays.
+      final versions = entries.map((e) => e.version).toList();
+      expect(versions.sublist(versions.indexOf('0.1.8')), [
         '0.1.8', '0.1.7', '0.1.6', '0.1.5', '0.1.4', '0.1.3', '0.1.2', '0.1.1',
       ]);
-      expect(entries.map((e) => e.build), [9, 8, 7, 6, 5, 4, 3, 2]);
+      final builds = entries.map((e) => e.build).toList();
+      for (var i = 1; i < builds.length; i++) {
+        expect(builds[i], lessThan(builds[i - 1]), reason: 'newest first');
+      }
       expect(entries.every((e) => RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(e.date)), isTrue);
     });
   });
