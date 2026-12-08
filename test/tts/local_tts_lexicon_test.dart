@@ -136,4 +136,38 @@ missing_word\tunknown_lemma\ts
       expect(expandUnknownAcronyms('XYZ', {'x', 'y'}), 'XYZ');
     });
   });
+
+  group('expandUnknownContractions', () {
+    const keys = {
+      'what',
+      'is',
+      'that',
+      'there',
+      'are',
+      'john',
+      'could',
+      'have',
+      "it's",
+      'we',
+      'will',
+    };
+
+    test('spells out contractions missing from the lexicon', () {
+      expect(
+        expandUnknownContractions("What's that? There're two.", keys),
+        'What is that? There are two.',
+      );
+      expect(
+        expandUnknownContractions("could've, we'll", keys),
+        'could have, we will',
+      );
+    });
+
+    test('keeps known contractions, possessives and unknown bases', () {
+      expect(
+        expandUnknownContractions("it's John's zork's", keys),
+        "it's John's zork's",
+      );
+    });
+  });
 }

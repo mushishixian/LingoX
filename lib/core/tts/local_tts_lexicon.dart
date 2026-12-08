@@ -135,3 +135,55 @@ String expandUnknownAcronyms(String text, Set<String> keys) {
     return letters.join(' ');
   });
 }
+
+final _contractionPattern = RegExp(r"\b([A-Za-z]+)['’](s|re|ve|ll|d|m)\b");
+
+/// Words whose `'s` means `is` ("what's" → "what is"). Other words are left
+/// alone: there `'s` is usually a possessive ("John's").
+const _isContractionBases = {
+  'what',
+  'that',
+  'how',
+  'where',
+  'here',
+  'when',
+  'why',
+  'who',
+  'there',
+  'it',
+  'he',
+  'she',
+  'this',
+  'everything',
+  'nothing',
+  'something',
+  'everyone',
+  'someone',
+  'nobody',
+  'somebody',
+  'everybody',
+};
+
+/// Spells out contractions missing from [keys] whose base word is known, so
+/// the offline voice can read them: `what's` → `what is`, `there're` →
+/// `there are`, `could've` → `could have`, and `'ll` / `'d` / `'m` likewise.
+/// Contractions in [keys] are kept as they are.
+String expandUnknownContractions(String text, Set<String> keys) {
+  return text.replaceAllMapped(_contractionPattern, (m) {
+    final whole = m[0]!;
+    final base = m[1]!;
+    final lowerBase = base.toLowerCase();
+    if (keys.contains(whole.toLowerCase().replaceAll('’', "'"))) return whole;
+    if (!keys.contains(lowerBase)) return whole;
+    final full = switch (m[2]!.toLowerCase()) {
+      's' => _isContractionBases.contains(lowerBase) ? 'is' : null,
+      're' => 'are',
+      've' => 'have',
+      'll' => 'will',
+      'd' => 'would',
+      'm' => 'am',
+      _ => null,
+    };
+    return full == null ? whole : '$base $full';
+  });
+}

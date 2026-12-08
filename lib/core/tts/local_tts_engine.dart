@@ -58,7 +58,15 @@ class LocalTtsSynthResult {
 
 /// Turns text into a WAV file with a local model. Implementations never throw.
 abstract interface class LocalTtsSynth {
-  Future<LocalTtsSynthResult> synthesize(LocalTtsRequest r, String outPath);
+  /// Writes the speech for [r] to [outPath]. A [background] request (prefetch)
+  /// waits until no other request is queued; a repeat for the same [outPath]
+  /// joins the queued or running one, and a foreground repeat moves a
+  /// background one ahead.
+  Future<LocalTtsSynthResult> synthesize(
+    LocalTtsRequest r,
+    String outPath, {
+    bool background = false,
+  });
 
   /// Loads the model for [r] if needed and runs one throwaway generation so
   /// the runtime is warm. Returns at once when that model is already loaded.
@@ -72,9 +80,24 @@ abstract interface class LocalTtsSynth {
 /// How long the worker may sit idle before its model is freed.
 const kLocalTtsIdleUnload = Duration(minutes: 3);
 
+/// Silence in milliseconds prepended to every synthesized clip. Audio devices
+/// (especially Bluetooth) swallow the first 100 to 300 ms of playback, so this
+/// keeps the first word from being clipped. Part of [localTtsCacheKey].
+const kLocalTtsLeadInMs = 200;
+
+/// One queued unit of worker work (see [SherpaLocalTts]).
+class _LocalTtsJob {
+  _LocalTtsJob(this.run, {required this.background});
+
+  final Future<Object?> Function() run;
+  bool background;
+  final Completer<Object?> done = Completer<Object?>();
+}
+
 /// Synthesizes with sherpa-onnx in a long-lived worker isolate. The worker is
 /// spawned on the first request and unloaded after [idleTimeout] without one.
-/// Requests run one at a time.
+/// Requests run one at a time: foreground requests (speech the user asked
+/// for) before background ones (prefetch), each in arrival order.
 class SherpaLocalTts implements LocalTtsSynth {
   SherpaLocalTts({this.idleTimeout = kLocalTtsIdleUnload});
 
@@ -89,28 +112,68 @@ class SherpaLocalTts implements LocalTtsSynth {
   int _seq = 0;
   Timer? _idle;
 
-  /// Requests are queued here so only one is in flight at a time.
-  Future<void> _chain = Future<void>.value();
+  /// Work waiting for the worker; [_pump] runs it one job at a time.
+  final List<_LocalTtsJob> _queue = [];
+  bool _pumping = false;
+
+  /// Queued or running syntheses by output path.
+  final Map<String, _LocalTtsJob> _byPath = {};
 
   @override
-  Future<LocalTtsSynthResult> synthesize(LocalTtsRequest r, String outPath) {
-    final run = _chain.then((_) => _synthesizeNow(r, outPath));
-    _chain = run.then<void>((_) {}, onError: (_) {});
-    return run;
+  Future<LocalTtsSynthResult> synthesize(
+    LocalTtsRequest r,
+    String outPath, {
+    bool background = false,
+  }) {
+    var job = _byPath[outPath];
+    if (job == null) {
+      final created = _LocalTtsJob(
+        () => _synthesizeNow(r, outPath),
+        background: background,
+      );
+      job = created;
+      _byPath[outPath] = created;
+      created.done.future.then<void>(
+        (_) => _byPath.remove(outPath),
+        onError: (_) => _byPath.remove(outPath),
+      );
+      _enqueue(created);
+    } else if (!background) {
+      job.background = false;
+    }
+    return job.done.future.then((v) => v as LocalTtsSynthResult);
   }
 
   @override
-  Future<void> warmUp(LocalTtsRequest r) {
-    final run = _chain.then((_) => _warmNow(r));
-    _chain = run.then<void>((_) {}, onError: (_) {});
-    return run;
-  }
+  Future<void> warmUp(LocalTtsRequest r) =>
+      _enqueue(_LocalTtsJob(() => _warmNow(r), background: false));
 
   @override
-  Future<void> unload() {
-    final run = _chain.then((_) => _unloadNow());
-    _chain = run.then<void>((_) {}, onError: (_) {});
-    return run;
+  Future<void> unload() =>
+      _enqueue(_LocalTtsJob(_unloadNow, background: false));
+
+  Future<Object?> _enqueue(_LocalTtsJob job) {
+    _queue.add(job);
+    unawaited(_pump());
+    return job.done.future;
+  }
+
+  Future<void> _pump() async {
+    if (_pumping) return;
+    _pumping = true;
+    try {
+      while (_queue.isNotEmpty) {
+        final first = _queue.indexWhere((j) => !j.background);
+        final job = _queue.removeAt(first < 0 ? 0 : first);
+        try {
+          job.done.complete(await job.run());
+        } catch (e, st) {
+          job.done.completeError(e, st);
+        }
+      }
+    } finally {
+      _pumping = false;
+    }
   }
 
   /// The model fields every worker request needs, for [r].
@@ -118,6 +181,7 @@ class SherpaLocalTts implements LocalTtsSynth {
     'kind': r.model.kind,
     'dir': r.modelDir,
     'lexicon': r.model.lexiconFor(r.voice.accent),
+    'accent': r.voice.accent,
     'formsTsv': r.formsTsv,
     'sid': r.voice.sid,
     'speed': r.speed,
@@ -132,11 +196,7 @@ class SherpaLocalTts implements LocalTtsSynth {
       final id = ++_seq;
       final reply = Completer<Map<Object?, Object?>>();
       _pending[id] = reply;
-      inbox.send(<String, Object?>{
-        'id': id,
-        'op': 'warm',
-        ..._modelFields(r),
-      });
+      inbox.send(<String, Object?>{'id': id, 'op': 'warm', ..._modelFields(r)});
       await reply.future;
     } catch (_) {
       // Best effort: the first real request loads the model instead.
@@ -321,7 +381,7 @@ class _LocalTtsWorker {
   }
 
   String _keyOf(Map<String, Object?> m) =>
-      '${m['kind']}|${m['dir']}|${m['lexicon']}';
+      '${m['kind']}|${m['dir']}|${m['lexicon']}|${m['accent']}';
 
   /// Loads the model named by [m] unless it is already the loaded one.
   Future<void> _warm(Map<String, Object?> m) async {
@@ -344,9 +404,18 @@ class _LocalTtsWorker {
     final key = _keyOf(m);
     if (_key != key) {
       _free();
-      final lexiconPath = lexiconFile.isEmpty
-          ? ''
-          : p.join(dir, lexiconFile);
+      // espeak-ng reads every word the lexicon lacks. Packages since r2 ship
+      // it; without it the native code may abort, so refuse to load.
+      final dataDir = p.join(dir, 'espeak-ng-data');
+      if (!Directory(dataDir).existsSync()) {
+        throw StateError(
+          'the model has no espeak-ng-data; download the voice again',
+        );
+      }
+      // espeak-ng voice names: 'en' is British English ('en-gb' does not
+      // exist in this espeak-ng-data and makes every sentence silent).
+      final espeakLang = m['accent'] == 'en-GB' ? 'en' : 'en-us';
+      final lexiconPath = lexiconFile.isEmpty ? '' : p.join(dir, lexiconFile);
       final baseEntries = lexiconPath.isEmpty
           ? <String, String>{}
           : parseLexiconEntries(await File(lexiconPath).readAsString());
@@ -393,7 +462,9 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
+              dataDir: dataDir,
               lexicon: effectiveLexicon,
+              lang: espeakLang,
             ),
             numThreads: threads,
             debug: false,
@@ -404,7 +475,8 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
-              lexicon: effectiveLexicon,
+              // KittenTTS takes no lexicon here: espeak-ng phonemizes it all.
+              dataDir: dataDir,
             ),
             numThreads: threads,
             debug: false,
@@ -412,9 +484,9 @@ class _LocalTtsWorker {
         default:
           throw ArgumentError('unknown local TTS kind "$kind"');
       }
-      _tts = sherpa.OfflineTts(
-        sherpa.OfflineTtsConfig(model: model, maxNumSentences: 1),
-      );
+      // One sentence per batch is the default (1.13.8 spells the option
+      // maxNumSenetences).
+      _tts = sherpa.OfflineTts(sherpa.OfflineTtsConfig(model: model));
       _keys = keys;
       _key = key;
     }
@@ -423,12 +495,11 @@ class _LocalTtsWorker {
   Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
     await _ensureLoaded(m);
 
-    final text = expandUnknownAcronyms(
-      normalizeForLocalTts(m['text'] as String),
+    final text = expandUnknownContractions(
+      expandUnknownAcronyms(normalizeForLocalTts(m['text'] as String), _keys),
       _keys,
     );
-    final unknown = unknownLexiconWords(text, _keys);
-    if (unknown.isNotEmpty) return {'unknown': unknown};
+    // No unknown-word check: espeak-ng reads words the lexicon lacks.
 
     final audio = _tts!.generateWithConfig(
       text: text,
@@ -442,11 +513,12 @@ class _LocalTtsWorker {
     final outPath = m['outPath'] as String;
     if (await File(outPath).exists()) return {'path': outPath};
 
+    final leadIn = audio.sampleRate * kLocalTtsLeadInMs ~/ 1000;
+    final samples = Float32List(leadIn + audio.samples.length)
+      ..setRange(leadIn, leadIn + audio.samples.length, audio.samples);
+
     final tmp = File('$outPath.${DateTime.now().microsecondsSinceEpoch}.tmp');
-    await tmp.writeAsBytes(
-      encodeWav16(audio.samples, audio.sampleRate),
-      flush: true,
-    );
+    await tmp.writeAsBytes(encodeWav16(samples, audio.sampleRate), flush: true);
     try {
       await tmp.rename(outPath);
     } on FileSystemException {
@@ -506,12 +578,13 @@ Uint8List encodeWav16(Float32List samples, int sampleRate) {
 }
 
 /// Stable name for the audio of [r] under the package with [packageSha256].
-/// Changes with the model, package, voice, speed (2 decimals) and the
-/// normalized text.
+/// Changes with the model, package, voice, speed (2 decimals), the normalized
+/// text and the lead-in version, so clips cached without lead-in are not reused.
 String localTtsCacheKey(LocalTtsRequest r, String packageSha256) {
   final raw =
       '${r.model.id}|$packageSha256|${r.voice.id}|'
-      '${r.speed.toStringAsFixed(2)}|${normalizeForLocalTts(r.text)}';
+      '${r.speed.toStringAsFixed(2)}|${normalizeForLocalTts(r.text)}'
+      '|lead$kLocalTtsLeadInMs';
   return sha1.convert(utf8.encode(raw)).toString();
 }
 

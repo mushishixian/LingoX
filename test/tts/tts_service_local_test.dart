@@ -17,11 +17,16 @@ class _FakeBackend implements LocalTtsBackend {
   int warmUps = 0;
   final List<String> prefetched = [];
 
+  /// When set, prepare answers per text (missing text: null).
+  Map<String, String?>? pathsByText;
+
   @override
   Future<String?> prepare(String text, AppSettings settings) {
     prepared.add(text);
     final gate = prepareGate;
     if (gate != null) return gate.future;
+    final byText = pathsByText;
+    if (byText != null) return Future.value(byText[text]);
     return Future.value(path);
   }
 
@@ -126,6 +131,18 @@ void main() {
     expect(backend.plays, isEmpty);
   });
 
+  test('English with a local engine uses the offline voice first', () async {
+    // The offline path runs before the system language check, so the result is
+    // started even though the system engine would be unavailable here.
+    useEngine('kokoro');
+
+    final result = await tts.speak('hello world', language: 'en-GB');
+
+    expect(result, TtsResult.started);
+    expect(backend.prepared, ['hello world']);
+    expect(backend.plays, ['/cache/hello.wav']);
+  });
+
   test('stop during a slow prepare means no playback', () async {
     useEngine('kokoro');
     final gate = Completer<String?>();
@@ -172,15 +189,18 @@ void main() {
     expect(backend.prefetched, ['hello world']);
   });
 
-  test('prefetch skips Chinese text and an explicit non-English language', () async {
-    useEngine('kokoro');
+  test(
+    'prefetch skips Chinese text and an explicit non-English language',
+    () async {
+      useEngine('kokoro');
 
-    tts.prefetch('你好世界');
-    tts.prefetch('hello world', language: 'zh-CN');
-    await _settle();
+      tts.prefetch('你好世界');
+      tts.prefetch('hello world', language: 'zh-CN');
+      await _settle();
 
-    expect(backend.prefetched, isEmpty);
-  });
+      expect(backend.prefetched, isEmpty);
+    },
+  );
 
   test('prefetch does nothing for the system engine', () async {
     useEngine('system');
@@ -202,5 +222,86 @@ void main() {
     expect(backend.prefetched, ['hello world']);
     expect(tts.speaking.value, isNull);
     expect(seen, isEmpty);
+  });
+
+  group('sentence by sentence', () {
+    const text = 'Good morning. How are you today? I am fine, thanks.';
+
+    setUp(() {
+      backend.pathsByText = {
+        'Good morning.': '/c/1.wav',
+        'How are you today?': '/c/2.wav',
+        'I am fine, thanks.': '/c/3.wav',
+      };
+      useEngine('kokoro');
+    });
+
+    test('plays the first sentence before the rest is generated', () async {
+      expect(await tts.speak(text, id: 's'), TtsResult.started);
+      // Only the first sentence was needed to start; the second is generated
+      // while the first plays.
+      await _settle();
+      expect(backend.plays, ['/c/1.wav']);
+      expect(backend.prepared, ['Good morning.', 'How are you today?']);
+      expect(tts.speaking.value, 's');
+
+      backend.playDone!.complete();
+      await _settle();
+      expect(backend.plays, ['/c/1.wav', '/c/2.wav']);
+      expect(backend.prepared.last, 'I am fine, thanks.');
+
+      backend.playDone!.complete();
+      await _settle();
+      backend.playDone!.complete();
+      await _settle();
+      expect(backend.plays, ['/c/1.wav', '/c/2.wav', '/c/3.wav']);
+      expect(tts.speaking.value, isNull);
+    });
+
+    test('stop ends the sentences still to come', () async {
+      await tts.speak(text, id: 's');
+      await _settle();
+      await tts.stop();
+      backend.playDone!.complete();
+      await _settle();
+      expect(backend.plays, ['/c/1.wav']);
+      expect(tts.speaking.value, isNull);
+    });
+
+    test('a replay of the same text does not keep the old run going', () async {
+      await tts.speak(text, id: 's');
+      await _settle();
+      final firstRun = backend.playDone!;
+      await tts.stop();
+      await tts.speak(text, id: 's');
+      firstRun.complete();
+      await _settle();
+      // The new run plays its own first sentence; the old run stopped.
+      expect(backend.plays, ['/c/1.wav', '/c/1.wav']);
+    });
+
+    test(
+      'a later sentence the offline voice cannot read ends offline playback',
+      () async {
+        backend.pathsByText!['How are you today?'] = null;
+        await tts.speak(text, id: 's');
+        await _settle();
+        backend.playDone!.complete();
+        await _settle();
+        // The rest goes to the system voice (unavailable in tests).
+        expect(backend.plays, ['/c/1.wav']);
+        expect(tts.speaking.value, isNull);
+      },
+    );
+
+    test('prefetch asks for each sentence', () async {
+      tts.prefetch(text);
+      await _settle();
+      expect(backend.prefetched, [
+        'Good morning.',
+        'How are you today?',
+        'I am fine, thanks.',
+      ]);
+    });
   });
 }

@@ -203,3 +203,55 @@ bool _isKnown(String word, Set<String> keys) {
       keys.contains('$noDots.') ||
       keys.contains(word.replaceAll('.', ''));
 }
+
+/// A sentence end: `.` `!` `?` `;` (or a full-width one) followed by space,
+/// unless the `.` ends a common abbreviation; or a line break.
+final _sentenceBreak = RegExp(
+  r'(?<=[.!?;。！？；])(?<!\b(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|e\.g|i\.e|No|[ap]\.m)\.)\s+|\s*\n+\s*',
+  caseSensitive: false,
+);
+final _speakable = RegExp(r'[\p{L}\p{N}]', unicode: true);
+
+/// Pieces after the first with fewer words than this join the next piece, so
+/// speech is not chopped into scraps ("Wait..." "what?!").
+const _minPieceWords = 3;
+
+/// Splits [text] into sentences for the offline voice, so the first one can
+/// play while the next is generated. The first sentence stays as it is (short
+/// is good: it plays sooner); a later one with fewer than [_minPieceWords]
+/// words joins the next, and a piece without letters or digits joins the one
+/// before it. Never empty for text with something speakable.
+List<String> splitForLocalTts(String text) {
+  final pieces = <String>[];
+  for (final raw in text.split(_sentenceBreak)) {
+    final piece = raw.trim();
+    if (piece.isEmpty) continue;
+    if (pieces.isNotEmpty && !_speakable.hasMatch(piece)) {
+      pieces[pieces.length - 1] = '${pieces.last} $piece';
+    } else {
+      pieces.add(piece);
+    }
+  }
+  final parts = <String>[];
+  String? carry;
+  for (final piece in pieces) {
+    final joined = carry == null ? piece : '$carry $piece';
+    carry = null;
+    if (parts.isNotEmpty && _wordCount(joined) < _minPieceWords) {
+      carry = joined;
+    } else {
+      parts.add(joined);
+    }
+  }
+  if (carry != null) {
+    if (parts.isEmpty) {
+      parts.add(carry);
+    } else {
+      parts[parts.length - 1] = '${parts.last} $carry';
+    }
+  }
+  return parts;
+}
+
+int _wordCount(String s) =>
+    s.split(RegExp(r'\s+')).where(_speakable.hasMatch).length;

@@ -6,6 +6,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 
 import '../models/models.dart';
 import '../tts/local_tts_backend.dart';
+import '../tts/tts_text.dart';
 
 /// Outcome of [TtsService.speak].
 enum TtsResult { started, stopped, failed, unavailable }
@@ -118,16 +119,27 @@ class TtsService {
     if (spoken.isEmpty) return TtsResult.failed;
 
     await stop();
-    final lang = await _resolveLanguage(
-      language ?? detectLanguage(spoken, _accent),
-    );
+    final requested = language ?? detectLanguage(spoken, _accent);
     final backend = localBackend;
+    // The offline voice never needs the system language check, so try it
+    // first; on Windows that check initializes the system engine and is slow.
     if (backend != null &&
-        lang.startsWith('en') &&
+        requested.startsWith('en') &&
         _settings.ttsEngine != 'system') {
-      final local = await _speakLocal(key, spoken, backend);
+      final local = await _speakLocal(key, spoken, backend, requested);
       if (local != null) return local;
     }
+    return _speakSystem(key, spoken, requested);
+  }
+
+  /// Speaks [spoken] with the system voice in [requested] (or the closest
+  /// available English).
+  Future<TtsResult> _speakSystem(
+    String key,
+    String spoken,
+    String requested,
+  ) async {
+    final lang = await _resolveLanguage(requested);
     if (_useNative) return _speakNative(key, spoken, lang);
     _speaking.value = key;
     try {
@@ -157,8 +169,13 @@ class TtsService {
     }
   }
 
+  /// Bumped by every offline utterance and every [stop]; a playback loop
+  /// whose run number is no longer current ends (see [_playLocal]).
+  int _localRun = 0;
+
   /// Stops the current utterance, if any. Never throws.
   Future<void> stop() async {
+    _localRun++;
     final backend = localBackend;
     if (backend != null) {
       try {
@@ -213,11 +230,14 @@ class TtsService {
     if (spoken.isEmpty) return;
     final lang = language ?? detectLanguage(spoken, _accent);
     if (!lang.startsWith('en')) return;
-    unawaited(
-      Future<void>.sync(
-        () => backend.prefetch(spoken, _settings),
-      ).catchError((Object _) {}),
-    );
+    // Sentence by sentence, the same pieces speak() asks for.
+    for (final part in splitForLocalTts(spoken)) {
+      unawaited(
+        Future<void>.sync(
+          () => backend.prefetch(part, _settings),
+        ).catchError((Object _) {}),
+      );
+    }
   }
 
   /// Installed Android system TTS engine package names. Empty on other
@@ -351,7 +371,9 @@ class TtsService {
   /// English (contains Latin letters and no CJK characters).
   static String? englishForSpeech(String text) {
     final cleaned = cleanText(text);
-    if (cleaned.isEmpty || !_latin.hasMatch(cleaned) || _cjk.hasMatch(cleaned)) {
+    if (cleaned.isEmpty ||
+        !_latin.hasMatch(cleaned) ||
+        _cjk.hasMatch(cleaned)) {
       return null;
     }
     return cleaned;
@@ -410,44 +432,76 @@ class TtsService {
   @visibleForTesting
   void debugUtteranceEnded() => _onUtteranceEnded();
 
-  /// Speaks [spoken] with the offline voice. Returns null when the system voice
-  /// should speak instead; the speaking marker is cleared first in that case.
-  /// Returns [TtsResult.stopped] when the user stopped (or switched to another
-  /// text) while the audio was being prepared.
+  /// Speaks [spoken] with the offline voice, sentence by sentence: the first
+  /// sentence plays as soon as it is generated and each next one is generated
+  /// while the one before plays. Returns null when the offline voice cannot
+  /// read the first sentence, so the system voice should speak instead; the
+  /// speaking marker is cleared first in that case. Returns
+  /// [TtsResult.stopped] when the user stopped (or switched to another text)
+  /// while the audio was being prepared.
   Future<TtsResult?> _speakLocal(
     String key,
     String spoken,
     LocalTtsBackend backend,
+    String requested,
   ) async {
     _speaking.value = key;
-    String? path;
-    try {
-      path = await backend.prepare(spoken, _settings);
-    } catch (_) {
-      path = null;
-    }
-    if (_speaking.value != key) return TtsResult.stopped;
+    final run = ++_localRun;
+    final parts = splitForLocalTts(spoken);
+    if (parts.isEmpty) parts.add(spoken);
+    final path = await _prepareQuietly(backend, parts.first);
+    if (run != _localRun || _speaking.value != key) return TtsResult.stopped;
     if (path == null) {
       _speaking.value = null;
       return null;
     }
-    unawaited(_playLocal(backend, path, key));
+    unawaited(_playLocal(backend, key, run, parts, path, requested));
     return TtsResult.started;
   }
 
-  /// Plays [path] and clears the speaking marker when it ends, unless
-  /// something else is speaking by then.
+  /// [LocalTtsBackend.prepare] that never throws (null on failure).
+  Future<String?> _prepareQuietly(LocalTtsBackend backend, String text) async {
+    try {
+      return await backend.prepare(text, _settings);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Plays [firstPath] (the first of [parts]), then the remaining parts in
+  /// order, generating each while the one before plays. When a later part
+  /// cannot be read offline the system voice reads the rest. Clears the
+  /// speaking marker at the end, unless something else is speaking by then.
   Future<void> _playLocal(
     LocalTtsBackend backend,
-    String path,
     String key,
+    int run,
+    List<String> parts,
+    String firstPath,
+    String requested,
   ) async {
-    try {
-      await backend.play(path);
-    } catch (_) {
-      // Playback failed: the marker is cleared below.
+    bool current() => run == _localRun && _speaking.value == key;
+    var path = firstPath;
+    for (var i = 0; ; i++) {
+      final next = i + 1 < parts.length
+          ? _prepareQuietly(backend, parts[i + 1])
+          : null;
+      try {
+        await backend.play(path);
+      } catch (_) {
+        // Playback failed: go on with the next part.
+      }
+      if (!current() || next == null) break;
+      final nextPath = await next;
+      if (!current()) return;
+      if (nextPath == null) {
+        _speaking.value = null;
+        await _speakSystem(key, parts.sublist(i + 1).join(' '), requested);
+        return;
+      }
+      path = nextPath;
     }
-    if (_speaking.value == key) _speaking.value = null;
+    if (current()) _speaking.value = null;
   }
 
   /// Windows: the native engine picks the voice and reports start, end or

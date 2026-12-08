@@ -284,9 +284,11 @@ if [[ $SKIP_WINDOWS == 0 ]]; then
     --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
     "$ROOT/" "$MIRROR_WSL/"
 
-  # Release build, then Inno Setup with the version and paths as defines.
-  # Paths contain no spaces, so no inner quoting is needed for cmd.exe.
-  WIN_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat build windows --release'
+  # pub get first: the mirror has its own .dart_tool (rsync skips it), and a
+  # build without it can bundle the previous version's native plugin DLLs.
+  # Then the release build, then Inno Setup with the version and paths as
+  # defines. Paths contain no spaces, so no inner quoting is needed for cmd.exe.
+  WIN_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat build windows --release'
   WIN_CMD+=" && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
   log "building Windows release + installer in $MIRROR_WIN (this takes a while)"
   if ! cmd.exe /c "$WIN_CMD"; then

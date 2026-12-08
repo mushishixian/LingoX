@@ -156,4 +156,38 @@ void main() {
       expect(normalizeForLocalTts('It’s ‘fine’'), "It's 'fine'");
     });
   });
+
+  group('splitForLocalTts', () {
+    test('splits sentences and line breaks', () {
+      expect(
+        splitForLocalTts('Hello! This is how I will read English for you.'),
+        ['Hello!', 'This is how I will read English for you.'],
+      );
+      expect(splitForLocalTts('Line one here\nLine two here'), [
+        'Line one here',
+        'Line two here',
+      ]);
+    });
+
+    test('keeps abbreviations, decimals and colons inside a sentence', () {
+      expect(
+        splitForLocalTts(
+          'Mr. Smith came at 3.5 p.m. today. He said: hi there.',
+        ),
+        ['Mr. Smith came at 3.5 p.m. today.', 'He said: hi there.'],
+      );
+    });
+
+    test('a short later piece joins the next one', () {
+      expect(splitForLocalTts('Okay then. Wait... what?! Really now.'), [
+        'Okay then.',
+        'Wait... what?! Really now.',
+      ]);
+    });
+
+    test('a single word stays as it is', () {
+      expect(splitForLocalTts('apple'), ['apple']);
+      expect(splitForLocalTts('  '), isEmpty);
+    });
+  });
 }

@@ -221,10 +221,13 @@ The offline voices (设置 → 本地数据 → 离线语音) download their mod
 
 - Server: `/var/www/lingox/tts/` → `https://pb.mushishixian.space/lingox/tts/<file>.zip`. nginx serves Range requests, so downloads can resume.
 - Files today:
-  - `kokoro-v1_0-int8.zip` (Android, 118 MB)
-  - `kokoro-v1_0-fp32.zip` (Windows, 330 MB)
-  - `kitten-nano-v0_8-int8.zip` (both platforms, 25 MB)
-- Each is a flat zip: `model.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us.txt` (Kokoro also has `lexicon-gb.txt`) and `LICENSE` (Apache-2.0).
+  - `kokoro-v1_0-int8-r2.zip` (Android, 127 MB)
+  - `kokoro-v1_0-fp32-r2.zip` (Windows, 339 MB)
+  - `kitten-nano-v0_8-int8-r2.zip` (both platforms, 34 MB)
+  - The older names without `-r2` are still on the server for builds before 0.1.14; delete them once nobody runs those.
+- Each is a flat zip: `model.onnx`, `voices.bin`, `tokens.txt`, `espeak-ng-data/`, `lexicon-us.txt` (Kokoro also has `lexicon-gb.txt`) and `LICENSE` (Apache-2.0). The `-r2` packages are the first with `espeak-ng-data/`; the engine refuses a model folder without it.
+- **The speech engine is pinned to sherpa-onnx 1.13.8** (`pubspec.yaml`). 2.0.0 removed espeak-ng, which reads every word the lexicons lack (names, brands, typos); with 2.x those words are dropped or the sentence falls back to the system voice. Don't upgrade sherpa-onnx without solving that. espeak-ng is GPL-3.0 and is compiled into the sherpa-onnx library the app ships; the owner accepted that LingoX is distributed under GPL-compatible terms (2026-12-08).
+- espeak-ng voice names: `en-us` for American, `en` for British. `en-gb` does not exist in the packaged data and makes every sentence silent.
 - The bundled manifest `assets/tts/tts_models.json` lists, per platform, the file name, size, sha256 and installed size. The app refuses a file whose sha256 differs, so **a zip on the server must never change under the same name**.
 
 To add or change a model:

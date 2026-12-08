@@ -73,6 +73,9 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
   /// path joins the running one instead of synthesizing twice.
   final Map<String, Future<String?>> _inFlight = {};
 
+  /// Paths in [_inFlight] started as a background prefetch.
+  final Set<String> _inFlightBackground = {};
+
   /// Test seam: when set, [manager] returns this instead of the real one.
   @visibleForTesting
   static LocalTtsModelManager? debugManager;
@@ -139,20 +142,35 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
     return (request: request, sha: model.packageFor(platformKey)!.sha256);
   }
 
+  /// The `tts_cache` folder (created when missing).
+  Future<Directory> _cacheDirectory() async {
+    final dir = Directory(
+      p.join(
+        debugCacheRoot ?? (await getTemporaryDirectory()).path,
+        'tts_cache',
+      ),
+    );
+    await dir.create(recursive: true);
+    return dir;
+  }
+
   @override
-  Future<String?> prepare(String text, AppSettings settings) async {
+  Future<String?> prepare(String text, AppSettings settings) =>
+      _prepare(text, settings, background: false);
+
+  /// [prepare]; a [background] synthesis waits behind foreground ones.
+  Future<String?> _prepare(
+    String text,
+    AppSettings settings, {
+    required bool background,
+  }) async {
+    final sw = Stopwatch()..start();
     try {
       final built = await _buildRequest(text, settings);
       if (built == null) return null;
       final request = built.request;
 
-      final cacheDir = Directory(
-        p.join(
-          debugCacheRoot ?? (await getTemporaryDirectory()).path,
-          'tts_cache',
-        ),
-      );
-      await cacheDir.create(recursive: true);
+      final cacheDir = await _cacheDirectory();
       if (!_pruned) {
         _pruned = true;
         await pruneLocalTtsCache(cacheDir);
@@ -163,19 +181,37 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
         '${localTtsCacheKey(request, built.sha)}.wav',
       );
       final running = _inFlight[path];
-      if (running != null) return await running;
-      if (await File(path).exists()) return path;
+      if (running != null) {
+        // A foreground request for a queued prefetch: asking the synth again
+        // moves that job ahead (it joins it, nothing is synthesized twice).
+        if (!background && _inFlightBackground.remove(path)) {
+          unawaited(_synth.synthesize(request, path).then((_) {}));
+        }
+        return await running;
+      }
+      if (await File(path).exists()) {
+        debugPrint('[tts] prepare cached ${sw.elapsedMilliseconds} ms');
+        return path;
+      }
 
       // Registered before any await, so a concurrent call sees it. The removal
       // runs after completion (whenComplete is always asynchronous).
-      final run = _synthesizeTo(request, path);
+      final run = _synthesizeTo(request, path, background: background);
       _inFlight[path] = run;
+      if (background) _inFlightBackground.add(path);
       unawaited(
         run.whenComplete(() {
-          if (identical(_inFlight[path], run)) _inFlight.remove(path);
+          if (identical(_inFlight[path], run)) {
+            _inFlight.remove(path);
+            _inFlightBackground.remove(path);
+          }
         }),
       );
-      return await run;
+      final result = await run;
+      if (result != null) {
+        debugPrint('[tts] prepare synth ${sw.elapsedMilliseconds} ms');
+      }
+      return result;
     } catch (e) {
       debugPrint('[tts] prepare failed: $e');
       return null;
@@ -183,9 +219,17 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
   }
 
   /// Runs one synthesis into [path]. Never throws; null when it failed.
-  Future<String?> _synthesizeTo(LocalTtsRequest request, String path) async {
+  Future<String?> _synthesizeTo(
+    LocalTtsRequest request,
+    String path, {
+    required bool background,
+  }) async {
     try {
-      final result = await _synth.synthesize(request, path);
+      final result = await _synth.synthesize(
+        request,
+        path,
+        background: background,
+      );
       if (result.ok) return result.path;
       if (result.unknownWords.isNotEmpty) {
         debugPrint(
@@ -207,15 +251,49 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
     try {
       final built = await _buildRequest('Hi.', settings);
       if (built == null) return;
+      final sw = Stopwatch()..start();
       await _synth.warmUp(built.request);
+      debugPrint(
+        '[tts] warm-up ${settings.ttsEngine} ${sw.elapsedMilliseconds} ms',
+      );
+      await _wakeAudio();
     } catch (e) {
       debugPrint('[tts] warm-up failed: $e');
     }
   }
 
+  /// On desktop, plays a short silent clip (when nothing is playing) so the
+  /// audio output is initialized before the first sentence. Not used on
+  /// phones, where playing would take audio focus from the user's music.
+  /// Never throws.
+  Future<void> _wakeAudio() async {
+    try {
+      final platform = defaultTargetPlatform;
+      final desktop =
+          platform == TargetPlatform.windows ||
+          platform == TargetPlatform.linux ||
+          platform == TargetPlatform.macOS;
+      if (!desktop || _playing != null) return;
+
+      final file = File(p.join((await _cacheDirectory()).path, 'silence.wav'));
+      if (!await file.exists()) {
+        await file.writeAsBytes(
+          encodeWav16(Float32List(24000 * 300 ~/ 1000), 24000),
+          flush: true,
+        );
+      }
+      final sw = Stopwatch()..start();
+      final player = _player ??= _createPlayer();
+      await player.play(DeviceFileSource(file.path));
+      debugPrint('[tts] audio warm-up ${sw.elapsedMilliseconds} ms');
+    } catch (e) {
+      debugPrint('[tts] audio warm-up failed: $e');
+    }
+  }
+
   @override
   Future<void> prefetch(String text, AppSettings settings) async {
-    await prepare(text, settings);
+    await _prepare(text, settings, background: true);
   }
 
   /// Same as [prepare]; the settings screen's 试听 (listen) button uses it.
@@ -229,7 +307,9 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
     final done = Completer<void>();
     _playing = done;
     try {
+      final sw = Stopwatch()..start();
       await player.play(DeviceFileSource(path));
+      debugPrint('[tts] play started ${sw.elapsedMilliseconds} ms');
     } catch (e) {
       debugPrint('[tts] playback failed: $e');
       _completePlayback(done);

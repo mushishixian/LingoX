@@ -47,15 +47,18 @@ LocalTtsCatalog _catalog() {
 /// Synthesis that waits for [gate] and counts the calls. Writes no file.
 class _GateSynth implements LocalTtsSynth {
   int calls = 0;
+  final List<bool> backgroundFlags = [];
   final Completer<void> started = Completer<void>();
   final Completer<void> gate = Completer<void>();
 
   @override
   Future<LocalTtsSynthResult> synthesize(
     LocalTtsRequest r,
-    String outPath,
-  ) async {
+    String outPath, {
+    bool background = false,
+  }) async {
     calls++;
+    backgroundFlags.add(background);
     if (!started.isCompleted) started.complete();
     await gate.future;
     return LocalTtsSynthResult(path: outPath);
@@ -89,7 +92,11 @@ void main() {
         TargetPlatform.macOS,
         TargetPlatform.linux,
       ]) {
-        expect(localTtsIdleUnloadFor(p), const Duration(minutes: 15), reason: '$p');
+        expect(
+          localTtsIdleUnloadFor(p),
+          const Duration(minutes: 15),
+          reason: '$p',
+        );
       }
     });
   });
@@ -145,5 +152,25 @@ void main() {
       await backend.prepare('hello world', settings);
       expect(synth.calls, 2);
     });
+
+    test(
+      'a press for a queued prefetch asks the synth to run it first',
+      () async {
+        final synth = _GateSynth();
+        final backend = DefaultLocalTtsBackend(synth: synth);
+        const settings = AppSettings(ttsEngine: 'kokoro');
+
+        final prefetch = backend.prefetch('hello world', settings);
+        await synth.started.future;
+        final press = backend.prepare('hello world', settings);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        synth.gate.complete();
+        await prefetch;
+        expect(await press, isNotNull);
+        // The real synth joins the second call to the first job and moves it
+        // ahead of other background work.
+        expect(synth.backgroundFlags, [true, false]);
+      },
+    );
   });
 }
