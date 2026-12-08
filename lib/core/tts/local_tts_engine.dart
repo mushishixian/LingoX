@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
 
 import 'local_tts_catalog.dart';
+import 'local_tts_lexicon.dart';
 import 'tts_text.dart';
 
 /// One sentence to synthesize with an installed model.
@@ -20,6 +21,7 @@ class LocalTtsRequest {
     required this.modelDir,
     required this.text,
     required this.speed,
+    this.formsTsv = '',
   });
 
   final LocalTtsModel model;
@@ -31,6 +33,10 @@ class LocalTtsRequest {
 
   /// Speaking speed multiplier, 1.0 is normal.
   final double speed;
+
+  /// Optional ECDICT inflection table (`assets/dict/ecdict_forms.tsv`) used to
+  /// synthesize missing inflected forms into a supplemental lexicon.
+  final String formsTsv;
 }
 
 /// Outcome of [LocalTtsSynth.synthesize]. Exactly one of these holds:
@@ -112,6 +118,7 @@ class SherpaLocalTts implements LocalTtsSynth {
         'kind': r.model.kind,
         'dir': r.modelDir,
         'lexicon': r.model.lexiconFor(r.voice.accent),
+        'formsTsv': r.formsTsv,
         'sid': r.voice.sid,
         'speed': r.speed,
         'text': r.text,
@@ -245,19 +252,11 @@ void _workerMain(SendPort events) {
   });
 }
 
-/// Returns `<modelDir>/espeak-ng-data` when present on disk, or `''` for
-/// older installs packaged without espeak-ng phonemizer data.
-String resolveLocalTtsDataDir(String modelDir) {
-  final dir = Directory(p.join(modelDir, 'espeak-ng-data'));
-  return dir.existsSync() ? dir.path : '';
-}
-
 /// Worker-side state: one loaded model and its lexicon keys.
 class _LocalTtsWorker {
   sherpa.OfflineTts? _tts;
   String? _key;
   Set<String> _keys = {};
-  bool _hasDataDir = false;
 
   Future<Map<Object?, Object?>> handle(Map<String, Object?> m) async {
     final id = m['id'];
@@ -277,24 +276,55 @@ class _LocalTtsWorker {
     _tts = null;
     _key = null;
     _keys = {};
-    _hasDataDir = false;
   }
 
   Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
     final kind = m['kind'] as String;
     final dir = m['dir'] as String;
     final lexiconFile = m['lexicon'] as String;
-    final dataDir = resolveLocalTtsDataDir(dir);
-    final hasDataDir = dataDir.isNotEmpty;
-    final key = '$kind|$dir|$lexiconFile|$dataDir';
+    final key = '$kind|$dir|$lexiconFile';
     if (_key != key) {
       _free();
       final lexiconPath = lexiconFile.isEmpty
           ? ''
           : p.join(dir, lexiconFile);
-      final keys = (!hasDataDir && lexiconPath.isNotEmpty)
-          ? parseLexiconKeys(await File(lexiconPath).readAsString())
-          : <String>{};
+      final baseEntries = lexiconPath.isEmpty
+          ? <String, String>{}
+          : parseLexiconEntries(await File(lexiconPath).readAsString());
+      final keys = baseEntries.keys.toSet();
+      var effectiveLexicon = lexiconPath;
+
+      if (lexiconPath.isNotEmpty && !lexiconPath.contains(',')) {
+        final extraPath = '$lexiconPath.extra.v1.txt';
+        final extraFile = File(extraPath);
+        if (!await extraFile.exists()) {
+          final formsTsv = (m['formsTsv'] as String?) ?? '';
+          if (formsTsv.isNotEmpty) {
+            final extraContent = buildExtraLexiconContent(
+              baseLexicon: baseEntries,
+              ecdictFormsTsv: formsTsv,
+              isBritish: lexiconFile.contains('-gb'),
+              pipeSeparated: kind == 'kitten',
+            );
+            final tmpExtra = File(
+              '$extraPath.${DateTime.now().microsecondsSinceEpoch}.tmp',
+            );
+            try {
+              await tmpExtra.writeAsString(extraContent, flush: true);
+              await tmpExtra.rename(extraPath);
+            } catch (_) {
+              try {
+                if (await tmpExtra.exists()) await tmpExtra.delete();
+              } catch (_) {}
+            }
+          }
+        }
+        if (await extraFile.exists() && !extraPath.contains(',')) {
+          keys.addAll(parseLexiconKeys(await extraFile.readAsString()));
+          effectiveLexicon = '$lexiconPath,$extraPath';
+        }
+      }
+
       final threads = m['threads'] as int;
       final sherpa.OfflineTtsModelConfig model;
       switch (kind) {
@@ -304,8 +334,7 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
-              dataDir: dataDir,
-              lexicon: lexiconPath,
+              lexicon: effectiveLexicon,
             ),
             numThreads: threads,
             debug: false,
@@ -316,8 +345,7 @@ class _LocalTtsWorker {
               model: p.join(dir, 'model.onnx'),
               voices: p.join(dir, 'voices.bin'),
               tokens: p.join(dir, 'tokens.txt'),
-              dataDir: dataDir,
-              lexicon: lexiconPath,
+              lexicon: effectiveLexicon,
             ),
             numThreads: threads,
             debug: false,
@@ -329,15 +357,15 @@ class _LocalTtsWorker {
         sherpa.OfflineTtsConfig(model: model, maxNumSentences: 1),
       );
       _keys = keys;
-      _hasDataDir = hasDataDir;
       _key = key;
     }
 
-    final text = normalizeForLocalTts(m['text'] as String);
-    if (!_hasDataDir) {
-      final unknown = unknownLexiconWords(text, _keys);
-      if (unknown.isNotEmpty) return {'unknown': unknown};
-    }
+    final text = expandUnknownAcronyms(
+      normalizeForLocalTts(m['text'] as String),
+      _keys,
+    );
+    final unknown = unknownLexiconWords(text, _keys);
+    if (unknown.isNotEmpty) return {'unknown': unknown};
 
     final audio = _tts!.generateWithConfig(
       text: text,

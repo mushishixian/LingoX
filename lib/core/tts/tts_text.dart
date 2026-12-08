@@ -36,11 +36,12 @@ final _numberPattern = RegExp(
   r'(?<![\w.])(\$)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(st|nd|rd|th|%)?(?!\w)',
 );
 
-/// Spells out numbers so the engines can say them. Other text is unchanged.
-String normalizeForLocalTts(String text) => text.replaceAllMapped(
-  _numberPattern,
-  (m) => _replaceNumber(m) ?? m[0]!,
-);
+/// Spells out numbers so the engines can say them, and normalizes curly
+/// apostrophes so contractions match ASCII lexicon entries.
+String normalizeForLocalTts(String text) => text
+    .replaceAll('\u2019', "'")
+    .replaceAll('\u2018', "'")
+    .replaceAllMapped(_numberPattern, (m) => _replaceNumber(m) ?? m[0]!);
 
 /// The replacement for one number match, or null to leave it as written.
 String? _replaceNumber(Match m) {

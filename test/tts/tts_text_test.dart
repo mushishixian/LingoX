@@ -151,5 +151,9 @@ void main() {
       expect(unknownLexiconWords('Dr. Who', {'dr', 'who'}), isEmpty);
       expect(unknownLexiconWords('Dr. Who', {'dr.', 'who'}), isEmpty);
     });
+
+    test('normalizeForLocalTts converts curly apostrophes to ASCII', () {
+      expect(normalizeForLocalTts('It’s ‘fine’'), "It's 'fine'");
+    });
   });
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -36,6 +37,7 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
 
   final LocalTtsSynth _synth;
   Future<LocalTtsModelManager>? _manager;
+  Future<String>? _formsTsv;
   bool _pruned = false;
   AudioPlayer? _player;
   Completer<void>? _playing;
@@ -64,6 +66,10 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
     return m;
   }
 
+  Future<String> _loadFormsTsv() => _formsTsv ??= rootBundle
+      .loadString('assets/dict/ecdict_forms.tsv')
+      .catchError((Object _) => '');
+
   @override
   Future<String?> prepare(String text, AppSettings settings) async {
     try {
@@ -81,12 +87,14 @@ class DefaultLocalTtsBackend implements LocalTtsBackend {
       final voice = model.voiceOrDefault(
         engine == 'kokoro' ? settings.ttsKokoroVoice : settings.ttsKittenVoice,
       );
+      final formsTsv = await _loadFormsTsv();
       final request = LocalTtsRequest(
         model: model,
         voice: voice,
         modelDir: dir.path,
         text: text,
         speed: settings.ttsSpeed.clamp(0.5, 1.5).toDouble(),
+        formsTsv: formsTsv,
       );
       final sha = model.packageFor(platformKey)!.sha256;
 
