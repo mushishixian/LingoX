@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/tts/local_tts_backend.dart';
+import 'package:lingox/core/tts/local_tts_catalog.dart';
+import 'package:lingox/core/tts/local_tts_models.dart';
 import 'package:lingox/core/update/changelog_sheet.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/storage/local_data.dart';
@@ -33,6 +36,7 @@ import 'package:lingox/core/update/update_sheet.dart';
 part 'anki_settings_section.dart';
 part 'pocketbase_settings_section.dart';
 part 'local_data_settings_section.dart';
+part 'offline_voice_section.dart';
 
 class _AiPreset {
   final String label;
@@ -3110,6 +3114,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   List<Widget> _storageCards(BuildContext context) => [
     _LocalDataSection(controller: widget.controller),
+    if (localTtsPlatformKey() != null)
+      _OfflineVoiceSection(controller: widget.controller),
   ];
 }
 

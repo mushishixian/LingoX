@@ -1,0 +1,426 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:sherpa_onnx/sherpa_onnx.dart' as sherpa;
+
+import 'local_tts_catalog.dart';
+import 'tts_text.dart';
+
+/// One sentence to synthesize with an installed model.
+class LocalTtsRequest {
+  const LocalTtsRequest({
+    required this.model,
+    required this.voice,
+    required this.modelDir,
+    required this.text,
+    required this.speed,
+  });
+
+  final LocalTtsModel model;
+  final LocalTtsVoice voice;
+
+  /// Folder of the installed model (model.onnx, voices.bin, tokens.txt, ...).
+  final String modelDir;
+  final String text;
+
+  /// Speaking speed multiplier, 1.0 is normal.
+  final double speed;
+}
+
+/// Outcome of [LocalTtsSynth.synthesize]. Exactly one of these holds:
+/// [path] is set (the WAV was written), [unknownWords] is not empty (nothing
+/// was generated because the lexicon lacks words), or [error] is set.
+class LocalTtsSynthResult {
+  const LocalTtsSynthResult({
+    this.path,
+    this.unknownWords = const [],
+    this.error,
+  });
+
+  final String? path;
+  final List<String> unknownWords;
+  final String? error;
+
+  bool get ok => path != null;
+}
+
+/// Turns text into a WAV file with a local model. Implementations never throw.
+abstract interface class LocalTtsSynth {
+  Future<LocalTtsSynthResult> synthesize(LocalTtsRequest r, String outPath);
+
+  /// Frees the model and any worker it runs in. The next call reloads it.
+  Future<void> unload();
+}
+
+/// How long the worker may sit idle before its model is freed.
+const kLocalTtsIdleUnload = Duration(minutes: 3);
+
+/// Synthesizes with sherpa-onnx in a long-lived worker isolate. The worker is
+/// spawned on the first request and unloaded after [idleTimeout] without one.
+/// Requests run one at a time.
+class SherpaLocalTts implements LocalTtsSynth {
+  SherpaLocalTts({this.idleTimeout = kLocalTtsIdleUnload});
+
+  final Duration idleTimeout;
+
+  Isolate? _isolate;
+  ReceivePort? _recv;
+  SendPort? _inbox;
+  Completer<SendPort>? _ready;
+  Future<SendPort>? _starting;
+  final Map<int, Completer<Map<Object?, Object?>>> _pending = {};
+  int _seq = 0;
+  Timer? _idle;
+
+  /// Requests are queued here so only one is in flight at a time.
+  Future<void> _chain = Future<void>.value();
+
+  @override
+  Future<LocalTtsSynthResult> synthesize(LocalTtsRequest r, String outPath) {
+    final run = _chain.then((_) => _synthesizeNow(r, outPath));
+    _chain = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  @override
+  Future<void> unload() {
+    final run = _chain.then((_) => _unloadNow());
+    _chain = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<LocalTtsSynthResult> _synthesizeNow(
+    LocalTtsRequest r,
+    String outPath,
+  ) async {
+    _idle?.cancel();
+    _idle = null;
+    try {
+      final inbox = await _workerInbox();
+      final id = ++_seq;
+      final reply = Completer<Map<Object?, Object?>>();
+      _pending[id] = reply;
+      inbox.send(<String, Object?>{
+        'id': id,
+        'op': 'synth',
+        'kind': r.model.kind,
+        'dir': r.modelDir,
+        'lexicon': r.model.lexiconFor(r.voice.accent),
+        'sid': r.voice.sid,
+        'speed': r.speed,
+        'text': r.text,
+        'outPath': outPath,
+        'threads': math.min(4, Platform.numberOfProcessors),
+      });
+      final msg = await reply.future;
+      final error = msg['error'];
+      if (error is String) return LocalTtsSynthResult(error: error);
+      final unknown = msg['unknown'];
+      if (unknown is List) {
+        return LocalTtsSynthResult(
+          unknownWords: [for (final w in unknown) '$w'],
+        );
+      }
+      return LocalTtsSynthResult(path: msg['path'] as String?);
+    } catch (e) {
+      return LocalTtsSynthResult(error: '$e');
+    } finally {
+      _armIdle();
+    }
+  }
+
+  Future<void> _unloadNow() async {
+    _idle?.cancel();
+    _idle = null;
+    final inbox = _inbox;
+    if (inbox != null) {
+      final id = ++_seq;
+      final reply = Completer<Map<Object?, Object?>>();
+      _pending[id] = reply;
+      inbox.send(<String, Object?>{'id': id, 'op': 'unload'});
+      try {
+        await reply.future.timeout(const Duration(seconds: 2));
+      } catch (_) {
+        // The worker is stuck or gone: killing it below frees its memory.
+      }
+    }
+    _isolate?.kill(priority: Isolate.immediate);
+    _onWorkerGone();
+  }
+
+  void _armIdle() {
+    _idle?.cancel();
+    _idle = Timer(idleTimeout, () => unawaited(unload()));
+  }
+
+  Future<SendPort> _workerInbox() {
+    final inbox = _inbox;
+    if (inbox != null) return Future<SendPort>.value(inbox);
+    return _starting ??= _spawn();
+  }
+
+  Future<SendPort> _spawn() async {
+    final recv = ReceivePort();
+    _recv = recv;
+    final ready = Completer<SendPort>();
+    _ready = ready;
+    recv.listen((Object? msg) {
+      if (msg is SendPort) {
+        _inbox = msg;
+        if (!ready.isCompleted) ready.complete(msg);
+      } else if (msg is Map<Object?, Object?>) {
+        _onReply(msg);
+      } else if (msg == null) {
+        _onWorkerGone();
+      }
+    });
+    try {
+      _isolate = await Isolate.spawn(
+        _workerMain,
+        recv.sendPort,
+        onExit: recv.sendPort,
+        debugName: 'local-tts',
+      );
+      return await ready.future;
+    } catch (_) {
+      _onWorkerGone();
+      rethrow;
+    } finally {
+      _starting = null;
+    }
+  }
+
+  void _onReply(Map<Object?, Object?> msg) {
+    final id = msg['id'];
+    if (id is! int) return;
+    _pending.remove(id)?.complete(msg);
+  }
+
+  /// The worker exited or was killed: fail what it still owed us and forget it.
+  void _onWorkerGone() {
+    for (final c in _pending.values) {
+      if (!c.isCompleted) {
+        c.complete(<Object?, Object?>{'error': 'local TTS worker stopped'});
+      }
+    }
+    _pending.clear();
+    final ready = _ready;
+    if (ready != null && !ready.isCompleted) {
+      ready.completeError(StateError('local TTS worker stopped'));
+    }
+    _ready = null;
+    _isolate = null;
+    _inbox = null;
+    _starting = null;
+    _recv?.close();
+    _recv = null;
+  }
+}
+
+/// Entry point of the worker isolate. Messages are handled one at a time.
+void _workerMain(SendPort events) {
+  // A missing or broken native library must not kill the worker silently:
+  // every request then answers with the load error.
+  String? initError;
+  try {
+    sherpa.initBindings();
+  } catch (e) {
+    initError = 'sherpa-onnx failed to load: $e';
+  }
+  final inbox = ReceivePort();
+  events.send(inbox.sendPort);
+  final worker = _LocalTtsWorker();
+  inbox.listen((Object? msg) async {
+    final m = (msg as Map).cast<String, Object?>();
+    final reply = initError == null
+        ? await worker.handle(m)
+        : <Object?, Object?>{'id': m['id'], 'error': initError};
+    events.send(reply);
+  });
+}
+
+/// Worker-side state: one loaded model and its lexicon keys.
+class _LocalTtsWorker {
+  sherpa.OfflineTts? _tts;
+  String? _key;
+  Set<String> _keys = {};
+
+  Future<Map<Object?, Object?>> handle(Map<String, Object?> m) async {
+    final id = m['id'];
+    try {
+      if (m['op'] == 'unload') {
+        _free();
+        return {'id': id};
+      }
+      return {'id': id, ...await _synth(m)};
+    } catch (e) {
+      return {'id': id, 'error': '$e'};
+    }
+  }
+
+  void _free() {
+    _tts?.free();
+    _tts = null;
+    _key = null;
+    _keys = {};
+  }
+
+  Future<Map<String, Object?>> _synth(Map<String, Object?> m) async {
+    final kind = m['kind'] as String;
+    final dir = m['dir'] as String;
+    final lexiconFile = m['lexicon'] as String;
+    final key = '$kind|$dir|$lexiconFile';
+    if (_key != key) {
+      _free();
+      final lexiconPath = lexiconFile.isEmpty
+          ? ''
+          : p.join(dir, lexiconFile);
+      final keys = lexiconPath.isEmpty
+          ? <String>{}
+          : parseLexiconKeys(await File(lexiconPath).readAsString());
+      final threads = m['threads'] as int;
+      final sherpa.OfflineTtsModelConfig model;
+      switch (kind) {
+        case 'kokoro':
+          model = sherpa.OfflineTtsModelConfig(
+            kokoro: sherpa.OfflineTtsKokoroModelConfig(
+              model: p.join(dir, 'model.onnx'),
+              voices: p.join(dir, 'voices.bin'),
+              tokens: p.join(dir, 'tokens.txt'),
+              lexicon: lexiconPath,
+            ),
+            numThreads: threads,
+            debug: false,
+          );
+        case 'kitten':
+          model = sherpa.OfflineTtsModelConfig(
+            kitten: sherpa.OfflineTtsKittenModelConfig(
+              model: p.join(dir, 'model.onnx'),
+              voices: p.join(dir, 'voices.bin'),
+              tokens: p.join(dir, 'tokens.txt'),
+              lexicon: lexiconPath,
+            ),
+            numThreads: threads,
+            debug: false,
+          );
+        default:
+          throw ArgumentError('unknown local TTS kind "$kind"');
+      }
+      _tts = sherpa.OfflineTts(
+        sherpa.OfflineTtsConfig(model: model, maxNumSentences: 1),
+      );
+      _keys = keys;
+      _key = key;
+    }
+
+    final text = normalizeForLocalTts(m['text'] as String);
+    final unknown = unknownLexiconWords(text, _keys);
+    if (unknown.isNotEmpty) return {'unknown': unknown};
+
+    final audio = _tts!.generateWithConfig(
+      text: text,
+      config: sherpa.OfflineTtsGenerationConfig(
+        sid: m['sid'] as int,
+        speed: (m['speed'] as num).toDouble(),
+      ),
+    );
+    if (audio.samples.isEmpty) return {'error': 'no audio was generated'};
+
+    final outPath = m['outPath'] as String;
+    final tmp = File('$outPath.tmp');
+    await tmp.writeAsBytes(
+      encodeWav16(audio.samples, audio.sampleRate),
+      flush: true,
+    );
+    await tmp.rename(outPath);
+    return {'path': outPath};
+  }
+}
+
+/// A 16-bit PCM mono WAV file for [samples] at [sampleRate]. Samples outside
+/// [-1, 1] are clamped; NaN becomes silence.
+Uint8List encodeWav16(Float32List samples, int sampleRate) {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const bytesPerSample = bitsPerSample ~/ 8;
+  final dataLength = samples.length * bytesPerSample;
+  final out = ByteData(44 + dataLength);
+
+  void ascii(int offset, String s) {
+    for (var i = 0; i < s.length; i++) {
+      out.setUint8(offset + i, s.codeUnitAt(i));
+    }
+  }
+
+  ascii(0, 'RIFF');
+  out.setUint32(4, 36 + dataLength, Endian.little);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  out.setUint32(16, 16, Endian.little); // fmt chunk size
+  out.setUint16(20, 1, Endian.little); // PCM
+  out.setUint16(22, channels, Endian.little);
+  out.setUint32(24, sampleRate, Endian.little);
+  out.setUint32(
+    28,
+    sampleRate * channels * bytesPerSample,
+    Endian.little,
+  ); // byte rate
+  out.setUint16(32, channels * bytesPerSample, Endian.little); // block align
+  out.setUint16(34, bitsPerSample, Endian.little);
+  ascii(36, 'data');
+  out.setUint32(40, dataLength, Endian.little);
+
+  for (var i = 0; i < samples.length; i++) {
+    final v = samples[i];
+    final clamped = v.isNaN ? 0.0 : v.clamp(-1.0, 1.0).toDouble();
+    out.setInt16(
+      44 + i * bytesPerSample,
+      (clamped * 32767).round(),
+      Endian.little,
+    );
+  }
+  return out.buffer.asUint8List();
+}
+
+/// Stable name for the audio of [r] under the package with [packageSha256].
+/// Changes with the model, package, voice, speed (2 decimals) and the
+/// normalized text.
+String localTtsCacheKey(LocalTtsRequest r, String packageSha256) {
+  final raw =
+      '${r.model.id}|$packageSha256|${r.voice.id}|'
+      '${r.speed.toStringAsFixed(2)}|${normalizeForLocalTts(r.text)}';
+  return sha1.convert(utf8.encode(raw)).toString();
+}
+
+/// Deletes the oldest `.wav` files in [dir] (by modified time) until their
+/// total size is at most [maxBytes]. A missing folder is not an error.
+Future<void> pruneLocalTtsCache(
+  Directory dir, {
+  int maxBytes = 200 * 1024 * 1024,
+}) async {
+  if (!await dir.exists()) return;
+  final entries = <({File file, FileStat stat})>[];
+  var total = 0;
+  await for (final e in dir.list()) {
+    if (e is! File || !e.path.endsWith('.wav')) continue;
+    final stat = await e.stat();
+    total += stat.size;
+    entries.add((file: e, stat: stat));
+  }
+  entries.sort((a, b) => a.stat.modified.compareTo(b.stat.modified));
+  for (final e in entries) {
+    if (total <= maxBytes) break;
+    try {
+      await e.file.delete();
+      total -= e.stat.size;
+    } on FileSystemException {
+      // Busy or already gone: try the next one.
+    }
+  }
+}

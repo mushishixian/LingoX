@@ -1011,6 +1011,13 @@ final String grammarQuizKind;
   final String ttsAccent;
   final double ttsSpeed;
   final String ttsVoice;
+  /// Offline TTS engine: 'system' (device voices) | 'kokoro' | 'kitten'.
+  /// Device-local with the models it selects (models are installed per device).
+  final String ttsEngine;
+  /// Speaker id of the Kokoro model, e.g. 'af_heart'. Device-local.
+  final String ttsKokoroVoice;
+  /// Speaker id of the Kitten model, e.g. 'expr-voice-2-f'. Device-local.
+  final String ttsKittenVoice;
   final bool ttsAutoPlayReview;
   /// Device-local: check for app updates on startup (at most every 12 h).
   final bool autoCheckUpdates;
@@ -1116,6 +1123,9 @@ this.grammarQuizKind = 'auto',
     this.ttsAccent = 'en-US',
     this.ttsSpeed = 1.0,
     this.ttsVoice = '',
+    this.ttsEngine = 'system',
+    this.ttsKokoroVoice = 'af_heart',
+    this.ttsKittenVoice = 'expr-voice-2-f',
     this.ttsAutoPlayReview = false,
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
@@ -1245,6 +1255,9 @@ String? grammarQuizKind,
     String? ttsAccent,
     double? ttsSpeed,
     String? ttsVoice,
+    String? ttsEngine,
+    String? ttsKokoroVoice,
+    String? ttsKittenVoice,
     bool? ttsAutoPlayReview,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
@@ -1341,6 +1354,9 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     ttsAccent: ttsAccent ?? this.ttsAccent,
     ttsSpeed: ttsSpeed ?? this.ttsSpeed,
     ttsVoice: ttsVoice ?? this.ttsVoice,
+    ttsEngine: ttsEngine ?? this.ttsEngine,
+    ttsKokoroVoice: ttsKokoroVoice ?? this.ttsKokoroVoice,
+    ttsKittenVoice: ttsKittenVoice ?? this.ttsKittenVoice,
     ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
@@ -1372,6 +1388,9 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsVoice': ttsVoice,
+    'ttsEngine': ttsEngine,
+    'ttsKokoroVoice': ttsKokoroVoice,
+    'ttsKittenVoice': ttsKittenVoice,
     'ttsAutoPlayReview': ttsAutoPlayReview,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
@@ -1554,9 +1573,10 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
   /// Merges remotely synced preferences. Device-local fields keep this
   /// device's value: PocketBase and AnkiConnect connection settings, the UI
   /// font family (installed fonts differ per device), smooth scroll (an
-  /// input-device choice), the TTS voice (installed voices differ per device),
-  /// the selection-capture switch and its window behaviour (position,
-  /// close-on-blur, restore clipboard, double-click), and the update settings.
+  /// input-device choice), the TTS voice and offline engine with its voices
+  /// (installed voices and models differ per device), the selection-capture
+  /// switch and its window behaviour (position, close-on-blur, restore
+  /// clipboard, double-click), and the update settings.
   /// The capture hotkeys are synced like other preferences: the remote values
   /// win, and Windows re-registers them when they change (CaptureService).
   AppSettings mergeFromSyncJson(Map<String, dynamic> m) {
@@ -1569,6 +1589,9 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       reviewScope: reviewScope,
       reviewHaptics: reviewHaptics,
       ttsVoice: ttsVoice,
+      ttsEngine: ttsEngine,
+      ttsKokoroVoice: ttsKokoroVoice,
+      ttsKittenVoice: ttsKittenVoice,
       captureEnabled: captureEnabled,
       captureRestoreClipboard: captureRestoreClipboard,
       capturePosition: capturePosition,
@@ -1632,6 +1655,9 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       ttsAccent: m['ttsAccent'] as String? ?? 'en-US',
       ttsSpeed: ((m['ttsSpeed'] as num?)?.toDouble() ?? 1.0).clamp(0.5, 1.5).toDouble(),
       ttsVoice: m['ttsVoice'] as String? ?? '',
+      ttsEngine: m['ttsEngine'] as String? ?? 'system',
+      ttsKokoroVoice: m['ttsKokoroVoice'] as String? ?? 'af_heart',
+      ttsKittenVoice: m['ttsKittenVoice'] as String? ?? 'expr-voice-2-f',
       ttsAutoPlayReview: m['ttsAutoPlayReview'] as bool? ?? false,
       autoCheckUpdates: m['autoCheckUpdates'] as bool? ?? true,
       lastUpdateCheck: m['lastUpdateCheck'] as String? ?? '',

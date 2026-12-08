@@ -25,6 +25,9 @@ dependencies:
   file_picker: ^13.5.0
   share_plus: ^13.3.1
   sqlite3: ^3.9.3
+  archive: ^4.0.7
+  sherpa_onnx: ^2.0.3
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -47,3 +50,4 @@ flutter:
     - assets/phrases/oxford_phrases.json
     - assets/irregular/irregular_verbs.json
     - assets/grammar/grammar.json
+    - assets/tts/tts_models.json

@@ -1,0 +1,249 @@
+{
+ "version": 1,
+ "baseUrl": "https://pb.mushishixian.space/lingox/tts/",
+ "models": [
+  {
+   "id": "kokoro",
+   "kind": "kokoro",
+   "name": "Kokoro",
+   "descriptionZh": "音质最好，美音和英音多种声音；生成稍慢",
+   "license": "Apache-2.0",
+   "sampleRate": 24000,
+   "lexicons": {
+    "en-US": "lexicon-us.txt",
+    "en-GB": "lexicon-gb.txt"
+   },
+   "defaultVoice": "af_heart",
+   "voices": [
+    {
+     "id": "af_heart",
+     "sid": 3,
+     "labelZh": "Heart · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_bella",
+     "sid": 2,
+     "labelZh": "Bella · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_nicole",
+     "sid": 6,
+     "labelZh": "Nicole · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_sarah",
+     "sid": 9,
+     "labelZh": "Sarah · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_sky",
+     "sid": 10,
+     "labelZh": "Sky · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_nova",
+     "sid": 7,
+     "labelZh": "Nova · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_aoede",
+     "sid": 1,
+     "labelZh": "Aoede · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "af_kore",
+     "sid": 5,
+     "labelZh": "Kore · 美音女声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_michael",
+     "sid": 16,
+     "labelZh": "Michael · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_adam",
+     "sid": 11,
+     "labelZh": "Adam · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_eric",
+     "sid": 13,
+     "labelZh": "Eric · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_liam",
+     "sid": 15,
+     "labelZh": "Liam · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_fenrir",
+     "sid": 14,
+     "labelZh": "Fenrir · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_puck",
+     "sid": 18,
+     "labelZh": "Puck · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "am_onyx",
+     "sid": 17,
+     "labelZh": "Onyx · 美音男声",
+     "accent": "en-US"
+    },
+    {
+     "id": "bf_emma",
+     "sid": 21,
+     "labelZh": "Emma · 英音女声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bf_isabella",
+     "sid": 22,
+     "labelZh": "Isabella · 英音女声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bf_alice",
+     "sid": 20,
+     "labelZh": "Alice · 英音女声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bf_lily",
+     "sid": 23,
+     "labelZh": "Lily · 英音女声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bm_george",
+     "sid": 26,
+     "labelZh": "George · 英音男声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bm_fable",
+     "sid": 25,
+     "labelZh": "Fable · 英音男声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bm_lewis",
+     "sid": 27,
+     "labelZh": "Lewis · 英音男声",
+     "accent": "en-GB"
+    },
+    {
+     "id": "bm_daniel",
+     "sid": 24,
+     "labelZh": "Daniel · 英音男声",
+     "accent": "en-GB"
+    }
+   ],
+   "packages": {
+    "android": {
+     "file": "kokoro-v1_0-int8.zip",
+     "bytes": 118085547,
+     "sha256": "8e26a83f7d66e6dec6c3625f763e0500940084357c0f2b8782ab5840f2112a27",
+     "installedBytes": 154739518
+    },
+    "windows": {
+     "file": "kokoro-v1_0-fp32.zip",
+     "bytes": 330392603,
+     "sha256": "9a7f30ac4d303996ce609b8faec546e2642b3551093400218f5109abaab30930",
+     "installedBytes": 366097081
+    }
+   }
+  },
+  {
+   "id": "kitten",
+   "kind": "kitten",
+   "name": "KittenTTS",
+   "descriptionZh": "体积小、速度快，美音 8 种声音",
+   "license": "Apache-2.0",
+   "sampleRate": 24000,
+   "lexicons": {
+    "en-US": "lexicon-us.txt"
+   },
+   "defaultVoice": "expr-voice-2-f",
+   "voices": [
+    {
+     "id": "expr-voice-2-f",
+     "sid": 1,
+     "labelZh": "女声 1",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-3-f",
+     "sid": 3,
+     "labelZh": "女声 2",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-4-f",
+     "sid": 5,
+     "labelZh": "女声 3",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-5-f",
+     "sid": 7,
+     "labelZh": "女声 4",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-2-m",
+     "sid": 0,
+     "labelZh": "男声 1",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-3-m",
+     "sid": 2,
+     "labelZh": "男声 2",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-4-m",
+     "sid": 4,
+     "labelZh": "男声 3",
+     "accent": "en-US"
+    },
+    {
+     "id": "expr-voice-5-m",
+     "sid": 6,
+     "labelZh": "男声 4",
+     "accent": "en-US"
+    }
+   ],
+   "packages": {
+    "android": {
+     "file": "kitten-nano-v0_8-int8.zip",
+     "bytes": 24968743,
+     "sha256": "28f3e2373920aed947c144f1856c1484619c207d55f5ad57ba10776a9210cda7",
+     "installedBytes": 33965873
+    },
+    "windows": {
+     "file": "kitten-nano-v0_8-int8.zip",
+     "bytes": 24968743,
+     "sha256": "28f3e2373920aed947c144f1856c1484619c207d55f5ad57ba10776a9210cda7",
+     "installedBytes": 33965873
+    }
+   }
+  }
+ ]
+}

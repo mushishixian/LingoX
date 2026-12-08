@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../models/models.dart';
+import '../tts/local_tts_backend.dart';
 
 /// Outcome of [TtsService.speak].
 enum TtsResult { started, stopped, failed, unavailable }
@@ -21,6 +24,9 @@ class TtsVoice {
 /// Reads words and sentences aloud with the device's system voices. Windows
 /// uses the runner's own WinRT speech channel (`lingox/tts`, see
 /// windows/runner/tts_windows.cpp); other platforms use `flutter_tts`.
+/// English text can instead be read by an installed offline voice when
+/// [AppSettings.ttsEngine] is not 'system' (see [localBackend]); when that
+/// voice cannot be used, the system voice speaks.
 ///
 /// Use [instance]; it is one shared engine per process. Tests can swap it with
 /// a subclass through the [instance] setter.
@@ -43,6 +49,10 @@ class TtsService {
   /// Windows speech channel, implemented in windows/runner/tts_windows.cpp.
   static const MethodChannel _nativeChannel = MethodChannel('lingox/tts');
 
+  /// Offline voices for English. Tests replace it with a fake; null disables
+  /// offline voices.
+  static LocalTtsBackend? localBackend = DefaultLocalTtsBackend.instance;
+
   /// Whether speech goes through [_nativeChannel] instead of flutter_tts.
   static bool get _useNative =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -56,6 +66,7 @@ class TtsService {
   String _accent = 'en-US';
   double _speed = 1.0;
   String _voice = '';
+  AppSettings _settings = const AppSettings();
 
   /// End/cancel events still expected from utterances that [stop] interrupted,
   /// and when that expectation expires. See [_onUtteranceEnded].
@@ -80,6 +91,7 @@ class TtsService {
     _accent = settings.ttsAccent == 'en-GB' ? 'en-GB' : 'en-US';
     _speed = settings.ttsSpeed.clamp(0.5, 1.5).toDouble();
     _voice = settings.ttsVoice;
+    _settings = settings;
   }
 
   /// Speaks [text]. Calling again with the id that is already speaking stops
@@ -101,6 +113,13 @@ class TtsService {
     final lang = await _resolveLanguage(
       language ?? detectLanguage(spoken, _accent),
     );
+    final backend = localBackend;
+    if (backend != null &&
+        lang.startsWith('en') &&
+        _settings.ttsEngine != 'system') {
+      final local = await _speakLocal(key, spoken, backend);
+      if (local != null) return local;
+    }
     if (_useNative) return _speakNative(key, spoken, lang);
     _speaking.value = key;
     try {
@@ -131,6 +150,14 @@ class TtsService {
 
   /// Stops the current utterance, if any. Never throws.
   Future<void> stop() async {
+    final backend = localBackend;
+    if (backend != null) {
+      try {
+        await backend.stop();
+      } catch (_) {
+        // Playback plugin missing or already gone: nothing to stop.
+      }
+    }
     if (_useNative) {
       _nativeId = null;
       _speaking.value = null;
@@ -300,6 +327,46 @@ class TtsService {
 
   @visibleForTesting
   void debugUtteranceEnded() => _onUtteranceEnded();
+
+  /// Speaks [spoken] with the offline voice. Returns null when the system voice
+  /// should speak instead; the speaking marker is cleared first in that case.
+  /// Returns [TtsResult.stopped] when the user stopped (or switched to another
+  /// text) while the audio was being prepared.
+  Future<TtsResult?> _speakLocal(
+    String key,
+    String spoken,
+    LocalTtsBackend backend,
+  ) async {
+    _speaking.value = key;
+    String? path;
+    try {
+      path = await backend.prepare(spoken, _settings);
+    } catch (_) {
+      path = null;
+    }
+    if (_speaking.value != key) return TtsResult.stopped;
+    if (path == null) {
+      _speaking.value = null;
+      return null;
+    }
+    unawaited(_playLocal(backend, path, key));
+    return TtsResult.started;
+  }
+
+  /// Plays [path] and clears the speaking marker when it ends, unless
+  /// something else is speaking by then.
+  Future<void> _playLocal(
+    LocalTtsBackend backend,
+    String path,
+    String key,
+  ) async {
+    try {
+      await backend.play(path);
+    } catch (_) {
+      // Playback failed: the marker is cleared below.
+    }
+    if (_speaking.value == key) _speaking.value = null;
+  }
 
   /// Windows: the native engine picks the voice and reports start, end or
   /// failure per utterance id. Returns [TtsResult.unavailable] when no
