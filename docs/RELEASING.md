@@ -12,7 +12,10 @@ How LingoX updates itself online (Android and Windows), and how to publish a new
    ├─ Windows release build + Inno Setup              ├─ latest.json        (no-cache)
    ├─ latest.json  ── signed (Ed25519) ──▶            ├─ latest.json.sig    (no-cache)
    └─ rsync/ssh upload ─────────────────────▶         ├─ LingoX-0.2.0+2.apk         (immutable)
-                                                      └─ LingoX-0.2.0+2-setup.exe   (immutable)
+                                                      ├─ LingoX-0.2.0+2-setup.exe   (immutable)
+                                                      ├─ changelog.json     (no-cache, 更新日志)
+                                                      ├─ index.html + lingox_logo.png (download page)
+                                                      └─ tts/  offline voice models (see §9)
 
  app (Android / Windows)
    startup (≤ every 12 h) or 设置 → 本地数据 → 关于 LingoX → 检查更新
@@ -28,29 +31,78 @@ How LingoX updates itself online (Android and Windows), and how to publish a new
 
 ## 2. Publishing a version
 
-From WSL, in the repo root:
+### Rules for agents
+- **Release only when the user explicitly asks** ("release", "commit rebuild release", …). A finished feature is not a request to release.
+- **Never push** unless asked. Committing is fine when the user's request includes "commit".
+- Never print, copy or commit anything from `~/.lingox-keys/`.
+- The user often commits their own work before asking for a release. Start with `git status` and `git log`, and only commit what is still uncommitted.
+
+### Checklist (what "commit rebuild release" means)
 
 ```bash
-# 1. write release notes (Markdown, Chinese, shown in the update dialog)
-cat > /tmp/notes.md <<'EOF'
+cd /mnt/d/Project/LingoX
+
+# 1. Commit what is still uncommitted (skip if the tree is clean). End the message
+#    with the Co-Authored-By line the session asks for.
+git status --short
+git add <files> && git commit -m "..."
+
+# 2. Full test suite: the only time a full run is wanted. Everything must pass.
+#    Fix failures first, and commit the fix.
+/usr/local/flutter/bin/flutter test
+
+# 3. Release notes (see "Release notes" below), outside the repo.
+cat > /tmp/notes-0.1.14.md <<'NOTES'
 - 新增：……
+- 优化：……
 - 修复：……
-EOF
+NOTES
 
-# 2. always dry-run first: builds + signs everything, uploads nothing, restores pubspec.yaml
-tools/release.sh 0.2.0 /tmp/notes.md --dry-run
+# 4. Publish. Takes ~10 min: give the command a 10-minute timeout, or run it in the
+#    background and log to a file. Use --dry-run first when the build setup changed.
+tools/release.sh 0.1.14 /tmp/notes-0.1.14.md > /tmp/release-0.1.14.log 2>&1; echo "exit $?"
+tail -12 /tmp/release-0.1.14.log      # the "release summary" block must be there
 
-# 3. publish for real
-tools/release.sh 0.2.0 /tmp/notes.md
+# 5. Commit the version bump and the update-log entry the script left behind.
+git add pubspec.yaml docs/changelog.json
+git commit -m "chore: release 0.1.14+15"
 
-# 4. commit the version bump the script left in pubspec.yaml
-git add pubspec.yaml && git commit -m "chore: release 0.2.0"
+# 6. Rebuild the Windows dev app so it matches the release (see "Rebuilding the dev app").
 ```
 
-- `<version>` is semver `X.Y.Z` and must be greater than the current one. The **build number** (after `+` in `pubspec.yaml`) is incremented automatically — the app compares **build numbers**, never version strings.
-- Flags: `--dry-run`, `--skip-windows`, `--skip-android` (the skipped platform is left out of `latest.json`; apps on that platform then simply see no update).
-- Artifacts land in `dist/` (gitignored). A full run takes ~10 minutes (APK ~5 min, Windows ~4 min).
-- What the script does, in order: preflight (keys, ISCC, SSH, version check) → bump `pubspec.yaml` (CRLF kept) → release APK → rsync to the `C:\Data\LingoX` mirror and Windows release build → Inno Setup installer → `latest.json` (sha256, size, notes, `published`) → sign → verify its own signature → upload installers, then `.sig`, then `latest.json` last (temp name + `mv`, so clients never see a half-published release) → upload the download page (`index.html` via temp name + `mv`, `lingox_logo.png`) → prune to the newest 3 of each artifact → check the public URLs return 200, the remote `latest.json` matches, and `/lingox/` serves the local `index.html`.
+- **Version**: the next patch version unless the user says otherwise. Read `version:` in `pubspec.yaml` (`0.1.13+14` → release `0.1.14`). `<version>` is semver `X.Y.Z` and must be greater than the current one. The **build number** (after `+`) is incremented by the script. The app compares **build numbers**, never version strings.
+- Flags: `--dry-run` (builds and signs everything, uploads nothing, restores `pubspec.yaml`), `--skip-windows`, `--skip-android` (the skipped platform is left out of `latest.json`; apps on that platform then see no update).
+- Artifacts land in `dist/` (gitignored). APK ~5 min, Windows ~4 min.
+- **Success** = exit code 0 and a final `=== LingoX <v>+<b> release summary ===` block listing the APK, the setup.exe, `latest.json` (signature verified) and the changelog entry. Before that block, the log shows `200` for every public URL and "served latest.json matches local". Report the summary (versions, sizes) to the user.
+- What the script does, in order:
+  1. Preflight: keys, ISCC, SSH, and a check that the version is newer than the one in `pubspec.yaml`.
+  2. Bump `pubspec.yaml` (CRLF kept) and add the release to `docs/changelog.json` via `tools/update_changelog.py`.
+  3. Build the release APK.
+  4. rsync to the `C:\Data\LingoX` mirror, run the Windows release build, and build the Inno Setup installer.
+  5. Write `latest.json` (sha256, size, notes, `published`), sign it and verify its own signature.
+  6. Upload the installers, then `.sig`, `changelog.json`, and `latest.json` last. The `.json` files go up under a temp name and are then moved, so clients never see a half-published release.
+  7. Upload the download page.
+  8. Prune to the newest 3 of each artifact type. Only `LingoX-*.apk` and `LingoX-*-setup.exe` are pruned; `tts/` is never touched.
+  9. Check that the public URLs return 200 and that the served `latest.json`, `changelog.json` and page match the local copies.
+
+### Release notes
+- Markdown bullets in Chinese, user-facing, one change per line, each starting with a category prefix: `- 新增：…`, `- 优化：…` or `- 修复：…` (改进 and 修正 are also accepted). The update dialog and the 更新日志 page group lines by these prefixes (`lib/core/update/release_notes.dart`).
+- Describe what the user notices, not the code: "修复：Windows 上使用离线语音时程序崩溃", not "preload onnxruntime.dll".
+- Cover every user-visible change since the last release: `git log --oneline <last "chore: release" commit>..HEAD`. Changes committed after the last release but never released belong in the next notes.
+- An empty or missing notes file publishes "- 常规更新".
+- The same text goes into `latest.json` (the update dialog) and `docs/changelog.json` (the 更新日志 page). `changelog.json` is also uploaded as `/lingox/changelog.json`; the app falls back to its bundled copy.
+
+### Rebuilding the dev app
+The user keeps a Windows dev build running from the `C:\Data\LingoX` mirror. After a release, or after any native change (a new plugin, `windows/runner/*`, new assets), do a full restart:
+
+```bash
+tools/dev_windows.sh stop
+: > /tmp/lingox_flutter_win.log          # truncate first, or you will grep the old run's output
+tools/dev_windows.sh start               # backgrounds `flutter run -d windows`
+# wait until the log has "Flutter run key commands." (or an error / BUILD FAILED)
+```
+
+For Dart-only changes `tools/dev_windows.sh restart` (hot restart) is enough; look for "Restarted application" in the log. Don't screenshot or click the user's desktop to check the app; ask the user to try it.
 
 ### Changing only the download page
 Edit `tools/download_page/index.html` (single file, inline CSS/JS, no external resources; keep it under ~15 KB), then:
@@ -158,3 +210,29 @@ Settings `autoCheckUpdates` and `lastUpdateCheck` are device-local (not synced).
 | Windows build: file in use | Stop the dev app (`tools/dev_windows.sh stop`) and retry. |
 | Update downloads but won't install on Windows | Check `%TEMP%\LingoX-updates\`; run the setup manually to see the Inno Setup error. |
 | `/lingox/` returns 404 | nginx block missing or `/var/www/lingox` permissions changed — see §5. |
+| `release.sh`: "version X is not newer than the pubspec version Y" | Pick a higher version. If Y is a release that was never published, an earlier run failed after bumping `pubspec.yaml`: check `git diff pubspec.yaml` and the server's `latest.json` before choosing. |
+| Full test run fails only in `update_changelog_test` / `update_history_test` | They read the real `docs/changelog.json`. Keep them independent of which release is newest. |
+| Windows: the app crashes the first time an offline voice speaks | Windows' own, older `System32\onnxruntime.dll` got into the process. `PreloadBundledOnnxRuntime` in `windows/runner/main.cpp` loads the bundled copy first: keep it, and keep `onnxruntime.dll` + `sherpa-onnx-c-api.dll` next to `lingox.exe` in the installer. To check, run `(Get-Process lingox).Modules \| ? ModuleName -like 'onnx*'` in PowerShell: it must show the app folder and version 1.28+. |
+| APK much bigger than expected | The native libraries (sherpa-onnx and ONNX Runtime, ~26 MB per ABI) ship for every Android ABI. An arm64-only build (`--target-platform android-arm64`) roughly halves the APK. Only do it when the user agrees. |
+
+## 9. Offline voice models (`/lingox/tts/`)
+
+The offline voices (设置 → 本地数据 → 离线语音) download their models from the same server. The models are **not** part of a release: they only change when the bundled manifest changes.
+
+- Server: `/var/www/lingox/tts/` → `https://pb.mushishixian.space/lingox/tts/<file>.zip`. nginx serves Range requests, so downloads can resume.
+- Files today:
+  - `kokoro-v1_0-int8.zip` (Android, 118 MB)
+  - `kokoro-v1_0-fp32.zip` (Windows, 330 MB)
+  - `kitten-nano-v0_8-int8.zip` (both platforms, 25 MB)
+- Each is a flat zip: `model.onnx`, `voices.bin`, `tokens.txt`, `lexicon-us.txt` (Kokoro also has `lexicon-gb.txt`) and `LICENSE` (Apache-2.0).
+- The bundled manifest `assets/tts/tts_models.json` lists, per platform, the file name, size, sha256 and installed size. The app refuses a file whose sha256 differs, so **a zip on the server must never change under the same name**.
+
+To add or change a model:
+1. Edit `tools/package_tts_models.py` (its sources are the sherpa-onnx `tts-models` GitHub release), then run it. It writes the zips to `dist/tts-models/` and regenerates `assets/tts/tts_models.json`.
+2. Upload under the new names and verify:
+   ```bash
+   rsync -a --partial -e "ssh -o BatchMode=yes" dist/tts-models/<new>.zip ubuntu@43.153.142.217:/var/www/lingox/tts/
+   ssh ubuntu@43.153.142.217 sha256sum /var/www/lingox/tts/<new>.zip   # must equal the manifest
+   curl -sI https://pb.mushishixian.space/lingox/tts/<new>.zip          # 200, Accept-Ranges: bytes
+   ```
+3. Commit the manifest and release the app as usual. Keep the old zips on the server until no supported build references them.
