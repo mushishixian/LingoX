@@ -106,14 +106,18 @@ void main() {
               .abs(),
           lessThan(12),
         );
-        // The newest is expanded, the others are collapsed.
+        // The newest is expanded, the others are collapsed. Its first note is
+        // matched by its end: notes often share a start ("Android …").
         final newest = parseChangelog(changelogSource).first.notes
             .split('\n')
             .first
             .split('：')
             .last;
         expect(
-          find.textContaining(newest.substring(0, 6), findRichText: true),
+          find.textContaining(
+            newest.substring(newest.length - 6),
+            findRichText: true,
+          ),
           findsOneWidget,
         );
         expect(find.textContaining('FSRS 参数优化', findRichText: true), findsNothing);
