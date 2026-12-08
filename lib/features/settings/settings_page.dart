@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/update/changelog_sheet.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/storage/local_data.dart';
 import 'package:lingox/core/storage/local_state_format.dart';
@@ -2979,6 +2980,19 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+      LxCard(
+        muted: true,
+        onTap: () => showChangelogSheet(context, widget.controller.update),
+        child: Row(
+          children: [
+            Icon(FIcons.history, size: 16, color: lx.textSubtle),
+            const SizedBox(width: 10),
+            Text('更新日志', style: _ts(context, size: 13.5, weight: FontWeight.w600)),
+            const Spacer(),
+            Icon(FIcons.chevronRight, size: 16, color: lx.textSubtle),
           ],
         ),
       ),

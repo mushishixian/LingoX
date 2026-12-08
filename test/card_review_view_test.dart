@@ -261,7 +261,7 @@ void main() {
     final expected = formatSrsInterval(
       FsrsScheduler(
         FsrsConfig.fromSettings(controller.settings),
-      ).previewIntervals(null, DateTime.now())[CardRating.good]!,
+      ).preview(null, DateTime.now(), fuzz: false)[CardRating.good]!.interval,
     );
 
     await _pump(tester, controller);
@@ -274,6 +274,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(expected), findsNothing);
     expect(find.text('良好'), findsOneWidget);
+  });
+
+  testWidgets('a low-stability review card shows three ordered labels', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'bug front', 'back': 'bug back'},
+    ]);
+    final repo = controller.repository;
+    final card = (await repo.listStudyCards()).single;
+    final now = DateTime.now().toUtc();
+    await repo.updateStudyCard(
+      card.copyWith(
+        srs: CardSchedule(
+          state: CardSrsState.review,
+          step: null,
+          stability: 0.424,
+          difficulty: 6.79,
+          due: now.subtract(const Duration(minutes: 1)),
+          lastReview: now.subtract(const Duration(days: 1)),
+          reps: 4,
+          lapses: 1,
+        ),
+      ),
+    );
+    final saved = (await repo.listStudyCards()).single.srs;
+    final preview = FsrsScheduler(
+      FsrsConfig.fromSettings(controller.settings),
+    ).preview(saved, now, fuzz: false);
+    final labels = [
+      for (final r in [CardRating.hard, CardRating.good, CardRating.easy])
+        formatSrsInterval(preview[r]!.interval),
+    ];
+    expect(labels.toSet().length, 3, reason: 'labels $labels');
+
+    await _pump(tester, controller);
+    await _reveal(tester);
+    for (final label in labels) {
+      expect(find.text(label), findsOneWidget);
+    }
   });
 
   group('朗读', () {

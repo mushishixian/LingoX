@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
+import 'changelog.dart';
 import 'update_files.dart';
 import 'update_manifest.dart';
 
@@ -16,6 +17,12 @@ const kUpdateBaseUrl = 'https://pb.mushishixian.space/lingox/';
 
 /// Raw 32-byte Ed25519 public key that verifies `latest.json.sig`.
 const kUpdatePublicKeyBase64 = 'lqeg04Ws0lptDpzvv8ENYTnDQRcjXrXFtGLWY0NCGnQ=';
+
+/// Changelog file next to latest.json (same base URL).
+const kChangelogFileName = 'changelog.json';
+
+/// The copy of the changelog bundled with the app (Flutter asset path).
+const kBundledChangelogAsset = 'docs/changelog.json';
 
 /// Automatic checks run at most this often.
 const kUpdateCheckInterval = Duration(hours: 12);
@@ -102,6 +109,7 @@ class UpdateService extends ChangeNotifier {
   final UpdateProcessStarter? _startDetachedOverride;
   final void Function()? _exitOverride;
   final UpdateFiles _files;
+  final Future<String> Function() _bundledChangelog;
   final Duration timeout;
 
   UpdateService({
@@ -114,6 +122,7 @@ class UpdateService extends ChangeNotifier {
     UpdateProcessStarter? startDetached,
     void Function()? exitApp,
     UpdateFiles files = const UpdateFiles(),
+    Future<String> Function()? bundledChangelog,
     this.timeout = const Duration(seconds: 15),
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
@@ -124,7 +133,40 @@ class UpdateService extends ChangeNotifier {
        _channel = channel ?? const MethodChannel('lingox/update'),
        _startDetachedOverride = startDetached,
        _exitOverride = exitApp,
-       _files = files;
+       _files = files,
+       _bundledChangelog = bundledChangelog ??
+           (() => rootBundle.loadString(kBundledChangelogAsset));
+
+  Future<List<ChangelogEntry>>? _changelogFuture;
+
+  /// Version history, newest first: `changelog.json` from the update server,
+  /// or the copy bundled with the app when the server is unreachable or
+  /// returns something unreadable. Cached for the session unless [refresh].
+  /// The entries are display-only text.
+  Future<List<ChangelogEntry>> loadChangelog({bool refresh = false}) {
+    if (refresh || _changelogFuture == null) {
+      _changelogFuture = _fetchChangelog();
+    }
+    return _changelogFuture!;
+  }
+
+  Future<List<ChangelogEntry>> _fetchChangelog() async {
+    try {
+      final response = await _client
+          .get(_baseUri.resolve(kChangelogFileName))
+          .timeout(timeout);
+      if (response.statusCode == 200) {
+        return parseChangelog(utf8.decode(response.bodyBytes));
+      }
+    } catch (_) {
+      // Fall through to the bundled copy.
+    }
+    try {
+      return parseChangelog(await _bundledChangelog());
+    } catch (_) {
+      return const [];
+    }
+  }
 
   /// The platform checked against (defaultTargetPlatform unless injected).
   TargetPlatform get platform => _platformOverride ?? defaultTargetPlatform;

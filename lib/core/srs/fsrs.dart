@@ -94,6 +94,16 @@ int capAnswerDurationMs(Duration elapsed, int maxAnswerSeconds) {
   return elapsed.inMilliseconds.clamp(0, maxMs).toInt();
 }
 
+/// The Anki-style study day of [t]: the local calendar date of `t` minus
+/// [startHour] hours (clamped to 0-23), as a day number since 1970-01-01. A
+/// study day starts at [startHour] local time, so a review at 00:34 belongs to
+/// the previous study day. Shared by FSRS elapsed days and the optimizer.
+int srsStudyDay(DateTime t, int startHour) {
+  final local = t.toLocal().subtract(Duration(hours: startHour.clamp(0, 23)));
+  return DateTime.utc(local.year, local.month, local.day).millisecondsSinceEpoch ~/
+      Duration.millisecondsPerDay;
+}
+
 /// Short Chinese label for an interval: `<1分`, `10分`, `3小时`, `5天`,
 /// `2.3月`, `1.5年`.
 String formatSrsInterval(Duration d) {
@@ -124,6 +134,12 @@ class FsrsConfig {
   /// Easy Days levels, Mon..Sun (see easy_days.dart).
   final List<EasyDayLoad> easyDays;
 
+  /// Study-day start hour (local, 0-23). When set, the time since the last
+  /// review is counted in study days, as Anki does (see [srsStudyDay]). When
+  /// null, whole 24-hour periods are used: the py-fsrs reference mode that the
+  /// fixture tests (test/fixtures/fsrs_expected.json) are generated with.
+  final int? dayStartHour;
+
   const FsrsConfig({
     this.params = kFsrsDefaultParams,
     this.desiredRetention = 0.9,
@@ -131,6 +147,7 @@ class FsrsConfig {
     this.learningSteps = const [Duration(minutes: 1), Duration(minutes: 10)],
     this.relearningSteps = const [Duration(minutes: 10)],
     this.enableFuzzing = true,
+    this.dayStartHour,
     this.easyDays = const [
       EasyDayLoad.normal,
       EasyDayLoad.normal,
@@ -171,6 +188,7 @@ class FsrsConfig {
       ]),
       enableFuzzing: s.srsFuzz,
       easyDays: parseEasyDays(s.srsEasyDays),
+      dayStartHour: s.srsDayStartHour.clamp(0, 23),
     );
   }
 }
@@ -189,6 +207,34 @@ class FsrsReviewResult {
     required this.schedule,
     required this.interval,
     required this.elapsedDays,
+  });
+}
+
+/// One rating's schedule before the passing intervals are ordered and fuzzed.
+class _Plan {
+  final int state;
+  final int? step;
+  final double stability;
+  final double difficulty;
+
+  /// Whether the card ends up in review after this rating.
+  final bool graduates;
+
+  /// Unfuzzed review interval in days from this rating's stability. Used when
+  /// [graduates]; for Good it is also the reference Easy must exceed.
+  final int reviewDays;
+
+  /// Wait until the next step when the card stays in learning or relearning.
+  final Duration? stepWait;
+
+  const _Plan({
+    required this.state,
+    required this.step,
+    required this.stability,
+    required this.difficulty,
+    required this.graduates,
+    required this.reviewDays,
+    this.stepWait,
   });
 }
 
@@ -215,14 +261,34 @@ class FsrsScheduler {
   /// answer.
   double retrievability(CardSchedule? s, DateTime now) {
     if (s == null || s.lastReview == null || s.stability == null) return 0;
-    final elapsed = math.max(0, now.toUtc().difference(s.lastReview!).inDays);
+    final elapsed = math.max(0, _elapsedDays(s.lastReview!, now));
     return math.pow(1 + _factor * elapsed / s.stability!, _decay).toDouble();
   }
 
-  /// Answers [current] (null = new card) with [rating] at [now].
+  /// Whole days from [from] to [to]: study days when
+  /// [FsrsConfig.dayStartHour] is set, otherwise 24-hour periods. Can be
+  /// negative when [from] is in the future.
+  int _elapsedDays(DateTime from, DateTime to) {
+    final startHour = config.dayStartHour;
+    if (startHour == null) return to.difference(from).inDays;
+    return srsStudyDay(to, startHour) - srsStudyDay(from, startHour);
+  }
+
+  /// Answers [current] (null = new card) with [rating] at [now]. Equal to
+  /// `preview(current, now, fuzz: fuzz)[rating]`.
   FsrsReviewResult review(
     CardSchedule? current,
     CardRating rating,
+    DateTime now, {
+    bool fuzz = true,
+  }) => preview(current, now, fuzz: fuzz)[rating]!;
+
+  /// What each button would schedule at [now]. The passing ratings are ordered
+  /// as in Anki (Hard < Good < Easy in days, equal only at the maximum
+  /// interval). With [fuzz] false the intervals are unfuzzed, which is what the
+  /// button labels show.
+  Map<CardRating, FsrsReviewResult> preview(
+    CardSchedule? current,
     DateTime now, {
     bool fuzz = true,
   }) {
@@ -230,100 +296,74 @@ class FsrsScheduler {
     final card = current ?? CardSchedule.fresh(now);
     final daysSince = card.lastReview == null
         ? null
-        : now.difference(card.lastReview!).inDays;
+        : _elapsedDays(card.lastReview!, now);
     final sameDay = daysSince != null && daysSince < 1;
-    final r = rating.value;
+    final plans = {
+      for (final rating in CardRating.values)
+        rating: _plan(card, rating, now, sameDay: sameDay),
+    };
 
-    var state = card.state;
-    var step = card.step;
-    double stability;
-    double difficulty;
-    Duration interval;
-
-    switch (card.state) {
-      case CardSrsState.review:
-        final s = card.stability!;
-        final d = card.difficulty!;
-        stability = sameDay
-            ? _shortTermStability(s, r)
-            : _nextStability(d, s, retrievability(card, now), r);
-        difficulty = _nextDifficulty(d, r);
-        if (rating == CardRating.again) {
-          if (config.relearningSteps.isEmpty) {
-            interval = _days(_nextInterval(stability));
-          } else {
-            state = CardSrsState.relearning;
-            step = 0;
-            interval = config.relearningSteps[0];
-          }
-        } else {
-          interval = _days(_nextInterval(stability));
-        }
-      default:
-        // Learning or relearning.
-        final steps = card.state == CardSrsState.relearning
-            ? config.relearningSteps
-            : config.learningSteps;
-        final s = card.stability;
-        final d = card.difficulty;
-        if (s == null || d == null) {
-          stability = _initialStability(r);
-          difficulty = _initialDifficulty(r, clamp: true);
-        } else if (sameDay) {
-          stability = _shortTermStability(s, r);
-          difficulty = _nextDifficulty(d, r);
-        } else {
-          stability = _nextStability(d, s, retrievability(card, now), r);
-          difficulty = _nextDifficulty(d, r);
-        }
-        final curStep = step ?? 0;
-        if (steps.isEmpty ||
-            (curStep >= steps.length && rating != CardRating.again)) {
-          state = CardSrsState.review;
-          step = null;
-          interval = _days(_nextInterval(stability));
-        } else {
-          switch (rating) {
-            case CardRating.again:
-              step = 0;
-              interval = steps[0];
-            case CardRating.hard:
-              if (curStep == 0 && steps.length == 1) {
-                interval = steps[0] * 1.5;
-              } else if (curStep == 0 && steps.length >= 2) {
-                interval = (steps[0] + steps[1]) ~/ 2;
-              } else {
-                interval = steps[curStep];
-              }
-            case CardRating.good:
-              if (curStep + 1 == steps.length) {
-                state = CardSrsState.review;
-                step = null;
-                interval = _days(_nextInterval(stability));
-              } else {
-                step = curStep + 1;
-                interval = steps[step];
-              }
-            case CardRating.easy:
-              state = CardSrsState.review;
-              step = null;
-              interval = _days(_nextInterval(stability));
-          }
-        }
+    // Again is ordered on its own. Then Hard, Good, Easy: each graduating
+    // rating's minimum is the previous final days + 1. A Good that stays in
+    // learning still sets the reference for Easy (its unfuzzed review days).
+    final days = <CardRating, Duration>{};
+    final again = plans[CardRating.again]!;
+    if (again.graduates) {
+      days[CardRating.again] = _days(
+        _constrainDays(again.reviewDays,
+            minimum: 1, fuzz: fuzz, now: now),
+      );
+    }
+    var previous = 0;
+    for (final rating in const [
+      CardRating.hard,
+      CardRating.good,
+      CardRating.easy,
+    ]) {
+      final p = plans[rating]!;
+      if (p.graduates) {
+        final d = _constrainDays(
+          p.reviewDays,
+          minimum: previous + 1,
+          fuzz: fuzz,
+          now: now,
+        );
+        days[rating] = _days(d);
+        previous = d;
+      } else if (rating == CardRating.good) {
+        previous = p.reviewDays;
+      }
     }
 
-    if (fuzz && state == CardSrsState.review) {
-      interval = _placeReview(interval, now);
-    }
+    return {
+      for (final rating in CardRating.values)
+        rating: _result(
+          card,
+          rating,
+          plans[rating]!,
+          days[rating] ?? plans[rating]!.stepWait!,
+          now,
+          daysSince,
+        ),
+    };
+  }
 
+  FsrsReviewResult _result(
+    CardSchedule card,
+    CardRating rating,
+    _Plan p,
+    Duration interval,
+    DateTime now,
+    int? daysSince,
+  ) {
     final lapse =
         card.state == CardSrsState.review && rating == CardRating.again;
     return FsrsReviewResult(
       schedule: CardSchedule(
-        state: state,
-        step: step,
-        stability: stability,
-        difficulty: difficulty,
+        state: p.state,
+        step: p.step,
+        stability: p.stability,
+        difficulty: p.difficulty,
         due: now.add(interval),
         lastReview: now,
         reps: card.reps + 1,
@@ -333,6 +373,124 @@ class FsrsScheduler {
       elapsedDays: daysSince == null ? 0 : math.max(0, daysSince),
     );
   }
+
+  /// The stability, difficulty, state and unfuzzed interval for [rating].
+  _Plan _plan(
+    CardSchedule card,
+    CardRating rating,
+    DateTime now, {
+    required bool sameDay,
+  }) {
+    final r = rating.value;
+    if (card.state == CardSrsState.review) {
+      final s = card.stability!;
+      final d = card.difficulty!;
+      final stability = sameDay
+          ? _shortTermStability(s, r)
+          : _nextStability(d, s, retrievability(card, now), r);
+      final difficulty = _nextDifficulty(d, r);
+      final reviewDays = _nextInterval(stability);
+      if (rating == CardRating.again && config.relearningSteps.isNotEmpty) {
+        return _Plan(
+          state: CardSrsState.relearning,
+          step: 0,
+          stability: stability,
+          difficulty: difficulty,
+          graduates: false,
+          reviewDays: reviewDays,
+          stepWait: config.relearningSteps[0],
+        );
+      }
+      return _Plan(
+        state: CardSrsState.review,
+        step: card.step,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: true,
+        reviewDays: reviewDays,
+      );
+    }
+
+    // Learning or relearning.
+    final steps = card.state == CardSrsState.relearning
+        ? config.relearningSteps
+        : config.learningSteps;
+    final s = card.stability;
+    final d = card.difficulty;
+    final double stability;
+    final double difficulty;
+    if (s == null || d == null) {
+      stability = _initialStability(r);
+      difficulty = _initialDifficulty(r, clamp: true);
+    } else if (sameDay) {
+      stability = _shortTermStability(s, r);
+      difficulty = _nextDifficulty(d, r);
+    } else {
+      stability = _nextStability(d, s, retrievability(card, now), r);
+      difficulty = _nextDifficulty(d, r);
+    }
+    final reviewDays = _nextInterval(stability);
+    final curStep = card.step ?? 0;
+    if (steps.isEmpty ||
+        (curStep >= steps.length && rating != CardRating.again)) {
+      return _Plan(
+        state: CardSrsState.review,
+        step: null,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: true,
+        reviewDays: reviewDays,
+      );
+    }
+    if (rating == CardRating.again) {
+      return _Plan(
+        state: card.state,
+        step: 0,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: false,
+        reviewDays: reviewDays,
+        stepWait: steps[0],
+      );
+    }
+    if (rating == CardRating.hard) {
+      final wait = curStep == 0 && steps.length == 1
+          ? steps[0] * 1.5
+          : curStep == 0 && steps.length >= 2
+          ? (steps[0] + steps[1]) ~/ 2
+          : steps[curStep];
+      return _Plan(
+        state: card.state,
+        step: card.step,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: false,
+        reviewDays: reviewDays,
+        stepWait: wait,
+      );
+    }
+    if (rating == CardRating.good && curStep + 1 < steps.length) {
+      return _Plan(
+        state: card.state,
+        step: curStep + 1,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: false,
+        reviewDays: reviewDays,
+        stepWait: steps[curStep + 1],
+      );
+    }
+    // Good on the last step, or Easy: graduate to review.
+    return _Plan(
+      state: CardSrsState.review,
+      step: null,
+      stability: stability,
+      difficulty: difficulty,
+      graduates: true,
+      reviewDays: reviewDays,
+    );
+  }
+
 
   /// The review-state card [s] with its due date recomputed from its stability
   /// with this config's retention (no fuzz). Null for cards not in review.
@@ -353,15 +511,6 @@ class FsrsScheduler {
       lapses: s.lapses,
     );
   }
-
-  /// What each button would schedule, without fuzz (for button labels).
-  Map<CardRating, Duration> previewIntervals(
-    CardSchedule? current,
-    DateTime now,
-  ) => {
-    for (final rating in CardRating.values)
-      rating: review(current, rating, now, fuzz: false).interval,
-  };
 
   static Duration _days(int days) => Duration(days: days);
 
@@ -429,25 +578,45 @@ class FsrsScheduler {
                 easyBonus);
   }
 
-  /// Review interval after fuzz and the Easy Days balancer.
-  Duration _placeReview(Duration interval, DateTime now) {
+  /// Days for a graduating interval: at least [minimum] (and at least 1), at
+  /// most the maximum interval, then fuzzed or placed by Easy Days inside
+  /// [minimum, maximum] (Anki's constrain_passing_interval). Without fuzz the
+  /// result is the clamped interval.
+  int _constrainDays(
+    int raw, {
+    required int minimum,
+    required bool fuzz,
+    required DateTime now,
+  }) {
+    final cap = config.maximumInterval;
+    final floor = math.min(math.max(1, minimum), cap);
+    final target = math.min(math.max(raw, floor), cap);
+    if (!fuzz) return target;
     final load = dayLoad;
-    final days = interval.inDays;
-    if (load == null || days < 3) {
-      return config.enableFuzzing ? _fuzz(interval) : interval;
+    if (load != null && target >= 3) {
+      final (minD, maxD) = config.enableFuzzing
+          ? _fuzzRange(target)
+          : _plainRange(target);
+      final lo = math.max(floor, minD);
+      final hi = math.max(lo, math.min(cap, maxD));
+      return pickEasyDueDays(
+            now: now,
+            minDays: lo,
+            maxDays: hi,
+            easyDays: config.easyDays,
+            load: load,
+            random: _random,
+          ) ??
+          target;
     }
-    final (minDays, maxDays) = config.enableFuzzing
-        ? _fuzzRange(days)
-        : _plainRange(days);
-    final picked = pickEasyDueDays(
-      now: now,
-      minDays: minDays,
-      maxDays: maxDays,
-      easyDays: config.easyDays,
-      load: load,
-      random: _random,
-    );
-    return Duration(days: picked ?? days);
+    if (config.enableFuzzing && target >= 2.5) {
+      final (minD, maxD) = _fuzzRange(target);
+      final lo = math.max(floor, minD);
+      final hi = math.max(lo, math.min(cap, maxD));
+      final fuzzed = (_random.nextDouble() * (hi - lo + 1) + lo).floor();
+      return math.min(fuzzed, hi);
+    }
+    return target;
   }
 
   /// Fuzz window of an interval of [days] (at least 2.5 days).
@@ -477,14 +646,6 @@ class FsrsScheduler {
     return (minIvl, maxIvl);
   }
 
-  Duration _fuzz(Duration interval) {
-    final days = interval.inDays;
-    if (days < 2.5) return interval;
-    final (minIvl, maxIvl) = _fuzzRange(days);
-    final fuzzed = (_random.nextDouble() * (maxIvl - minIvl + 1) + minIvl)
-        .floor();
-    return Duration(days: math.min(fuzzed, config.maximumInterval));
-  }
 
   /// Python's round(): halves go to the even neighbour.
   static int _roundHalfEven(double v) {

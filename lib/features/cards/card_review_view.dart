@@ -1041,7 +1041,7 @@ class _CardReviewViewState extends State<CardReviewView>
     final intervals = settings.srsShowIntervals
         ? FsrsScheduler(
             FsrsConfig.fromSettings(_controller.settings),
-          ).previewIntervals(card.srs, DateTime.now())
+          ).preview(card.srs, DateTime.now(), fuzz: false)
         : null;
     final tones = <CardRating, (Color, Color)>{
       CardRating.again: (lx.danger, lx.dangerSoft),
@@ -1061,7 +1061,7 @@ class _CardReviewViewState extends State<CardReviewView>
                 label: rating.labelZh,
                 interval: intervals == null
                     ? null
-                    : formatSrsInterval(intervals[rating]!),
+                    : formatSrsInterval(intervals[rating]!.interval),
                 fg: tones[rating]!.$1,
                 bg: tones[rating]!.$2,
                 muted: lx.textMuted,

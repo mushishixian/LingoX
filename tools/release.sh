@@ -43,6 +43,7 @@ INSTALLER_SCRIPT='windows\installer\lingox.iss'
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15)
 PAGE_DIR="$ROOT/tools/download_page"                       # source of the download page
 PAGE_FILES=(index.html lingox_logo.png)
+CHANGELOG_FILE="$ROOT/docs/changelog.json"                # version history (bundled in the app)
 
 # --- helpers -----------------------------------------------------------------
 log()  { echo "[release] $*"; }
@@ -161,14 +162,20 @@ page_only() {
 
 # Restore pubspec.yaml after a dry run or a failed run. Set by the bump step.
 PUBSPEC_BACKUP=""
+CHANGELOG_BACKUP=""
 BUMPED=0
 SUCCESS=0
 cleanup() {
   if [[ "$BUMPED" == 1 && ( "$SUCCESS" != 1 || "${DRY_RUN:-0}" == 1 ) ]]; then
     cp "$PUBSPEC_BACKUP" pubspec.yaml
     log "pubspec.yaml restored to its original version"
+    if [[ -n "$CHANGELOG_BACKUP" ]]; then
+      cp "$CHANGELOG_BACKUP" "$CHANGELOG_FILE"
+      log "docs/changelog.json restored"
+    fi
   fi
   [[ -n "$PUBSPEC_BACKUP" ]] && rm -f "$PUBSPEC_BACKUP"
+  [[ -n "$CHANGELOG_BACKUP" ]] && rm -f "$CHANGELOG_BACKUP"
   return 0
 }
 trap cleanup EXIT
@@ -240,9 +247,18 @@ fi
 log "bumping pubspec.yaml to $TAG"
 PUBSPEC_BACKUP="$(mktemp)"
 cp pubspec.yaml "$PUBSPEC_BACKUP"
+CHANGELOG_BACKUP="$(mktemp)"
+cp "$CHANGELOG_FILE" "$CHANGELOG_BACKUP"
 set_pubspec_version "$TAG"
 BUMPED=1
 mkdir -p "$DIST"
+
+# Version history: prepend this release to docs/changelog.json before the build,
+# so the app bundles its own entry. Replaces an entry with the same version.
+log "adding ${VERSION} to docs/changelog.json"
+python3 "$ROOT/tools/update_changelog.py" "$CHANGELOG_FILE" "$VERSION" "$BUILD" \
+  "$(TZ=Asia/Shanghai date +%Y-%m-%d)" "$NOTES_FILE"
+cp "$CHANGELOG_FILE" "$DIST/changelog.json"
 
 APK_NAME="LingoX-${TAG}.apk"
 SETUP_NAME="LingoX-${TAG}-setup.exe"
@@ -346,9 +362,12 @@ else
   ARTIFACTS=()
   [[ $SKIP_ANDROID == 0 ]] && ARTIFACTS+=("$DIST/$APK_NAME")
   [[ $SKIP_WINDOWS == 0 ]] && ARTIFACTS+=("$DIST/$SETUP_NAME")
-  # Installers first, then the signature, then latest.json last (via temp name + mv).
+  # Installers first, then the signature, then the changelog, then latest.json last
+  # (each via temp name + mv), so a new latest.json never points at a missing file.
   rsync -av -e "ssh -o BatchMode=yes" "${ARTIFACTS[@]}" "$SERVER:$REMOTE_DIR/"
   scp "${SSH_OPTS[@]}" "$DIST/latest.json.sig" "$SERVER:$REMOTE_DIR/latest.json.sig"
+  scp "${SSH_OPTS[@]}" "$DIST/changelog.json" "$SERVER:$REMOTE_DIR/changelog.json.tmp"
+  ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/changelog.json.tmp' '$REMOTE_DIR/changelog.json'"
   scp "${SSH_OPTS[@]}" "$DIST/latest.json" "$SERVER:$REMOTE_DIR/latest.json.tmp"
   ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/latest.json.tmp' '$REMOTE_DIR/latest.json'"
   upload_page
@@ -375,6 +394,10 @@ REMOTE
   SERVED_SHA="$(curl -fsS "$PUBLIC_BASE/latest.json" | sha256sum | cut -d' ' -f1)"
   [[ "$SERVED_SHA" == "$(sha256_of "$DIST/latest.json")" ]] || die "served latest.json differs from the local copy"
   log "served latest.json matches local (sha256 ${SERVED_SHA:0:12})"
+  check_url "$PUBLIC_BASE/changelog.json" "$(size_of "$DIST/changelog.json")"
+  SERVED_CL_SHA="$(curl -fsS "$PUBLIC_BASE/changelog.json" | sha256sum | cut -d' ' -f1)"
+  [[ "$SERVED_CL_SHA" == "$(sha256_of "$DIST/changelog.json")" ]] || die "served changelog.json differs from the local copy"
+  log "served changelog.json matches local (sha256 ${SERVED_CL_SHA:0:12})"
   check_page_public
 fi
 
@@ -386,8 +409,9 @@ echo "=== LingoX ${TAG} release summary$([[ $DRY_RUN == 1 ]] && echo ' (DRY RUN,
 [[ $SKIP_ANDROID == 0 ]] && echo "  android  dist/$APK_NAME  $(size_of "$DIST/$APK_NAME") bytes  sha256 $(sha256_of "$DIST/$APK_NAME" | cut -c1-12)"
 [[ $SKIP_WINDOWS == 0 ]] && echo "  windows  dist/$SETUP_NAME  $(size_of "$DIST/$SETUP_NAME") bytes  sha256 $(sha256_of "$DIST/$SETUP_NAME" | cut -c1-12)"
 echo "  manifest dist/latest.json  sha256 $(sha256_of "$DIST/latest.json" | cut -c1-12)  signature dist/latest.json.sig (verified)"
+echo "  changelog dist/changelog.json  (docs/changelog.json, ${TAG} entry)"
 if [[ $DRY_RUN == 1 ]]; then
-  echo "  pubspec.yaml restored to ${CUR_VERSION}+${CUR_BUILD}"
+  echo "  pubspec.yaml restored to ${CUR_VERSION}+${CUR_BUILD}; docs/changelog.json restored"
 else
   echo "  pubspec.yaml is now ${TAG} (not committed)"
   echo "  published to $PUBLIC_BASE/latest.json (download page: $PUBLIC_BASE/)"

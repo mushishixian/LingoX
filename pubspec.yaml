@@ -1,7 +1,7 @@
 name: lingox
 description: A responsive English learning app built with Flutter, Forui, and Rust + SQLite.
 publish_to: 'none'
-version: 0.1.7+8
+version: 0.1.8+9
 
 environment:
   sdk: '>=3.11.0 <4.0.0'
@@ -35,6 +35,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/lingox_logo.png
+    - docs/changelog.json
     - assets/dict/ecdict_lite.tsv
     - assets/dict/ecdict_forms.tsv
     - assets/dict/dict_extras.tsv

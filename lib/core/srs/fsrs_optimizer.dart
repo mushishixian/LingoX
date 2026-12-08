@@ -484,16 +484,7 @@ Dual _bce(Dual p0, bool recalled) {
 // ---------------------------------------------------------------------------
 // Training data.
 
-/// Study-day index (days since 1970-01-01 of the local date, where a day
-/// starts at [startHour]) of an epoch time.
-int _studyDay(int epochMs, int startHour) {
-  final local = DateTime.fromMillisecondsSinceEpoch(
-    epochMs,
-  ).toLocal().subtract(Duration(hours: startHour.clamp(0, 23)));
-  return DateTime.utc(local.year, local.month, local.day).millisecondsSinceEpoch ~/
-      Duration.millisecondsPerDay;
-}
-
+/// Study-day index of an ISO date (see [srsStudyDay]); null when unparseable.
 int? _ignoreBeforeDay(String? iso) {
   if (iso == null || iso.trim().isEmpty) return null;
   final d = DateTime.tryParse(iso.trim());
@@ -545,7 +536,11 @@ class _FsrsDataset {
         continue;
       }
       final days = [
-        for (final l in logs) _studyDay(l.epochMs, request.dayStartHour),
+        for (final l in logs)
+          srsStudyDay(
+            DateTime.fromMillisecondsSinceEpoch(l.epochMs),
+            request.dayStartHour,
+          ),
       ];
       final isItem = [
         for (var i = 0; i < logs.length; i++)

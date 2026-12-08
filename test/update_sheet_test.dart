@@ -150,9 +150,11 @@ void main() {
         await tester.tap(check);
         await tester.pumpAndSettle();
 
-        expect(find.text('发现新版本 v0.2.0'), findsOneWidget);
-        expect(find.text('当前版本 v0.1.0 (1) → v0.2.0 (2)'), findsOneWidget);
-        expect(find.byType(LxMarkdown), findsOneWidget);
+        expect(find.text('软件更新'), findsOneWidget);
+        expect(find.text('发现新版本'), findsOneWidget);
+        expect(find.text('v0.1.0'), findsOneWidget);
+        expect(find.text('v0.2.0'), findsWidgets);
+        expect(find.byType(LxMarkdown), findsWidgets);
         expect(find.textContaining('离线词典搜索', findRichText: true), findsOneWidget);
         expect(find.text('稍后'), findsOneWidget);
         expect(find.text('立即更新'), findsOneWidget);
