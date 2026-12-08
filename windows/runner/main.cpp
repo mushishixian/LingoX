@@ -2,11 +2,32 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <string>
+
 #include "flutter_window.h"
 #include "utils.h"
 
+// Loads the ONNX Runtime that ships next to the exe (used by the offline
+// voices, sherpa-onnx) before anything else can load another one. Windows has
+// its own, older onnxruntime.dll in System32; when that copy is the one in
+// the process, sherpa-onnx binds to it and the process aborts on the ORT API
+// version. A missing DLL is ignored: offline voices then report the error.
+static void PreloadBundledOnnxRuntime() {
+  wchar_t path[MAX_PATH];
+  const DWORD length = ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) return;
+  std::wstring dir(path, length);
+  dir.resize(dir.find_last_of(L"\\/") + 1);
+  ::LoadLibraryExW((dir + L"onnxruntime.dll").c_str(), nullptr,
+                   LOAD_WITH_ALTERED_SEARCH_PATH);
+  ::LoadLibraryExW((dir + L"sherpa-onnx-c-api.dll").c_str(), nullptr,
+                   LOAD_WITH_ALTERED_SEARCH_PATH);
+}
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  PreloadBundledOnnxRuntime();
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
