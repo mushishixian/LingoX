@@ -229,34 +229,23 @@ class TtsService {
     return t;
   }
 
-  static final RegExp _englishRun = RegExp(
-    "[A-Za-z][A-Za-z0-9 '’\\-,.!?;:\"()]*",
-  );
-  static final RegExp _endsWithPunct = RegExp(r'[.!?;:,]$');
+  /// True when [text] (after stripping Markdown) contains Latin letters and
+  /// no CJK characters.
+  static bool isPureEnglish(String text) {
+    final cleaned = cleanText(text);
+    return cleaned.isNotEmpty &&
+        _latin.hasMatch(cleaned) &&
+        !_cjk.hasMatch(cleaned);
+  }
 
-  /// The English to read aloud from [text], or null when it has no Latin
-  /// letters. Text without CJK goes through [cleanText]. Mixed text keeps only
-  /// the English runs (two or more letters each), joined with '. '.
+  /// The English to read aloud from [text], or null unless [text] is pure
+  /// English (contains Latin letters and no CJK characters).
   static String? englishForSpeech(String text) {
-    if (!_latin.hasMatch(text)) return null;
-    if (!_cjk.hasMatch(text)) {
-      final cleaned = cleanText(text);
-      return cleaned.isEmpty ? null : cleaned;
+    final cleaned = cleanText(text);
+    if (cleaned.isEmpty || !_latin.hasMatch(cleaned) || _cjk.hasMatch(cleaned)) {
+      return null;
     }
-    var joined = '';
-    for (final m in _englishRun.allMatches(text)) {
-      final run = m.group(0)!.trim();
-      if (_latin.allMatches(run).length < 2) continue;
-      if (joined.isEmpty) {
-        joined = run;
-      } else if (_endsWithPunct.hasMatch(joined)) {
-        joined = '$joined $run';
-      } else {
-        joined = '$joined. $run';
-      }
-    }
-    final cleaned = cleanText(joined);
-    return cleaned.isEmpty ? null : cleaned;
+    return cleaned;
   }
 
   /// Plugin rate for a UI [speed] on [platform]; see the class docs.

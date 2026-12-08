@@ -310,17 +310,19 @@ void main() {
       expect(find.byIcon(FIcons.volume2), findsNothing);
     });
 
-    testWidgets('after reveal the speaker reads the typed answer', (
-      tester,
-    ) async {
+    testWidgets(
+        'after reveal hides speaker when neither front nor back is pure English',
+        (tester) async {
       final controller = await _controllerWith([
-        {'front': 'spell me', 'back': '中文说明', 'typing': 'Hello World'},
+        {
+          'front': '你想表达“出去吃”，说成 eat outside 对吗？',
+          'back': '推荐表达：Let\'s eat out tonight.',
+          'typing': "Let's eat out tonight.",
+        },
       ]);
       await _pump(tester, controller);
       await _reveal(tester);
-      await tester.tap(find.byType(LxSpeakButton));
-      await tester.pumpAndSettle();
-      expect(tts.spoken, ['Hello World']);
+      expect(find.byIcon(FIcons.volume2), findsNothing);
     });
 
     testWidgets('after reveal without a typed answer reads the back English', (

@@ -955,6 +955,7 @@ Future<T?> showLxSheet<T>(
   BuildContext context, {
   required String title,
   required WidgetBuilder builder,
+  bool scrollable = true,
 }) {
   final theme = FTheme.of(context);
   final scope = LxScope.of(context);
@@ -974,8 +975,14 @@ Future<T?> showLxSheet<T>(
       context: context,
       side: FLayout.btt,
       mainAxisMaxRatio: 0.85,
-      builder: (ctx) =>
-          wrap(_LxSheetFrame(title: title, builder: builder, compact: true)),
+      builder: (ctx) => wrap(
+        _LxSheetFrame(
+          title: title,
+          builder: builder,
+          compact: true,
+          scrollable: scrollable,
+        ),
+      ),
     );
   }
 
@@ -985,7 +992,12 @@ Future<T?> showLxSheet<T>(
       Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
-          child: _LxSheetFrame(title: title, builder: builder, compact: false),
+          child: _LxSheetFrame(
+            title: title,
+            builder: builder,
+            compact: false,
+            scrollable: scrollable,
+          ),
         ),
       ),
     ),
@@ -996,11 +1008,13 @@ class _LxSheetFrame extends StatelessWidget {
   final String title;
   final WidgetBuilder builder;
   final bool compact;
+  final bool scrollable;
 
   const _LxSheetFrame({
     required this.title,
     required this.builder,
     required this.compact,
+    this.scrollable = true,
   });
 
   @override
@@ -1064,10 +1078,15 @@ class _LxSheetFrame extends StatelessWidget {
               ),
             ),
             Flexible(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
-                child: RepaintBoundary(child: Builder(builder: builder)),
-              ),
+              child: scrollable
+                  ? SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
+                      child: RepaintBoundary(child: Builder(builder: builder)),
+                    )
+                  : Padding(
+                      padding: EdgeInsets.fromLTRB(20, 4, 20, 16 + bottomInset),
+                      child: RepaintBoundary(child: Builder(builder: builder)),
+                    ),
             ),
           ],
         ),

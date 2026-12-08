@@ -237,6 +237,60 @@ void _doubleClickTests() {
   });
 }
 
+void _selectionHotkeyTests() {
+  group('selection hotkey (Windows channel fake)', () {
+    late _FakeCapture fake;
+
+    setUp(() {
+      fake = _FakeCapture();
+      fake.install();
+    });
+
+    tearDown(() => fake.uninstall());
+
+    Future<AppController> start() async {
+      final controller = await _controller();
+      addTearDown(controller.dispose);
+      await _settle();
+      return controller;
+    }
+
+    Future<void> triggerSelection() async {
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onHotkey', 'selection'),
+      );
+      await _settle();
+    }
+
+    test('empty or whitespace selection does not open the popup', () async {
+      fake.text = '';
+      final controller = await start();
+
+      await triggerSelection();
+      expect(fake.named('captureSelection'), hasLength(1));
+      expect(fake.named('showPopup'), isEmpty);
+      expect(controller.capture.isOpen, isFalse);
+
+      fake.text = '   \n\t  ';
+      await triggerSelection();
+      expect(fake.named('captureSelection'), hasLength(2));
+      expect(fake.named('showPopup'), isEmpty);
+      expect(controller.capture.isOpen, isFalse);
+    });
+
+    test('non-empty selection opens the popup with trimmed text', () async {
+      fake.text = '  abandon  ';
+      final controller = await start();
+
+      await triggerSelection();
+      final shows = fake.named('showPopup');
+      expect(shows, hasLength(1));
+      expect((shows.single.arguments as Map)['text'], 'abandon');
+      expect(controller.capture.isOpen, isTrue);
+    });
+  });
+}
+
 void _queryPopupTests() {
   group('AI查询 popup (Windows channel fake)', () {
     late _FakeCapture fake;
@@ -448,6 +502,7 @@ void _queryPopupTests() {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _doubleClickTests();
+  _selectionHotkeyTests();
   _queryPopupTests();
 
   test('open/close is plain state off Windows', () async {

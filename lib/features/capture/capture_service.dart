@@ -312,19 +312,29 @@ class CaptureService extends ChangeNotifier {
   }
 
   Future<void> _translateSelection() async {
+    final sw = Stopwatch()..start();
     // Native hides a visible popup itself, so the copy reaches the user's app.
     final sel = await CaptureChannel.captureSelection(
       restoreClipboard: controller.settings.captureRestoreClipboard,
     );
+    final captureMs = sw.elapsedMilliseconds;
     // LingoX itself was in front: native can't copy from it, so read the
     // selection here.
-    final text = sel.method == 'own'
-        ? LxSelectionTracker.currentSelection()
-        : sel.text;
+    final text = (sel.method == 'own'
+            ? LxSelectionTracker.currentSelection()
+            : sel.text)
+        .trim();
+    if (text.isEmpty) {
+      debugPrint(
+        '[capture] hotkey=selection method=${sel.method} chars=0 captureMs=$captureMs',
+      );
+      return;
+    }
+    sw.reset();
+    await open(text: text, origin: _originOf(sel));
     debugPrint(
-      '[capture] hotkey=selection method=${sel.method} chars=${text.length}',
+      '[capture] hotkey=selection method=${sel.method} chars=${text.length} captureMs=$captureMs showMs=${sw.elapsedMilliseconds}',
     );
-    await open(text: text.trim(), origin: _originOf(sel));
   }
 
   /// Origin of a native capture: the source app and window title, or the

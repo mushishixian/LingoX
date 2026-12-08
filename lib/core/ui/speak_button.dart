@@ -27,6 +27,7 @@ class LxSpeakButton extends StatelessWidget {
   final String? language;
   final double size;
   final String tooltip;
+  final bool matchToolbar;
 
   const LxSpeakButton({
     super.key,
@@ -35,15 +36,17 @@ class LxSpeakButton extends StatelessWidget {
     this.language,
     this.size = 16,
     this.tooltip = '朗读',
+    this.matchToolbar = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (text.trim().isEmpty) return const SizedBox.shrink();
+    if (!TtsService.isPureEnglish(text)) return const SizedBox.shrink();
     final compact = LxScope.of(context).compact;
     final lx = LxColors.of(context);
     final key = id ?? text;
-    final boxSize = compact ? 40.0 : 28.0;
+    final boxSize = compact ? 40.0 : (matchToolbar ? 34.0 : 28.0);
+    final iconSize = matchToolbar ? (compact ? 20.0 : 18.0) : size;
 
     return ValueListenableBuilder<String?>(
       valueListenable: TtsService.instance.speaking,
@@ -71,7 +74,7 @@ class LxSpeakButton extends StatelessWidget {
                 ),
                 child: _SpeakingPulse(
                   icon: FIcons.volume2,
-                  size: size,
+                  size: iconSize,
                   color: fg,
                   animate: active,
                 ),
@@ -130,7 +133,7 @@ class LxSpeakInline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (text.trim().isEmpty) return const SizedBox.shrink();
+    if (!TtsService.isPureEnglish(text)) return const SizedBox.shrink();
     final box = LxScope.of(context).compact ? 40.0 : 28.0;
     return SizedBox(
       width: box,

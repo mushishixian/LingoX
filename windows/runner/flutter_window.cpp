@@ -27,9 +27,11 @@ constexpr int kPopupMaxHeight = 1000;
 constexpr UINT kHotkeyNoRepeat = 0x4000;  // MOD_NOREPEAT
 // Dummy key used to cancel Alt's menu activation (unassigned VK).
 constexpr WORD kDummyVk = 0xE8;
-// Time budget for the Ctrl+C fallback.
-constexpr int kClipboardWaitMs = 800;
-constexpr int kWmCopyWaitMs = 300;
+// Time budget for the Ctrl+C fallback and key-release waits (wall-clock ms).
+constexpr int kClipboardWaitMs = 150;
+constexpr int kWmCopyWaitMs = 100;
+constexpr int kKeyReleaseWaitMs = 50;
+constexpr int kDoubleClickKeyWaitMs = 200;
 // Double-click capture: timer id on the main window and the delay after the
 // second click's release before onDoubleClick fires (a third click cancels).
 constexpr UINT_PTR kDoubleClickTimerId = 0x4C58;
@@ -103,17 +105,6 @@ RECT WorkAreaOf(HMONITOR monitor) {
 
 bool IsKeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
-// Polls until |vk| is released or |timeout_ms| passes. Returns true when the
-// key is up.
-bool WaitForKeyUp(int vk, int timeout_ms) {
-  if (vk == 0) return true;
-  for (int waited = 0; waited < timeout_ms; waited += 10) {
-    if (!IsKeyDown(vk)) return true;
-    Sleep(10);
-  }
-  return !IsKeyDown(vk);
-}
-
 bool IsBlank(const std::wstring& text) {
   for (wchar_t c : text) {
     if (c != L' ' && c != L'\t' && c != L'\r' && c != L'\n') return false;
@@ -121,10 +112,12 @@ bool IsBlank(const std::wstring& text) {
   return true;
 }
 
-// Polls until none of |keys| is held or |timeout_ms| passes. Returns true when
-// all are up.
+// Polls until none of |keys| is held or |timeout_ms| real ms pass. Returns
+// true when all are up.
 bool WaitUntilKeysUp(const std::vector<int>& keys, int timeout_ms) {
-  for (int waited = 0;; waited += 10) {
+  const ULONGLONG deadline =
+      GetTickCount64() + static_cast<ULONGLONG>(timeout_ms);
+  for (;;) {
     bool any_down = false;
     for (int vk : keys) {
       if (IsKeyDown(vk)) {
@@ -133,7 +126,7 @@ bool WaitUntilKeysUp(const std::vector<int>& keys, int timeout_ms) {
       }
     }
     if (!any_down) return true;
-    if (waited >= timeout_ms) return false;
+    if (GetTickCount64() >= deadline) return false;
     Sleep(10);
   }
 }
@@ -496,7 +489,6 @@ void FlutterWindow::OnDestroy() {
     popup_->Destroy();
     popup_.reset();
   }
-  uia_.reset();
   tts_channel_.reset();
   capture_channel_ = nullptr;
   window_channel_ = nullptr;
@@ -598,14 +590,7 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
   }
   previous_app_ = target_root;
 
-  // (c) UI Automation: read the selection without touching the clipboard.
-  if (!uia_) uia_ = std::make_unique<UiaSelectionReader>();
-  std::wstring uia_text = uia_->ReadSelection();
-  if (!IsBlank(uia_text)) {
-    return reply(uia_text, "uia");
-  }
-
-  // (d) Ctrl+C fallback. Terminals and the shell are skipped for double-click.
+  // (c) Ctrl+C fallback. Terminals and the shell are skipped for double-click.
   if (from_double_click && IsDoubleClickBlockedTarget(target_root)) {
     return reply(std::wstring(), "none");
   }
@@ -616,19 +601,24 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
     // released so the target sees a plain Ctrl+C; skip if still held.
     std::vector<int> held = kModifiers;
     held.push_back(VK_LBUTTON);
-    if (!WaitUntilKeysUp(held, 600)) {
+    if (!WaitUntilKeysUp(held, kDoubleClickKeyWaitMs)) {
       return reply(std::wstring(), "none");
     }
   } else {
-    // Wait for the hotkey's modifiers and letter to be physically released
-    // first, so the target sees a plain Ctrl+C.
-    auto anyHeld = [&kModifiers]() {
+    // Give a brief grace window for the hotkey's modifiers and letter to be
+    // released; if still held, synthesize key-ups so the target sees Ctrl+C.
+    auto anyHeld = [&kModifiers, this]() {
+      if (last_hotkey_vk_ != 0 && IsKeyDown(static_cast<int>(last_hotkey_vk_))) {
+        return true;
+      }
       for (int vk : kModifiers) {
         if (IsKeyDown(vk)) return true;
       }
       return false;
     };
-    for (int i = 0; i < 60 && anyHeld(); ++i) {
+    const ULONGLONG key_deadline =
+        GetTickCount64() + static_cast<ULONGLONG>(kKeyReleaseWaitMs);
+    while (anyHeld() && GetTickCount64() < key_deadline) {
       Sleep(10);
     }
     if (anyHeld()) {
@@ -639,12 +629,18 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
         releases.push_back(KeyInput(kDummyVk, false));
         releases.push_back(KeyInput(kDummyVk, true));
       }
+      if (last_hotkey_vk_ != 0 &&
+          IsKeyDown(static_cast<int>(last_hotkey_vk_))) {
+        releases.push_back(
+            KeyInput(static_cast<WORD>(last_hotkey_vk_), true));
+      }
       for (int vk : kModifiers) {
-        if (IsKeyDown(vk)) releases.push_back(KeyInput(static_cast<WORD>(vk), true));
+        if (IsKeyDown(vk)) {
+          releases.push_back(KeyInput(static_cast<WORD>(vk), true));
+        }
       }
       SendKeys(releases);
     }
-    WaitForKeyUp(static_cast<int>(last_hotkey_vk_), 600);
   }
 
   // Save the current text clipboard so it can be restored afterwards.
@@ -656,11 +652,13 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
             KeyInput('C', true), KeyInput(VK_CONTROL, true)});
 
   auto clipboardChanged = [sequence_before](int wait_ms) {
-    for (int waited = 0; waited < wait_ms; waited += 10) {
-      Sleep(10);
+    const ULONGLONG deadline =
+        GetTickCount64() + static_cast<ULONGLONG>(wait_ms);
+    for (;;) {
+      Sleep(5);
       if (GetClipboardSequenceNumber() != sequence_before) return true;
+      if (GetTickCount64() >= deadline) return false;
     }
-    return false;
   };
   bool changed = clipboardChanged(kClipboardWaitMs);
 

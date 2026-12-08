@@ -19,6 +19,7 @@ import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/cards/answer_fx.dart';
+import 'package:lingox/features/cards/card_ai_supplement_sheet.dart';
 
 /// Width of the centred reveal button on desktop (see _buildRevealButton).
 const _desktopRevealWidth = 240.0;
@@ -135,11 +136,9 @@ class _CardReviewViewState extends State<CardReviewView>
       'card-review:${card.id}:${revealed ? 'back' : 'front'}';
 
   /// English read for the visible side: the front before reveal; after reveal
-  /// the spelling answer, else the English of the back, else of the front.
+  /// the back when pure English, else the front when pure English.
   static String? _speechFor(StudyCard card, {required bool revealed}) {
     if (!revealed) return TtsService.englishForSpeech(card.front);
-    final typed = (card.typingAnswer ?? '').trim();
-    if (typed.isNotEmpty) return typed;
     return TtsService.englishForSpeech(card.back) ??
         TtsService.englishForSpeech(card.front);
   }
@@ -503,6 +502,31 @@ class _CardReviewViewState extends State<CardReviewView>
     if (onEdit == null) return;
     await onEdit(card);
     if (mounted) await _reload();
+  }
+
+  Future<void> _openAiSupplement(StudyCard card) async {
+    final added = await showCardAiSupplementSheet(
+      context,
+      controller: _controller,
+      card: card,
+    );
+    if (!mounted || added == null || added.trim().isEmpty) return;
+
+    final existing = card.back.trim();
+    final updatedBack = existing.isEmpty
+        ? added.trim()
+        : '$existing\n\n${added.trim()}';
+    _pinnedId = card.id;
+    final saved = await _controller.repository.updateStudyCard(
+      card.copyWith(back: updatedBack),
+    );
+    if (!mounted) return;
+    _replaceCard(card.id, saved);
+    _controller.notifyCardsChanged();
+    showFToast(
+      context: context,
+      title: const Text('已补充到卡片背面'),
+    );
   }
 
   void _addNewCards() {
@@ -915,6 +939,12 @@ class _CardReviewViewState extends State<CardReviewView>
         LxSpeakButton(
           text: _speechFor(card, revealed: _revealed) ?? '',
           id: _speakId(card, revealed: _revealed),
+          matchToolbar: true,
+        ),
+        LxIconAction(
+          icon: FIcons.sparkles,
+          tooltip: 'AI 补充',
+          onPress: _busy ? null : () => _openAiSupplement(card),
         ),
         LxIconAction(
           icon: FIcons.pencil,

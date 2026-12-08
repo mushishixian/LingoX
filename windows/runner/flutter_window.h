@@ -16,7 +16,6 @@
 
 #include "capture_popup_window.h"
 #include "tts_windows.h"
-#include "uia_selection.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -103,8 +102,6 @@ class FlutterWindow : public Win32Window {
 
   // Separate popup window with its own Flutter engine. Null if creation failed.
   std::unique_ptr<CapturePopupWindow> popup_;
-  // Lazily created UI Automation reader for captureSelection.
-  std::unique_ptr<UiaSelectionReader> uia_;
   // Foreground app (top-level window) the popup was opened from.
   HWND previous_app_ = nullptr;
 

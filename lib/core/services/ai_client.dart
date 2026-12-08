@@ -298,6 +298,8 @@ class AiClient {
   bool _canCallRemote(AppSettings settings) =>
       settings.aiApiKey.trim().isNotEmpty || _isLocalOllama(settings.aiBaseUrl);
 
+  bool isConfigured(AppSettings settings) => _canCallRemote(settings);
+
   Future<String?> _chatCompletion({
     required AppSettings settings,
     required List<Map<String, String>> messages,
@@ -1508,6 +1510,73 @@ class AiClient {
     final text = _cleanAiQueryText(raw);
     if (text.isEmpty) return null;
     return AiQueryResult(answer: text, modeId: modeId, cards: const []);
+  }
+
+  /// Answers a follow-up question about a [StudyCard] during review.
+  ///
+  /// Returns Markdown split into independent sections by blank lines so the
+  /// caller can cherry-pick blocks to append to `card.back`. Returns null when
+  /// [question] is empty, AI is unconfigured, or the request fails/cancels.
+  Future<String?> askCardSupplement({
+    required AppSettings settings,
+    required StudyCard card,
+    required String question,
+    List<({String role, String content})> history = const [],
+    void Function(String partial)? onChunk,
+    AiCancelToken? cancel,
+  }) async {
+    final trimmed = question.trim();
+    if (trimmed.isEmpty || !_canCallRemote(settings)) return null;
+
+    final backPreview = card.back.trim();
+    final systemPrompt = '''
+你是一位英语学习助教，正在帮助学习者补充一张记忆卡片（分类：${card.category.labelZh}）。
+卡片正面：${card.front.trim()}
+卡片当前背面：${backPreview.isEmpty ? '（暂无）' : backPreview}
+
+请用简洁清晰的中文 + 英文 Markdown 回答学习者的问题。
+要求：
+1. 将不同维度的内容（如释义补充、地道例句、易混词辨析、词根助记、固定搭配等）分成相互独立的段落，段落之间用空行分隔，方便学习者逐段勾选加入卡片。
+2. 不要输出寒暄或多余开场白，直接给出实用内容。''';
+
+    final messages = <Map<String, String>>[
+      {'role': 'system', 'content': systemPrompt},
+      for (final h in history) {'role': h.role, 'content': h.content},
+      {'role': 'user', 'content': trimmed},
+    ];
+
+    if (onChunk == null) {
+      return _chatCompletion(
+        settings: settings,
+        messages: messages,
+        temperature: 0.4,
+        maxTokens: 1200,
+        timeout: const Duration(seconds: 45),
+        cancel: cancel,
+      );
+    }
+
+    final baseUrl = _normalizeBaseUrl(settings.aiBaseUrl);
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    if (settings.aiApiKey.trim().isNotEmpty) {
+      headers['Authorization'] = 'Bearer ${settings.aiApiKey.trim()}';
+    }
+    final body = <String, dynamic>{
+      'model': settings.aiModel,
+      'messages': messages,
+      'temperature': 0.4,
+      'max_tokens': 1200,
+      'enable_thinking': false,
+      'reasoning_effort': 'none',
+    };
+    return _streamChatCompletion(
+      uri: Uri.parse('$baseUrl/chat/completions'),
+      headers: headers,
+      body: body,
+      timeout: const Duration(seconds: 45),
+      onChunk: onChunk,
+      cancel: cancel,
+    );
   }
 
   /// Translates a selection for the 划词翻译 popup. [target] is 'auto'

@@ -253,36 +253,28 @@ void main() {
     });
   });
 
-  group('englishForSpeech', () {
-    test('null when there are no Latin letters', () {
+  group('isPureEnglish & englishForSpeech', () {
+    test('null/false when there are no Latin letters', () {
+      expect(TtsService.isPureEnglish('你好世界'), isFalse);
+      expect(TtsService.isPureEnglish(''), isFalse);
+      expect(TtsService.isPureEnglish('123 !!'), isFalse);
       expect(TtsService.englishForSpeech('你好世界'), isNull);
       expect(TtsService.englishForSpeech(''), isNull);
       expect(TtsService.englishForSpeech('123 !!'), isNull);
     });
 
-    test('pure English is cleaned like cleanText', () {
+    test('pure English is accepted and cleaned like cleanText', () {
+      expect(TtsService.isPureEnglish('**hello** world'), isTrue);
       expect(TtsService.englishForSpeech('**hello** world'), 'hello world');
+      expect(TtsService.englishForSpeech("Don't stop!"), "Don't stop!");
     });
 
-    test('mixed text keeps only the English runs, joined with a period', () {
-      expect(TtsService.englishForSpeech('苹果 apple 是 fruit'),
-          'apple. fruit');
-    });
-
-    test('runs with fewer than two letters are dropped', () {
-      expect(TtsService.englishForSpeech('我 a 喜欢 cats'), 'cats');
-      expect(TtsService.englishForSpeech('你好 a'), isNull);
-    });
-
-    test('does not double punctuation at a run boundary', () {
-      expect(
-        TtsService.englishForSpeech('这是 Hello, 世界 world!'),
-        'Hello, world!',
-      );
-    });
-
-    test('keeps apostrophes inside words', () {
-      expect(TtsService.englishForSpeech("Don't 说"), "Don't");
+    test('mixed Chinese and English returns false/null', () {
+      expect(TtsService.isPureEnglish('苹果 apple 是 fruit'), isFalse);
+      expect(TtsService.englishForSpeech('苹果 apple 是 fruit'), isNull);
+      expect(TtsService.englishForSpeech('我 a 喜欢 cats'), isNull);
+      expect(TtsService.englishForSpeech('这是 Hello, 世界 world!'), isNull);
+      expect(TtsService.englishForSpeech("Don't 说"), isNull);
     });
   });
 

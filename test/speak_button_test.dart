@@ -167,4 +167,53 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
   });
+
+  testWidgets('hides speak icon for Chinese or mixed Chinese+English text',
+      (tester) async {
+    await tester.pumpWidget(
+      _host(
+        const Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LxSpeakButton(key: ValueKey('zh'), text: '你好世界'),
+            LxSpeakButton(key: ValueKey('mix1'), text: '苹果 apple 是 fruit'),
+            LxSpeakInline(
+              key: ValueKey('mix2'),
+              text: '这是 Hello 世界',
+              lineHeight: 24,
+            ),
+            LxSpeakButton(key: ValueKey('en'), text: 'Hello world!'),
+          ],
+        ),
+      ),
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('zh')),
+        matching: find.byIcon(FIcons.volume2),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mix1')),
+        matching: find.byIcon(FIcons.volume2),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mix2')),
+        matching: find.byIcon(FIcons.volume2),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('en')),
+        matching: find.byIcon(FIcons.volume2),
+      ),
+      findsOneWidget,
+    );
+  });
 }

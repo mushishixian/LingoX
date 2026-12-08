@@ -8,7 +8,7 @@ namespace {
 
 // Per-call timeout for UIA requests to the target application (ms). Keeps a
 // hung target from stalling the hotkey path.
-constexpr DWORD kUiaTimeoutMs = 400;
+constexpr DWORD kUiaTimeoutMs = 150;
 
 }  // namespace
 
