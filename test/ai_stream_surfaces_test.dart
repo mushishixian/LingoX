@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -256,6 +257,7 @@ class _StreamingChatAi extends AiClient {
     String customSystemPrompt = '',
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
+    Random? random,
   }) async {
     const reply = 'Sure, I can help with that.';
     var accumulated = '';

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -6,18 +7,46 @@ import 'package:flutter/foundation.dart';
 /// (`AppSettings.chatGlobalPrompt` is stored empty until it is edited).
 const String kDefaultChatGlobalPrompt =
     'Talk like a real person texting a friend, not like an assistant. '
-    'Vary your length naturally: usually one or two short sentences; '
-    'sometimes just a word or a quick reaction ("What?", "No way!", '
-    '"Haha, true."); sometimes two or three separate short messages in a row, '
-    'the way people text. Use contractions and casual phrasing. Ask something '
-    'back only when it feels natural. Don\'t lecture, don\'t make lists, don\'t '
-    'overuse emoji, and never say you are an AI unless asked.';
+    'Vary the length of each reply from turn to turn, the way people really '
+    'text: often just a word or a quick reaction ("What?", "No way!", '
+    '"Haha, true."), often one short sentence, sometimes a few sentences, '
+    'sometimes two or three separate short messages in a row. Never fall into '
+    'a fixed pattern, and don\'t copy the length of your earlier replies. '
+    'Use contractions and casual phrasing. Ask something back only when it '
+    'feels natural. Don\'t lecture, don\'t make lists, don\'t overuse emoji, '
+    'and never say you are an AI unless asked.';
 
 /// The global style to send: the user's text, or the built-in default.
 String effectiveChatGlobalPrompt(String stored) {
   final trimmed = stored.trim();
   return trimmed.isEmpty ? kDefaultChatGlobalPrompt : trimmed;
 }
+
+/// The shape one chat reply should take, picked per turn so that replies vary.
+enum ChatReplyShape { reaction, oneSentence, fewSentences, multiMessage }
+
+/// Picks a shape: reaction 25 %, one sentence 40 %, a few sentences 15 %,
+/// several messages 20 %.
+ChatReplyShape pickChatReplyShape(Random random) {
+  final roll = random.nextDouble();
+  if (roll < 0.25) return ChatReplyShape.reaction;
+  if (roll < 0.65) return ChatReplyShape.oneSentence;
+  if (roll < 0.80) return ChatReplyShape.fewSentences;
+  return ChatReplyShape.multiMessage;
+}
+
+/// The instruction for [shape], added to the system prompt for this turn.
+String chatReplyShapeInstruction(ChatReplyShape shape) => switch (shape) {
+      ChatReplyShape.reaction =>
+        'This reply: a quick reaction of one to five words, e.g. "What?", '
+            '"No way!" or "Ha, nice." — unless the user asked something that '
+            'needs a real answer.',
+      ChatReplyShape.oneSentence => 'This reply: one short sentence.',
+      ChatReplyShape.fewSentences =>
+        'This reply: two or three sentences in one message.',
+      ChatReplyShape.multiMessage =>
+        'This reply: two or three separate short messages joined with |||.',
+    };
 
 /// Token the model puts between consecutive chat messages in one reply.
 const String kChatReplySeparator = '|||';

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +37,7 @@ class _ScriptedAi extends AiClient {
     String customSystemPrompt = '',
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
+    Random? random,
   }) async {
     for (final (delay, text) in updates) {
       await Future<void>.delayed(delay);

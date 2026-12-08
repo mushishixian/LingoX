@@ -642,6 +642,7 @@ class AiClient {
     String customSystemPrompt = '',
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
+    Random? random,
   }) async {
     final styleInstruction = settings.correctionStyle == 'strict'
         ? 'Be strict when extracting mistakes into the "issues" array.'
@@ -656,11 +657,15 @@ class AiClient {
     final customBlock = _customPromptBlock(settings);
     final qaBlock = _qaPromptBlock(settings);
     final globalStyle = effectiveChatGlobalPrompt(settings.chatGlobalPrompt);
+    final lengthLine = settings.chatGlobalPrompt.trim().isEmpty
+        ? 'Length for this reply: ${chatReplyShapeInstruction(pickChatReplyShape(random ?? Random()))}\n'
+        : '';
     final chatMessages = <Map<String, String>>[
       {
         'role': 'system',
         'content':
             'Global style (applies to every conversation): $globalStyle\n'
+            '$lengthLine'
             'You are an immersive English conversation partner. $personaRule$vocabHint\n'
             'STRICT RULE FOR IMMERSION:\n'
             '- "reply" MUST be 100% pure, natural, in-character English dialogue ONLY. Its length and tone follow the global style. '

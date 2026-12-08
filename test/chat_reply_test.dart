@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -112,6 +113,7 @@ void main() {
     Future<String> systemPromptFor(
       AppSettings settings, {
       String persona = '',
+      Random? random,
     }) async {
       String? body;
       final client = MockClient((request) async {
@@ -138,6 +140,7 @@ void main() {
           history: const [],
           userInput: 'I went home',
           customSystemPrompt: persona,
+          random: random,
         ),
         () => client,
       );
@@ -186,6 +189,92 @@ void main() {
       final system = await systemPromptFor(base);
       expect(system, isNot(contains('2-3 sentences')));
       expect(system, contains('|||'));
+    });
+
+    String lengthLine(String system) {
+      final start = system.indexOf('Length for this reply:');
+      if (start < 0) return '';
+      return system.substring(start, system.indexOf('\n', start));
+    }
+
+    const defaultSettings = AppSettings(
+      aiApiKey: 'test-key',
+      aiBaseUrl: 'https://ai.example.test/v1',
+      aiModel: 'test-model',
+    );
+
+    test('default style gets a length line right after the style line', () async {
+      final system = await systemPromptFor(defaultSettings, random: Random(1));
+      final styleEnd =
+          system.indexOf(kDefaultChatGlobalPrompt) + kDefaultChatGlobalPrompt.length;
+      final lengthAt = system.indexOf('Length for this reply:');
+      expect(lengthAt, greaterThan(styleEnd));
+      expect(system.substring(styleEnd, lengthAt), '\n');
+    });
+
+    test('the length line can differ between seeds', () async {
+      final first = lengthLine(await systemPromptFor(defaultSettings, random: Random(1)));
+      var differs = false;
+      for (var seed = 2; seed < 100 && !differs; seed++) {
+        final other = lengthLine(
+          await systemPromptFor(defaultSettings, random: Random(seed)),
+        );
+        expect(other, startsWith('Length for this reply: '));
+        differs = other != first;
+      }
+      expect(differs, isTrue);
+    });
+
+    test('a custom global style adds no length line', () async {
+      final system = await systemPromptFor(
+        defaultSettings.copyWith(chatGlobalPrompt: 'Be brief and dry.'),
+        random: Random(1),
+      );
+      expect(system, isNot(contains('Length for this reply:')));
+    });
+
+    test('the default prompt no longer asks for one or two sentences', () {
+      expect(
+        kDefaultChatGlobalPrompt,
+        isNot(contains('one or two short sentences')),
+      );
+    });
+  });
+
+  group('chat reply shapes', () {
+    test('pickChatReplyShape follows the weights over 2000 picks', () {
+      final random = Random(7);
+      final counts = {for (final shape in ChatReplyShape.values) shape: 0};
+      const picks = 2000;
+      for (var i = 0; i < picks; i++) {
+        final shape = pickChatReplyShape(random);
+        counts[shape] = counts[shape]! + 1;
+      }
+      const weights = {
+        ChatReplyShape.reaction: 0.25,
+        ChatReplyShape.oneSentence: 0.40,
+        ChatReplyShape.fewSentences: 0.15,
+        ChatReplyShape.multiMessage: 0.20,
+      };
+      for (final entry in weights.entries) {
+        final share = counts[entry.key]! / picks;
+        expect(counts[entry.key], greaterThan(0));
+        expect(
+          (share - entry.value).abs(),
+          lessThanOrEqualTo(0.05),
+          reason: '${entry.key} share $share',
+        );
+      }
+    });
+
+    test('every instruction is non-empty and multiMessage mentions |||', () {
+      for (final shape in ChatReplyShape.values) {
+        expect(chatReplyShapeInstruction(shape).trim(), isNotEmpty);
+      }
+      expect(
+        chatReplyShapeInstruction(ChatReplyShape.multiMessage),
+        contains('|||'),
+      );
     });
   });
 
