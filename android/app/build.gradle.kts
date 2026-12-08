@@ -68,6 +68,12 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // Ship arm64 only: plugins (sherpa-onnx, ONNX Runtime) bundle native
+            // libraries for every ABI, which more than doubles the APK.
+            ndk {
+                abiFilters.clear()
+                abiFilters += "arm64-v8a"
+            }
         }
     }
 }
