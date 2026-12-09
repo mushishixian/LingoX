@@ -34,6 +34,7 @@ class IrregularBrowseView extends StatelessWidget {
       items: items,
       progress: progress,
       onProgress: onProgress,
+      save: repo.saveIrregularProgress,
       facets: [_patternFacet, _statusFacet],
       searchText: irregularSearchText,
       searchHint: '搜索动词、过去式或释义',

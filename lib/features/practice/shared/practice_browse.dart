@@ -4,6 +4,7 @@ import 'package:lingox/core/practice/practice_cards.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/features/practice/shared/practice_swipe.dart';
 import 'package:lingox/features/practice/shared/practice_widgets.dart';
 
 /// One choice in a filter row. [keep] decides whether an item stays (null
@@ -64,6 +65,7 @@ class PracticeBrowseView<T extends PracticeItem> extends StatefulWidget {
     required this.items,
     required this.progress,
     required this.onProgress,
+    required this.save,
     required this.facets,
     required this.searchText,
     required this.searchHint,
@@ -78,6 +80,9 @@ class PracticeBrowseView<T extends PracticeItem> extends StatefulWidget {
   final List<T> items;
   final Map<String, PracticeProgress> progress;
   final ValueChanged<PracticeProgress> onProgress;
+
+  /// Stores a progress change (used by the swipe actions).
+  final Future<PracticeProgress> Function(PracticeProgress) save;
 
   /// Each facet is one row of chips.
   final List<PracticeFacet<T>> facets;
@@ -128,6 +133,10 @@ class _PracticeBrowseViewState<T extends PracticeItem>
   List<T> _matches = const [];
   final Set<String> _added = {};
   bool _busy = false;
+
+  /// The swipe-open row (only one at a time).
+  String? _openId;
+  final Set<String> _saving = {};
 
   @override
   void initState() {
@@ -202,6 +211,7 @@ class _PracticeBrowseViewState<T extends PracticeItem>
     _debounce(() {
       if (!mounted) return;
       setState(() {
+        _openId = null;
         _query = _search.text;
         _syncAll();
       });
@@ -210,6 +220,7 @@ class _PracticeBrowseViewState<T extends PracticeItem>
 
   void _select(int facet, int value) {
     setState(() {
+      _openId = null;
       _selected = [..._selected]..[facet] = value;
       _syncAll();
     });
@@ -221,6 +232,36 @@ class _PracticeBrowseViewState<T extends PracticeItem>
       _syncAll();
     });
     widget.onProgress(p);
+  }
+
+  Future<void> _toggleMastered(T item) => _saveQuick(
+    item,
+    (base) => base.withManualLevel(
+      base.manualLevel == 'mastered' ? null : 'mastered',
+      now: DateTime.now(),
+    ),
+  );
+
+  Future<void> _toggleStar(T item) =>
+      _saveQuick(item, (base) => base.copyWith(starred: !base.starred));
+
+  Future<void> _saveQuick(
+    T item,
+    PracticeProgress Function(PracticeProgress) change,
+  ) async {
+    if (_saving.contains(item.id)) return;
+    _saving.add(item.id);
+    setState(() => _openId = null);
+    try {
+      final base = _progress[item.id] ?? PracticeProgress(itemId: item.id);
+      final saved = await widget.save(change(base));
+      if (!mounted) return;
+      _onProgress(saved);
+    } catch (_) {
+      if (mounted) showFToast(context: context, title: const Text('保存失败'));
+    } finally {
+      _saving.remove(item.id);
+    }
   }
 
   /// Whether 全部加入卡片 applies: some filter is set, and every set filter
@@ -346,21 +387,41 @@ class _PracticeBrowseViewState<T extends PracticeItem>
                           ? widget.emptyMessage
                           : null,
                     )
-                  : ListView.builder(
-                      padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
-                      itemCount: _matches.length,
-                      itemBuilder: (context, i) {
-                        final item = _matches[i];
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: LxSpace.sm),
-                          child: PracticeListRow(
-                            progress: _progress[item.id],
-                            added: _added.contains(item.id),
-                            onTap: () => _open(item),
-                            child: widget.rowContent(item),
-                          ),
-                        );
+                  : NotificationListener<ScrollStartNotification>(
+                      onNotification: (_) {
+                        if (_openId != null) setState(() => _openId = null);
+                        return false;
                       },
+                      child: ListView.builder(
+                        padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
+                        itemCount: _matches.length,
+                        itemBuilder: (context, i) {
+                          final item = _matches[i];
+                          return Padding(
+                            key: ValueKey(item.id),
+                            padding: const EdgeInsets.only(bottom: LxSpace.sm),
+                            child: PracticeSwipeRow(
+                              open: _openId == item.id,
+                              onOpenChanged: (open) => setState(
+                                () => _openId = open
+                                    ? item.id
+                                    : (_openId == item.id ? null : _openId),
+                              ),
+                              mastered:
+                                  _progress[item.id]?.manualLevel == 'mastered',
+                              starred: _progress[item.id]?.starred ?? false,
+                              onMaster: () => _toggleMastered(item),
+                              onStar: () => _toggleStar(item),
+                              child: PracticeListRow(
+                                progress: _progress[item.id],
+                                added: _added.contains(item.id),
+                                onTap: () => _open(item),
+                                child: widget.rowContent(item),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
                     ),
             ),
           ],

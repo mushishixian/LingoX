@@ -33,6 +33,7 @@ class GrammarBrowseView extends StatelessWidget {
       items: catalog.items,
       progress: progress,
       onProgress: onProgress,
+      save: repo.saveGrammarProgress,
       facets: [_topicFacet(catalog), _statusFacet],
       searchText: (item) => _searchText(item, catalog),
       searchHint: '搜索句子或语法点',

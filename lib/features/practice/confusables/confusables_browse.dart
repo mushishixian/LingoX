@@ -33,6 +33,7 @@ class ConfusableBrowseView extends StatelessWidget {
       items: groups,
       progress: progress,
       onProgress: onProgress,
+      save: repo.saveConfusableProgress,
       facets: [_statusFacet],
       searchText: confusableSearchText,
       searchHint: '搜索单词、辨析或标签',

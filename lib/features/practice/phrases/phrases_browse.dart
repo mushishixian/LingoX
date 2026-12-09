@@ -40,6 +40,7 @@ class PhrasesBrowseView extends StatelessWidget {
       items: items,
       progress: progress,
       onProgress: onProgress,
+      save: repo.savePhraseProgress,
       facets: [_setFacet, _levelFacet, _statusFacet],
       searchText: phraseSearchText,
       searchHint: '搜索短语、释义或近义词',
