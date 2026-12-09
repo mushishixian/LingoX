@@ -1,6 +1,6 @@
 part of 'settings_page.dart';
 
-/// Settings → 墨墨 API: the user's stored 墨墨 sticking (难词) words, kept
+/// Settings → 墨墨 API: the user's stored 墨墨 sticking (顽固词) words, kept
 /// locally by the repository, with a button to fetch all of them from
 /// 墨墨 via [MaiMemoClient.fetchAllStickingWords].
 class _MaiMemoStickingSection extends StatefulWidget {
@@ -84,8 +84,8 @@ class _MaiMemoStickingSectionState extends State<_MaiMemoStickingSection> {
         context: context,
         title: Text(
           result.words.length < result.total
-              ? '已同步 ${result.words.length} 个墨墨难词（墨墨显示共 ${result.total} 个）'
-              : '已同步 ${result.words.length} 个墨墨难词',
+              ? '已同步 ${result.words.length} 个墨墨顽固词（墨墨显示共 ${result.total} 个）'
+              : '已同步 ${result.words.length} 个墨墨顽固词',
         ),
       );
     } catch (e) {
@@ -197,8 +197,8 @@ class _MaiMemoStickingSectionState extends State<_MaiMemoStickingSection> {
     final pageWords = _words.skip(page * _pageSize).take(_pageSize).toList();
 
     return _FormCard(
-      title: '墨墨难词 (${_words.length})',
-      description: '墨墨中标记为「难词」的单词，会随云同步到其他设备。',
+      title: '墨墨顽固词 (${_words.length})',
+      description: '墨墨中标记为「顽固词」的单词，会随云同步到其他设备。',
       children: [
         Row(
           children: [
@@ -234,7 +234,7 @@ class _MaiMemoStickingSectionState extends State<_MaiMemoStickingSection> {
           )
         else if (_words.isEmpty)
           Text(
-            '还没有难词。点击「从墨墨同步」获取全部难词。',
+            '还没有顽固词。点击「从墨墨同步」获取全部顽固词。',
             style: _ts(context, size: 13, color: lx.textMuted),
           )
         else ...[

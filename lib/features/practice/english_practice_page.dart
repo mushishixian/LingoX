@@ -7,6 +7,7 @@ import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/practice/confusables/confusables_page.dart';
 import 'package:lingox/features/practice/grammar/grammar_page.dart';
 import 'package:lingox/features/practice/irregular/irregular_page.dart';
+import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
 import 'package:lingox/features/practice/phrases/phrases_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
 
@@ -23,6 +24,9 @@ class _PracticeModule {
   /// The module's full page. [onBack] returns to the hub.
   final Widget Function(AppController controller, VoidCallback onBack) page;
 
+  /// Whether the module is shown at all; null means always visible.
+  final bool Function(AppController controller)? visible;
+
   const _PracticeModule({
     required this.id,
     required this.title,
@@ -30,6 +34,7 @@ class _PracticeModule {
     required this.icon,
     required this.page,
     this.summary,
+    this.visible,
   });
 }
 
@@ -79,6 +84,31 @@ final _modules = <_PracticeModule>[
     page: (controller, onBack) =>
         GrammarPage(controller: controller, onBack: onBack),
   ),
+  _PracticeModule(
+    id: 'maimemo-today',
+    title: '墨墨单词',
+    description: '复习墨墨今天忘记或模糊的单词',
+    icon: FIcons.bookOpenCheck,
+    visible: (c) => c.settings.maimemoConfigured,
+    page: (c, onBack) => MaiMemoWordsPage(
+      controller: c,
+      onBack: onBack,
+      source: MaiMemoWordSource.today,
+    ),
+  ),
+  _PracticeModule(
+    id: 'maimemo-sticking',
+    title: '墨墨顽固词',
+    description: '复习墨墨中的顽固词',
+    icon: FIcons.flame,
+    visible: (c) => c.settings.maimemoConfigured,
+    summary: (controller) => _MaiMemoStickingStat(controller: controller),
+    page: (c, onBack) => MaiMemoWordsPage(
+      controller: c,
+      onBack: onBack,
+      source: MaiMemoWordSource.sticking,
+    ),
+  ),
 ];
 
 /// 英语练习: a hub of practice modules. Opening one shows its page in place
@@ -127,10 +157,6 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
 
   @override
   Widget build(BuildContext context) {
-    _PracticeModule? open;
-    for (final module in _modules) {
-      if (module.id == _openId) open = module;
-    }
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 220);
@@ -143,31 +169,43 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
       },
       child: Focus(
         autofocus: true,
-        child: AnimatedSwitcher(
-          duration: duration,
-          layoutBuilder: (current, previous) => Stack(
-            fit: StackFit.expand,
-            children: [...previous, if (current != null) current],
-          ),
-          transitionBuilder: (child, animation) {
-            final slide = Tween<Offset>(
-              begin: const Offset(0, 0.016),
-              end: Offset.zero,
-            ).animate(animation);
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(position: slide, child: child),
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            _PracticeModule? open;
+            for (final module in _modules) {
+              if (module.id == _openId &&
+                  (module.visible?.call(controller) ?? true)) {
+                open = module;
+              }
+            }
+            return AnimatedSwitcher(
+              duration: duration,
+              layoutBuilder: (current, previous) => Stack(
+                fit: StackFit.expand,
+                children: [...previous, if (current != null) current],
+              ),
+              transitionBuilder: (child, animation) {
+                final slide = Tween<Offset>(
+                  begin: const Offset(0, 0.016),
+                  end: Offset.zero,
+                ).animate(animation);
+                return FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(position: slide, child: child),
+                );
+              },
+              child: open == null
+                  ? KeyedSubtree(
+                      key: const ValueKey('english-practice-hub'),
+                      child: _buildHub(context),
+                    )
+                  : KeyedSubtree(
+                      key: ValueKey('english-practice-${open.id}'),
+                      child: open.page(controller, _close),
+                    ),
             );
           },
-          child: open == null
-              ? KeyedSubtree(
-                  key: const ValueKey('english-practice-hub'),
-                  child: _buildHub(context),
-                )
-              : KeyedSubtree(
-                  key: ValueKey('english-practice-${open.id}'),
-                  child: open.page(controller, _close),
-                ),
         ),
       ),
     );
@@ -197,6 +235,7 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
                   runSpacing: gap,
                   children: [
                     for (final module in _modules)
+                      if (module.visible?.call(controller) ?? true)
                       SizedBox(
                         width: width,
                         child: IntrinsicHeight(
@@ -284,6 +323,30 @@ class _ModuleCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Muted one-liner with the number of stored 墨墨 sticking words.
+class _MaiMemoStickingStat extends StatelessWidget {
+  final AppController controller;
+
+  const _MaiMemoStickingStat({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: controller.repository.listMaiMemoStickingWords(),
+      builder: (context, snapshot) {
+        final count = snapshot.data?.length;
+        return Text(
+          count == null
+              ? '…'
+              : count == 0
+              ? '还没有同步顽固词'
+              : '共 $count 个顽固词',
+        );
+      },
     );
   }
 }
