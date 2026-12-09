@@ -29,6 +29,10 @@ class LxSpeakButton extends StatelessWidget {
   final String tooltip;
   final bool matchToolbar;
 
+  /// Light icon/background for dark (accent-filled) surfaces, where the
+  /// usual muted-on-soft colours would disappear.
+  final bool lightIcon;
+
   const LxSpeakButton({
     super.key,
     required this.text,
@@ -37,6 +41,7 @@ class LxSpeakButton extends StatelessWidget {
     this.size = 16,
     this.tooltip = '朗读',
     this.matchToolbar = false,
+    this.lightIcon = false,
   });
 
   @override
@@ -52,8 +57,12 @@ class LxSpeakButton extends StatelessWidget {
       valueListenable: TtsService.instance.speaking,
       builder: (context, speakingId, _) {
         final active = speakingId == key;
-        final fg = active ? lx.accent : lx.textMuted;
-        final bg = active ? lx.accentSoft : lx.accentSoft.withAlpha(0);
+        final fg = lightIcon
+            ? lx.onAccent.withAlpha(active ? 255 : 190)
+            : (active ? lx.accent : lx.textMuted);
+        final bg = active
+            ? (lightIcon ? lx.onAccent.withAlpha(64) : lx.accentSoft)
+            : lx.accentSoft.withAlpha(0);
 
         Widget button = Semantics(
           button: true,

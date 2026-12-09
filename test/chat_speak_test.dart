@@ -83,4 +83,50 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('multi-bubble reply: part speakers sit at each sentence end '
+        'at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final repository = LocalFallbackRepository.inMemory();
+      final session = await repository.createChatSession('测试对话', '日常');
+      await repository.addChatMessage(
+        sessionId: session.id,
+        role: 'assistant',
+        content: 'First bubble sentence.|||Second bubble sentence.',
+      );
+
+      final controller = AppController(repository: repository);
+      await controller.initialize();
+
+      await tester.pumpWidget(LingoXApp(controller: controller));
+      await tester.pumpAndSettle();
+      controller.setTab(LxTabs.chat);
+      await tester.pumpAndSettle();
+
+      final speakers = find.byType(LxSpeakButton);
+      expect(speakers, findsNWidgets(2), reason: 'one per bubble part');
+      expect(tester.takeException(), isNull);
+
+      // The first part's speaker rides at the end of its sentence, inside
+      // the bubble text (its centre is within the text's vertical range),
+      // not beside or below the bubble.
+      final firstText = tester.getRect(
+        find.textContaining('First bubble sentence.'),
+      );
+      final firstSpeakerCentre = tester.getCenter(speakers.first);
+      expect(firstSpeakerCentre.dy, greaterThanOrEqualTo(firstText.top));
+      expect(firstSpeakerCentre.dy, lessThanOrEqualTo(firstText.bottom));
+
+      await tester.tap(speakers.first);
+      await tester.pumpAndSettle();
+      expect(tts.spoken.map((e) => e.$1), ['First bubble sentence.']);
+      expect(tts.spoken.single.$2, endsWith(':0'));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

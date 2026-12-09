@@ -1859,16 +1859,27 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  /// Speaker for the English in a message; nothing when it has none.
-  Widget _speakerFor(ChatMessage msg, {required bool canSpeak}) =>
-      _speakerForText(msg.content, 'chat:${msg.id}', canSpeak: canSpeak);
+  /// Speaker for the English in a message; null when it has none. User
+  /// bubbles sit on the accent fill, so the icon renders light.
+  Widget? _speakerFor(ChatMessage msg, {required bool canSpeak}) =>
+      _speakerForText(
+        msg.content,
+        'chat:${msg.id}',
+        canSpeak: canSpeak,
+        lightIcon: true,
+      );
 
   /// Speaker for one bubble's English. [id] keeps each bubble's playback apart.
-  Widget _speakerForText(String text, String id, {required bool canSpeak}) {
-    if (!canSpeak) return const SizedBox.shrink();
+  Widget? _speakerForText(
+    String text,
+    String id, {
+    required bool canSpeak,
+    bool lightIcon = false,
+  }) {
+    if (!canSpeak) return null;
     final speech = TtsService.englishForSpeech(text);
-    if (speech == null) return const SizedBox.shrink();
-    return LxSpeakButton(text: speech, id: id);
+    if (speech == null) return null;
+    return LxSpeakButton(text: speech, id: id, lightIcon: lightIcon);
   }
 
   Widget _buildUserMessage(
@@ -1886,6 +1897,7 @@ class _AiChatPageState extends State<AiChatPage> {
         extracted != null &&
         extracted.isNotEmpty &&
         extracted.every(_isIssueAdded);
+    final speaker = _speakerFor(msg, canSpeak: canSpeak);
 
     return Align(
       alignment: Alignment.centerRight,
@@ -1902,8 +1914,20 @@ class _AiChatPageState extends State<AiChatPage> {
                 borderColor: lx.accentFill,
                 padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
                 child: LxSelectable(
-                  child: Text(
-                    msg.content,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: msg.content),
+                        if (speaker != null)
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: LxNoSelect(child: speaker),
+                            ),
+                          ),
+                      ],
+                    ),
                     style: typography.sm.copyWith(
                       color: lx.onAccent,
                       height: 1.55,
@@ -1930,7 +1954,6 @@ class _AiChatPageState extends State<AiChatPage> {
                       ? null
                       : () => _extractUserKnowledgePoints(msg),
                 ),
-                _speakerFor(msg, canSpeak: canSpeak),
                 if (time.isNotEmpty)
                   Text(
                     time,
@@ -2001,6 +2024,13 @@ class _AiChatPageState extends State<AiChatPage> {
     final shown = revealing
         ? min(_reveal.visibleCount, parts.length)
         : parts.length;
+    final lastSpeaker = lastPart >= 0
+        ? _speakerForText(
+            parts[lastPart],
+            'chat:${msg.id}:$lastPart',
+            canSpeak: canSpeak && shown == parts.length,
+          )
+        : null;
 
     Widget? translationBox;
     if (translated != null || _translateLive[msg.id] != null) {
@@ -2038,17 +2068,16 @@ class _AiChatPageState extends State<AiChatPage> {
                   typography,
                   parts[i],
                   extra: i == lastPart ? translationBox : null,
+                  // Every bubble's speaker rides at the end of its sentence.
+                  speaker: i == lastPart
+                      ? lastSpeaker
+                      : _speakerForText(
+                          parts[i],
+                          'chat:${msg.id}:$i',
+                          canSpeak: canSpeak,
+                        ),
                 ),
               ),
-              if (i < lastPart)
-                Padding(
-                  padding: const EdgeInsets.only(left: 36, top: 2),
-                  child: _speakerForText(
-                    parts[i],
-                    'chat:${msg.id}:$i',
-                    canSpeak: canSpeak,
-                  ),
-                ),
             ],
             if (revealing && _reveal.typing) ...[
               if (shown > 0) const SizedBox(height: 6),
@@ -2082,12 +2111,6 @@ class _AiChatPageState extends State<AiChatPage> {
                       chatReplyPlainText(msg.content),
                     ),
                   ),
-                  if (lastPart >= 0)
-                    _speakerForText(
-                      parts[lastPart],
-                      'chat:${msg.id}:$lastPart',
-                      canSpeak: canSpeak && shown == parts.length,
-                    ),
                   if (hasCorrection)
                     _PillAction(
                       icon: FIcons.circleAlert,
@@ -2124,7 +2147,8 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  /// One assistant bubble. The avatar sits on the first bubble of a reply only.
+  /// One assistant bubble. The avatar sits on the first bubble of a reply
+  /// only.
   Widget _aiBubbleRow(
     LxColors lx, {
     required bool first,
@@ -2146,6 +2170,7 @@ class _AiChatPageState extends State<AiChatPage> {
     String text, {
     Widget? extra,
     bool caret = false,
+    Widget? speaker,
   }) {
     final style = typography.sm.copyWith(height: 1.6, color: lx.text);
     return _Panel(
@@ -2165,6 +2190,22 @@ class _AiChatPageState extends State<AiChatPage> {
                       child: Padding(
                         padding: const EdgeInsets.only(left: 2),
                         child: AiStreamingCaret(color: lx.accent),
+                      ),
+                    ),
+                  ],
+                ),
+                style: style,
+              )
+            else if (speaker != null)
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: text),
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 4),
+                        child: LxNoSelect(child: speaker),
                       ),
                     ),
                   ],

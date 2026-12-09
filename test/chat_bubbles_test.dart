@@ -93,11 +93,15 @@ void main() {
         role: 'assistant',
         content: _reply,
       );
-      await _openChat(tester, repo: repo, ai: _ScriptedAi(reply: _reply));
+      await _openChat(
+        tester,
+        repo: repo,
+        ai: _ScriptedAi(reply: _reply),
+      );
 
       // History shows every bubble at once: no typing pause.
-      expect(find.text('What?'), findsOneWidget);
-      expect(find.text('Wait, you did what?'), findsOneWidget);
+      expect(find.textContaining('What?'), findsOneWidget);
+      expect(find.textContaining('Wait, you did what?'), findsOneWidget);
       expect(find.byKey(_typingKey), findsNothing);
       expect(find.textContaining('|||'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -139,7 +143,7 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(_typingKey), findsNothing);
-    expect(find.text('Wait, you did what?'), findsOneWidget);
+    expect(find.textContaining('Wait, you did what?'), findsOneWidget);
     expect(find.textContaining('|||'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -150,17 +154,21 @@ void main() {
     _useViewport(tester, const Size(390, 844));
     final repo = LocalFallbackRepository.inMemory();
     await repo.createChatSession('测试对话', '日常');
-    await _openChat(tester, repo: repo, ai: _ScriptedAi(reply: _reply));
+    await _openChat(
+      tester,
+      repo: repo,
+      ai: _ScriptedAi(reply: _reply),
+    );
 
     await _send(tester, 'I did it');
     await tester.pump(const Duration(milliseconds: 20));
-    expect(find.text('What?'), findsOneWidget);
+    expect(find.textContaining('What?'), findsOneWidget);
     expect(find.byKey(_typingKey), findsOneWidget);
-    expect(find.text('Wait, you did what?'), findsNothing);
+    expect(find.textContaining('Wait, you did what?'), findsNothing);
 
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(_typingKey), findsNothing);
-    expect(find.text('Wait, you did what?'), findsOneWidget);
+    expect(find.textContaining('Wait, you did what?'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
