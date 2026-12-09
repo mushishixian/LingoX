@@ -303,7 +303,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
   final List<String> _tags = [];
   late final String _baseline;
 
-  bool _previewMode = false;
+  bool _previewFront = false;
+  bool _previewBack = false;
   bool _advancedOpen = false;
   bool _saving = false;
   bool _sheetOpen = false;
@@ -324,6 +325,12 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     _ankiCtrl = TextEditingController(text: e?.ankiNoteId?.toString() ?? '');
     _frontFocus = FocusNode();
     _backFocus = FocusNode();
+    _frontFocus.addListener(_onFocusChanged);
+    _backFocus.addListener(_onFocusChanged);
+    _advancedOpen =
+        (e?.typingAnswer ?? '').trim().isNotEmpty ||
+        (e?.originalText ?? '').trim().isNotEmpty ||
+        (e?.suggestionText ?? '').trim().isNotEmpty;
     _tags.addAll(e?.tags ?? const ['LingoX']);
     _baseline = _snapshot();
   }
@@ -337,9 +344,15 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     _sugCtrl.dispose();
     _tagCtrl.dispose();
     _ankiCtrl.dispose();
+    _frontFocus.removeListener(_onFocusChanged);
+    _backFocus.removeListener(_onFocusChanged);
     _frontFocus.dispose();
     _backFocus.dispose();
     super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   /// The kind shown as selected: the chosen one, else the stored or inferred
@@ -535,6 +548,17 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final compact = LxScope.of(context).compact;
     final isNew = _card == null;
     final horizontal = compact ? 16.0 : 28.0;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final focusedCtrl = _frontFocus.hasFocus
+        ? _frontCtrl
+        : _backFocus.hasFocus
+        ? _backCtrl
+        : null;
+    final focusedFocus = _frontFocus.hasFocus
+        ? _frontFocus
+        : _backFocus.hasFocus
+        ? _backFocus
+        : null;
 
     final header = LxPageHeader(
       title: isNew ? '新建卡片' : '编辑卡片',
@@ -544,7 +568,16 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         onPress: _handleBack,
       ),
       actions: compact
-          ? const []
+          ? (keyboardOpen
+                ? [
+                    FButton(
+                      size: FButtonSizeVariant.sm,
+                      mainAxisSize: MainAxisSize.min,
+                      onPress: _saving ? null : _save,
+                      child: const Text('保存'),
+                    ),
+                  ]
+                : const [])
           : [
               FButton(
                 size: FButtonSizeVariant.sm,
@@ -597,7 +630,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                             child: RepaintBoundary(child: _buildBody(compact)),
                           ),
                         ),
-                        if (compact)
+                        if (compact && !keyboardOpen)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                             child: SizedBox(
@@ -609,6 +642,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                               ),
                             ),
                           ),
+                        if (compact && keyboardOpen && focusedFocus != null)
+                          _dockedToolbar(focusedCtrl!, focusedFocus),
                       ],
                     ),
                   ),
@@ -624,17 +659,53 @@ class _CardEditorPageState extends State<_CardEditorPage> {
   Widget _buildBody(bool compact) {
     final card = _card;
     final children = <Widget>[
-      const LxSectionTitle('分类'),
-      LxChipBar(
-        children: [
-          for (final cat in WritingIssueCategory.values)
-            LxChip(
-              label: cat.labelZh,
-              selected: _category == cat,
-              onTap: () => setState(() => _category = cat),
-            ),
-        ],
-      ),
+      if (compact) ...[
+        _editorBlock(
+          label: '正面（问题）',
+          labelAction: _dictLookupButton(),
+          controller: _frontCtrl,
+          focusNode: _frontFocus,
+          minLines: 3,
+          compact: true,
+          preview: _previewFront,
+          onTogglePreview: () =>
+              setState(() => _previewFront = !_previewFront),
+        ),
+        const SizedBox(height: 16),
+        _editorBlock(
+          label: '背面（答案与解析）',
+          controller: _backCtrl,
+          focusNode: _backFocus,
+          minLines: 6,
+          compact: true,
+          preview: _previewBack,
+          onTogglePreview: () =>
+              setState(() => _previewBack = !_previewBack),
+        ),
+      ] else ...[
+        _sideBySide(
+          _editorBlock(
+            label: '正面（问题）',
+            labelAction: _dictLookupButton(),
+            controller: _frontCtrl,
+            focusNode: _frontFocus,
+            minLines: 4,
+            compact: false,
+          ),
+          _previewBlock('预览', _frontCtrl),
+        ),
+        const SizedBox(height: 20),
+        _sideBySide(
+          _editorBlock(
+            label: '背面（答案与解析）',
+            controller: _backCtrl,
+            focusNode: _backFocus,
+            minLines: 8,
+            compact: false,
+          ),
+          _previewBlock('预览', _backCtrl),
+        ),
+      ],
       const SizedBox(height: 24),
       const LxSectionTitle('类型'),
       // Rebuilds with the front text: `word` only stays selected while the
@@ -669,83 +740,22 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         ),
       ),
       const SizedBox(height: 24),
-      const LxSectionTitle('正面与背面'),
-      if (compact) ...[
-        LxSegmented<bool>(
-          segments: const [LxSegment(false, '编辑'), LxSegment(true, '预览')],
-          value: _previewMode,
-          onChanged: (v) => setState(() => _previewMode = v),
-          expand: true,
-        ),
-        const SizedBox(height: 16),
-        if (_previewMode) ...[
-          _previewBlock('正面（问题）', _frontCtrl),
-          const SizedBox(height: 16),
-          _previewBlock('背面（答案与解析）', _backCtrl),
-        ] else ...[
-          _editorBlock(
-            label: '正面（问题）',
-            labelAction: _dictLookupButton(),
-            controller: _frontCtrl,
-            focusNode: _frontFocus,
-            minLines: 4,
-            compact: true,
-          ),
-          const SizedBox(height: 16),
-          _editorBlock(
-            label: '背面（答案与解析）',
-            controller: _backCtrl,
-            focusNode: _backFocus,
-            minLines: 8,
-            compact: true,
-          ),
+      const LxSectionTitle('分类'),
+      LxChipBar(
+        children: [
+          for (final cat in WritingIssueCategory.values)
+            LxChip(
+              label: cat.labelZh,
+              selected: _category == cat,
+              onTap: () => setState(() => _category = cat),
+            ),
         ],
-      ] else ...[
-        _sideBySide(
-          _editorBlock(
-            label: '正面（问题）',
-            labelAction: _dictLookupButton(),
-            controller: _frontCtrl,
-            focusNode: _frontFocus,
-            minLines: 4,
-            compact: false,
-          ),
-          _previewBlock('预览', _frontCtrl),
-        ),
-        const SizedBox(height: 20),
-        _sideBySide(
-          _editorBlock(
-            label: '背面（答案与解析）',
-            controller: _backCtrl,
-            focusNode: _backFocus,
-            minLines: 8,
-            compact: false,
-          ),
-          _previewBlock('预览', _backCtrl),
-        ),
-      ],
-      const SizedBox(height: 24),
-      FTextField(
-        control: FTextFieldControl.managed(controller: _typingCtrl),
-        label: const Text('拼写答案（可选）'),
-        hint: '复习时可输入作答，用于拼写练习',
-      ),
-      const SizedBox(height: 24),
-      const LxSectionTitle('纠错对照'),
-      _pair(
-        compact,
-        FTextField(
-          control: FTextFieldControl.managed(controller: _origCtrl),
-          label: const Text('原表达（可选）'),
-        ),
-        FTextField(
-          control: FTextFieldControl.managed(controller: _sugCtrl),
-          label: const Text('建议表达（可选）'),
-        ),
       ),
       const SizedBox(height: 24),
       const LxSectionTitle('标签'),
       _tagSection(compact),
+      const SizedBox(height: 16),
+      _moreOptionsSection(compact),
       if (card != null) ...[
         const SizedBox(height: 24),
         const LxSectionTitle('详情'),
@@ -756,8 +766,6 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ),
         ),
       ],
-      const SizedBox(height: 16),
-      _advancedSection(compact, card),
       if (card != null) ...[
         const SizedBox(height: 24),
         const LxSectionTitle('复习进度'),
@@ -849,6 +857,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     required int minLines,
     required bool compact,
     Widget? labelAction,
+    bool preview = false,
+    VoidCallback? onTogglePreview,
   }) {
     // Speaks the English of this field; the id is the label, which is unique.
     final speaker = ValueListenableBuilder<TextEditingValue>(
@@ -863,62 +873,127 @@ class _CardEditorPageState extends State<_CardEditorPage> {
       children: [
         _fieldLabel(
           label,
-          hint: '支持 Markdown',
+          hint: compact ? null : '支持 Markdown',
           action: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (labelAction != null) ...[labelAction, const SizedBox(width: 4)],
               speaker,
+              if (compact && onTogglePreview != null) ...[
+                const SizedBox(width: 4),
+                LxIconAction(
+                  icon: preview ? FIcons.pencil : FIcons.eye,
+                  tooltip: preview ? '编辑' : '预览',
+                  onPress: onTogglePreview,
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 6),
-        // Taps on the toolbar share the field's tap group, so the keyboard
-        // stays open while a format button is pressed.
-        TapRegion(
-          groupId: focusNode,
-          child: _MarkdownToolbar(controller: controller, focusNode: focusNode),
-        ),
-        const SizedBox(height: 6),
-        FTextField.multiline(
-          control: FTextFieldControl.managed(controller: controller),
-          focusNode: focusNode,
-          groupId: focusNode,
-          minLines: minLines,
-          maxLines: null,
-          hint: '使用 Markdown 书写',
-        ),
+        if (preview)
+          _previewBox(controller)
+        else ...[
+          if (!compact) ...[
+            // Taps on the toolbar share the field's tap group, so the keyboard
+            // stays open while a format button is pressed.
+            TapRegion(
+              groupId: focusNode,
+              child: _MarkdownToolbar(
+                controller: controller,
+                focusNode: focusNode,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          FTextField.multiline(
+            control: FTextFieldControl.managed(controller: controller),
+            focusNode: focusNode,
+            groupId: focusNode,
+            minLines: minLines,
+            maxLines: null,
+            hint: '使用 Markdown 书写',
+          ),
+        ],
       ],
     );
   }
 
-  Widget _previewBlock(String label, TextEditingController controller) {
+  Widget _previewBox(TextEditingController controller) {
     final lx = LxColors.of(context);
     final typo = context.theme.typography;
     final style = typo.sm.copyWith(color: lx.text, height: 1.6, fontSize: 15);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 120),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: lx.surface,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+        border: Border.all(color: lx.border),
+      ),
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => controller.text.trim().isEmpty
+            ? Text('暂无内容', style: typo.sm.copyWith(color: lx.textSubtle))
+            : LxSelectable(
+                child: LxMarkdown(controller.text, style: style),
+              ),
+      ),
+    );
+  }
+
+  Widget _previewBlock(String label, TextEditingController controller) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _fieldLabel(label),
         const SizedBox(height: 6),
-        Container(
-          constraints: const BoxConstraints(minHeight: 120),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: lx.surface,
-            borderRadius: BorderRadius.circular(LxRadius.md),
-            border: Border.all(color: lx.border),
-          ),
-          child: ListenableBuilder(
-            listenable: controller,
-            builder: (context, _) => controller.text.trim().isEmpty
-                ? Text('暂无内容', style: typo.sm.copyWith(color: lx.textSubtle))
-                : LxSelectable(
-                    child: LxMarkdown(controller.text, style: style),
-                  ),
+        _previewBox(controller),
+      ],
+    );
+  }
+
+  Widget _dockedToolbar(
+    TextEditingController controller,
+    FocusNode focusNode,
+  ) {
+    final lx = LxColors.of(context);
+    return TapRegion(
+      groupId: focusNode,
+      child: Container(
+        decoration: BoxDecoration(
+          color: lx.surface,
+          border: Border(top: BorderSide(color: lx.border)),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final tool in _inlineTools)
+                LxIconAction(
+                  icon: tool.icon,
+                  tooltip: tool.tooltip,
+                  onPress: () => _applyInline(controller, focusNode, tool),
+                ),
+              Container(
+                width: 1,
+                height: 24,
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                color: lx.border,
+              ),
+              for (final tool in _lineTools)
+                LxIconAction(
+                  icon: tool.icon,
+                  tooltip: tool.tooltip,
+                  onPress: () => _applyLinePrefix(controller, focusNode, tool),
+                ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 
@@ -982,7 +1057,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     );
   }
 
-  Widget _advancedSection(bool compact, StudyCard? card) {
+  Widget _moreOptionsSection(bool compact) {
     final lx = LxColors.of(context);
     final typo = context.theme.typography;
     return Column(
@@ -1002,7 +1077,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  '高级',
+                  '更多选项',
                   style: typo.sm.copyWith(
                     fontWeight: FontWeight.w600,
                     color: lx.text,
@@ -1013,8 +1088,27 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ),
         ),
         if (_advancedOpen) ...[
+          const SizedBox(height: 16),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _typingCtrl),
+            label: const Text('拼写答案（可选）'),
+            hint: '复习时可输入作答，用于拼写练习',
+          ),
+          const SizedBox(height: 24),
+          const LxSectionTitle('纠错对照'),
+          _pair(
+            compact,
+            FTextField(
+              control: FTextFieldControl.managed(controller: _origCtrl),
+              label: const Text('原表达（可选）'),
+            ),
+            FTextField(
+              control: FTextFieldControl.managed(controller: _sugCtrl),
+              label: const Text('建议表达（可选）'),
+            ),
+          ),
           if (widget.controller.settings.ankiEnabled) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 24),
             FTextField(
               control: FTextFieldControl.managed(controller: _ankiCtrl),
               label: const Text('Anki Note ID'),

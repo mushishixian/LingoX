@@ -7,6 +7,20 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
 
+/// Editor fields in build order (front, back first). The '更多选项' fields
+/// are collapsed for a new card, so fields cannot be counted from the end.
+/// `_CardEditorPage` is private to its library, so match it by type name.
+Finder _editorField(int index) {
+  return find
+      .descendant(
+        of: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_CardEditorPage',
+        ),
+        matching: find.byType(EditableText),
+      )
+      .at(index);
+}
+
 Future<StudyCard> _addCard(LingoRepository repo, String front) {
   return repo.addStudyCard(
     source: 'manual',
@@ -72,12 +86,8 @@ void main() {
       openCardEditor(env.context, controller: env.controller);
       await tester.pumpAndSettle();
 
-      final total = tester.widgetList(find.byType(EditableText)).length;
-      await tester.enterText(
-        find.byType(EditableText).at(total - 6),
-        'take  off',
-      );
-      await tester.enterText(find.byType(EditableText).at(total - 5), 'back');
+      await tester.enterText(_editorField(0), 'take  off');
+      await tester.enterText(_editorField(1), 'back');
       await tester.pump();
       await tester.tap(find.text('保存').last);
       await tester.pumpAndSettle();

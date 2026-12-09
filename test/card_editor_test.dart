@@ -10,10 +10,10 @@ import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
 
-/// Editable fields of the editor, in build order (front, back, typing answer,
-/// original, suggestion, tag input). The cards page underneath also has a
-/// search field, so the editor's fields are counted from the end.
-const _editorFieldCount = 6;
+/// Editable fields of the editor page only (the cards page underneath has
+/// its own search field), in build order: front and back now come first,
+/// followed by whatever is shown (tag input, and the collapsed '更多选项'
+/// fields only when expanded).
 
 Future<({AppController controller, BuildContext context})> _pump(
   WidgetTester tester, {
@@ -42,9 +42,16 @@ Future<StudyCard?> _open(
   StudyCard? existing,
 }) => openCardEditor(context, controller: controller, existing: existing);
 
-Finder _field(WidgetTester tester, int index) {
-  final total = tester.widgetList(find.byType(EditableText)).length;
-  return find.byType(EditableText).at(total - _editorFieldCount + index);
+Finder _field(int index) {
+  // `_CardEditorPage` is private to its library, so match it by type name.
+  // Its descendant EditableTexts are in build order: 0 = front, 1 = back.
+  final editorFields = find.descendant(
+    of: find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_CardEditorPage',
+    ),
+    matching: find.byType(EditableText),
+  );
+  return editorFields.at(index);
 }
 
 const _front = 0;
@@ -66,8 +73,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('新建卡片'), findsOneWidget);
-    await tester.enterText(_field(tester, _front), 'What is **this**?');
-    await tester.enterText(_field(tester, _back), '  It is a test.\nSecond line.  ');
+    await tester.enterText(_field(_front), 'What is **this**?');
+    await tester.enterText(_field(_back), '  It is a test.\nSecond line.  ');
     await tester.pump();
     await _tapSave(tester);
 
@@ -89,9 +96,9 @@ void main() {
     _open(env.context, env.controller);
     await tester.pumpAndSettle();
 
-    await tester.enterText(_field(tester, _front), 'hello world');
+    await tester.enterText(_field(_front), 'hello world');
     await tester.pump();
-    final editable = tester.widget<EditableText>(_field(tester, _front));
+    final editable = tester.widget<EditableText>(_field(_front));
     editable.controller.selection = const TextSelection(
       baseOffset: 6,
       extentOffset: 11,
@@ -115,7 +122,7 @@ void main() {
     _open(env.context, env.controller);
     await tester.pumpAndSettle();
 
-    final editable = tester.widget<EditableText>(_field(tester, _front));
+    final editable = tester.widget<EditableText>(_field(_front));
     await tester.tap(find.byIcon(FIcons.bold).first);
     await tester.pumpAndSettle();
 
@@ -168,7 +175,7 @@ void main() {
     expect(find.text('3 天后'), findsWidgets);
     expect(find.text('2'), findsWidgets);
 
-    await tester.enterText(_field(tester, _front), 'New front');
+    await tester.enterText(_field(_front), 'New front');
     await tester.pump();
     await _tapSave(tester);
 
@@ -199,9 +206,9 @@ void main() {
     expect(find.text('Anki Note ID'), findsNothing);
     expect(find.text('新卡片，尚未复习'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('高级'));
+    await tester.ensureVisible(find.text('更多选项'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('高级'));
+    await tester.tap(find.text('更多选项'));
     await tester.pumpAndSettle();
     expect(find.text('Anki Note ID'), findsOneWidget);
     expect(find.text('创建时间'), findsOneWidget);
@@ -221,7 +228,7 @@ void main() {
     expect(await env.controller.repository.listStudyCards(), isEmpty);
     expect(find.text('新建卡片'), findsOneWidget);
 
-    await tester.enterText(_field(tester, _front), 'Only front');
+    await tester.enterText(_field(_front), 'Only front');
     await tester.pump();
     await _tapSave(tester);
     expect(find.text('正面和背面不能为空'), findsWidgets);
@@ -236,7 +243,7 @@ void main() {
     _open(env.context, env.controller);
     await tester.pumpAndSettle();
 
-    await tester.enterText(_field(tester, _front), 'draft');
+    await tester.enterText(_field(_front), 'draft');
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -247,25 +254,24 @@ void main() {
     expect(find.text('新建卡片'), findsOneWidget);
   });
 
-  testWidgets('phone shows the edit/preview toggle and no overflow', (
+  testWidgets('phone shows per-field preview toggles and no overflow', (
     tester,
   ) async {
     final env = await _pump(tester, size: const Size(390, 844));
     _open(env.context, env.controller);
     await tester.pumpAndSettle();
 
-    expect(find.text('编辑'), findsWidgets);
-    expect(find.text('预览'), findsOneWidget);
     expect(find.byType(LxMarkdown), findsNothing);
+    expect(find.byIcon(FIcons.eye), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
-    await tester.enterText(_field(tester, _front), '# Title');
-    await tester.enterText(_field(tester, _back), 'Body');
+    await tester.enterText(_field(_front), '# Title');
+    await tester.enterText(_field(_back), 'Body');
     await tester.pump();
-    await tester.tap(find.text('预览'));
+    await tester.tap(find.byIcon(FIcons.eye).first);
     await tester.pumpAndSettle();
 
-    expect(find.byType(LxMarkdown), findsNWidgets(2));
+    expect(find.byType(LxMarkdown), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -278,8 +284,8 @@ void main() {
 
     expect(find.text('预览'), findsNWidgets(2));
     expect(find.text('编辑'), findsNothing);
-    await tester.enterText(_field(tester, _front), '**bold**');
-    await tester.enterText(_field(tester, _back), 'Body');
+    await tester.enterText(_field(_front), '**bold**');
+    await tester.enterText(_field(_back), 'Body');
     await tester.pump();
     expect(find.byType(LxMarkdown), findsNWidgets(2));
     expect(tester.takeException(), isNull);

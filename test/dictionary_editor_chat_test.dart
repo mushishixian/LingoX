@@ -7,13 +7,19 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
 
-/// Editor fields in build order, counted from the end (the cards page under
-/// the editor has its own search field).
-const _editorFieldCount = 6;
-
-Finder _editorField(WidgetTester tester, int index) {
-  final total = tester.widgetList(find.byType(EditableText)).length;
-  return find.byType(EditableText).at(total - _editorFieldCount + index);
+/// Editor fields in build order (front, back first; the cards page under the
+/// editor has its own search field). The '更多选项' fields are collapsed for a
+/// new card, so fields cannot be counted from the end.
+/// `_CardEditorPage` is private to its library, so match it by type name.
+Finder _editorField(int index) {
+  return find
+      .descendant(
+        of: find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_CardEditorPage',
+        ),
+        matching: find.byType(EditableText),
+      )
+      .at(index);
 }
 
 String _text(WidgetTester tester, Finder field) =>
@@ -46,14 +52,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('查词典'), findsNothing);
 
-      await tester.enterText(_editorField(tester, 0), 'abandon');
+      await tester.enterText(_editorField(0), 'abandon');
       await tester.pump();
       expect(find.text('查词典'), findsOneWidget);
 
       await tester.tap(find.text('查词典'));
       await tester.pumpAndSettle();
 
-      expect(_text(tester, _editorField(tester, 1)), contains('放弃'));
+      expect(_text(tester, _editorField(1)), contains('放弃'));
       expect(find.text('已填入词典释义'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 10));
@@ -78,13 +84,13 @@ void main() {
       openCardEditor(context, controller: controller);
       await tester.pumpAndSettle();
 
-      await tester.enterText(_editorField(tester, 0), 'abandon');
-      await tester.enterText(_editorField(tester, 1), 'my note');
+      await tester.enterText(_editorField(0), 'abandon');
+      await tester.enterText(_editorField(1), 'my note');
       await tester.pump();
       await tester.tap(find.text('查词典'));
       await tester.pumpAndSettle();
 
-      final back = _text(tester, _editorField(tester, 1));
+      final back = _text(tester, _editorField(1));
       expect(back, startsWith('my note\n\n'));
       expect(back, contains('放弃'));
 
