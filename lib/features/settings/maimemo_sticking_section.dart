@@ -14,7 +14,7 @@ class _MaiMemoStickingSection extends StatefulWidget {
 }
 
 class _MaiMemoStickingSectionState extends State<_MaiMemoStickingSection> {
-  static const _pageSize = 60;
+  static const _pageSize = 20;
 
   List<MaiMemoStudyRecord> _words = const [];
   bool _loaded = false;
