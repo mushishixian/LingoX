@@ -111,11 +111,12 @@ void main() {
         final newest = parseChangelog(changelogSource).first.notes
             .split('\n')
             .first
+            .replaceFirst(RegExp(r'^\s*-\s*'), '')
             .split('：')
             .last;
         expect(
           find.textContaining(
-            newest.substring(newest.length - 6),
+            newest.substring(newest.length < 6 ? 0 : newest.length - 6),
             findRichText: true,
           ),
           findsOneWidget,
