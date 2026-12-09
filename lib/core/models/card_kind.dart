@@ -186,6 +186,8 @@ String cardFeatureLabel(StudyCard card) {
       return 'AI对话';
     case 'translation':
       return '翻译练习';
+    case 'maimemo':
+      return '墨墨错词';
   }
   final tags = card.tags;
   if (tags.any((t) => t.startsWith('phrase:'))) return '英语练习·短语';

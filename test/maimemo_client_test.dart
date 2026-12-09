@@ -425,6 +425,211 @@ void main() {
     });
   });
 
+  group('MaiMemoClient.fetchAllStickingWords', () {
+    Map<String, Object?> rec(int i) => {
+      'voc_id': 'v$i',
+      'voc_spelling': 'w$i',
+      'study_count': 1,
+      'next_study_date': DateTime.utc(
+        2026,
+        1,
+        1,
+      ).add(Duration(days: i)).toIso8601String(),
+      'tags': 'STICKING',
+    };
+
+    test('a single short page under the total returns after 2 requests', () async {
+      final requests = <http.Request>[];
+      final progress = <(int, int)>[];
+      final result = await _runWithMock(
+        requests,
+        (req) => _bodyOf(req)['as_count'] == true
+            ? _ok({'records': [], 'count': 3})
+            : _ok({
+                'records': [rec(0), rec(1), rec(2)],
+                'count': 3,
+              }),
+        () => MaiMemoClient().fetchAllStickingWords(
+          _settings,
+          onProgress: (fetched, total) => progress.add((fetched, total)),
+        ),
+      );
+
+      expect(result.total, 3);
+      expect(result.words.map((w) => w.vocId), ['v0', 'v1', 'v2']);
+      expect(result.words.map((w) => w.spelling), ['w0', 'w1', 'w2']);
+      expect(requests.length, 2);
+      expect(_bodyOf(requests[0]), {'tags': 'STICKING', 'as_count': true});
+      final listBody = _bodyOf(requests[1]);
+      expect(listBody['tags'], 'STICKING');
+      expect(listBody['limit'], 1000);
+      expect(listBody.containsKey('next_study_date'), isFalse);
+      expect(progress, [(3, 3)]);
+    });
+
+    test(
+      'walks past 1000 by next_study_date and de-duplicates the overlap',
+      () async {
+        final requests = <http.Request>[];
+        final result = await _runWithMock(
+          requests,
+          (req) {
+            final body = _bodyOf(req);
+            if (body['as_count'] == true) {
+              return _ok({'records': [], 'count': 1500});
+            }
+            if (body['next_study_date'] != null) {
+              return _ok({
+                'records': [for (var i = 999; i < 1500; i++) rec(i)],
+                'count': 1500,
+              });
+            }
+            return _ok({
+              'records': [for (var i = 0; i < 1000; i++) rec(i)],
+              'count': 1500,
+            });
+          },
+          () => MaiMemoClient().fetchAllStickingWords(_settings),
+        );
+
+        expect(result.total, 1500);
+        expect(result.words.length, 1500);
+        expect(result.words.map((w) => w.vocId).toList(), [
+          for (var i = 0; i < 1500; i++) 'v$i',
+        ]);
+        expect(requests.length, 3);
+        final secondBody = _bodyOf(requests[2]);
+        expect(
+          (secondBody['next_study_date'] as Map<String, dynamic>)['start'],
+          rec(999)['next_study_date'],
+        );
+      },
+    );
+
+    test('a page with no new ids stops the loop', () async {
+      final requests = <http.Request>[];
+      final result = await _runWithMock(
+        requests,
+        (req) => _bodyOf(req)['as_count'] == true
+            ? _ok({'records': [], 'count': 5000})
+            : _ok({
+                'records': [for (var i = 0; i < 1000; i++) rec(i)],
+                'count': 5000,
+              }),
+        () => MaiMemoClient().fetchAllStickingWords(_settings),
+      );
+
+      expect(result.total, 5000);
+      expect(result.words.length, 1000);
+      expect(requests.length, 3);
+    });
+  });
+
+  group('MaiMemoClient.getTodayItems firstResponse', () {
+    test('parses first_response, null when absent', () async {
+      final requests = <http.Request>[];
+      final items = await _runWithMock(
+        requests,
+        (req) => _ok({
+          'today_items': [
+            {
+              'voc_id': 'v1',
+              'voc_spelling': 'abandon',
+              'order': 2,
+              'is_new': false,
+              'is_finished': true,
+              'first_response': 'FORGET',
+            },
+            {
+              'voc_id': 'v2',
+              'voc_spelling': 'spring',
+              'order': 1,
+              'is_new': true,
+              'is_finished': false,
+            },
+            {
+              'voc_id': 'v3',
+              'voc_spelling': 'able',
+              'order': 3,
+              'is_new': false,
+              'is_finished': true,
+              'first_response': 'VAGUE',
+            },
+          ],
+        }),
+        () => MaiMemoClient().getTodayItems(_settings, limit: 1000),
+      );
+
+      expect(requests.length, 1);
+      expect(
+        requests.first.url.path,
+        '/open/api/v1/memo/study/get_today_items',
+      );
+      expect(items.map((e) => e.spelling), ['abandon', 'spring', 'able']);
+      expect(items[0].firstResponse, 'FORGET');
+      expect(items[1].firstResponse, isNull);
+      expect(items[2].firstResponse, 'VAGUE');
+    });
+  });
+
+  group('MaiMemoClient.studyRecordsBySpellings', () {
+    test(
+      '1500 spellings send 1000 + 500 and key by lower-cased spelling',
+      () async {
+        final requests = <http.Request>[];
+        final spellings = [for (var i = 0; i < 1500; i++) 'Word$i'];
+        final result = await _runWithMock(
+          requests,
+          (req) {
+            final body = _bodyOf(req);
+            final chunk = (body['spellings'] as List).cast<String>();
+            return _ok({
+              'records': [
+                for (final s in chunk)
+                  {
+                    'voc_id': 'v-$s',
+                    'voc_spelling': s,
+                    'study_count': 1,
+                    'last_response': 'FAMILIAR',
+                  },
+              ],
+            });
+          },
+          () => MaiMemoClient().studyRecordsBySpellings(_settings, spellings),
+        );
+
+        expect(requests.length, 2);
+        expect(
+          requests.map(
+            (r) => (_bodyOf(r)['spellings'] as List).length,
+          ).toList(),
+          [1000, 500],
+        );
+        expect(_bodyOf(requests.first)['limit'], 1000);
+        expect(
+          requests.first.url.path,
+          '/open/api/v1/memo/study/query_study_records',
+        );
+        expect(result.length, 1500);
+        expect(result['word0']?.spelling, 'Word0');
+        expect(result['word1499']?.spelling, 'Word1499');
+        expect(result.containsKey('Word0'), isFalse);
+      },
+    );
+
+    test('empty list makes no request', () async {
+      final requests = <http.Request>[];
+      final result = await _runWithMock(
+        requests,
+        (req) => _ok({'records': []}),
+        () => MaiMemoClient().studyRecordsBySpellings(_settings, const []),
+      );
+
+      expect(result, isEmpty);
+      expect(requests, isEmpty);
+    });
+  });
+
   group('MaiMemoClient rate limiter', () {
     test('10-second window blocks the 16th request', () async {
       var now = DateTime.utc(2026, 1, 1);

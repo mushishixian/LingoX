@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -17,6 +21,7 @@ import 'package:lingox/features/cards/card_badges.dart';
 import 'package:lingox/features/cards/card_details.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
 import 'package:lingox/features/cards/card_preview_page.dart';
+import 'package:lingox/features/cards/maimemo_mistakes.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _sourceOptions = <(String, String)>[
@@ -109,6 +114,11 @@ class _CardsPageState extends State<CardsPage> {
   // 墨墨 batch add (only used when 墨墨 is configured).
   bool _addingToMaiMemo = false;
 
+  // 墨墨 study-record status per word (lower-cased spelling -> record).
+  Map<String, MaiMemoStudyRecord> _maimemoStatus = {};
+  String _maimemoStatusKey = '';
+  bool _maimemoStatusLoading = false;
+
   // Anki sync state (desktop only).
   int _pendingDeletions = 0;
   bool _syncing = false;
@@ -119,6 +129,7 @@ class _CardsPageState extends State<CardsPage> {
   int _lastCardsVersion = 0;
   int _lastTab = 0;
   bool _lastAnkiOn = false;
+  bool _lastMaiMemoOn = false;
 
   @override
   void initState() {
@@ -127,6 +138,7 @@ class _CardsPageState extends State<CardsPage> {
     _lastCardsVersion = widget.controller.cardsVersion;
     _lastTab = widget.controller.currentTab;
     _lastAnkiOn = widget.controller.settings.ankiEnabled;
+    _lastMaiMemoOn = widget.controller.settings.maimemoConfigured;
     widget.controller.addListener(_onControllerChanged);
     _loadCards();
   }
@@ -141,6 +153,12 @@ class _CardsPageState extends State<CardsPage> {
     if (ankiOn != _lastAnkiOn) {
       _lastAnkiOn = ankiOn;
       setState(() {});
+    }
+    // Saving a 墨墨 token in settings loads the 墨墨 tags right away.
+    final maimemoOn = widget.controller.settings.maimemoConfigured;
+    if (maimemoOn != _lastMaiMemoOn) {
+      _lastMaiMemoOn = maimemoOn;
+      if (maimemoOn) unawaited(_loadMaiMemoStatus());
     }
     final v = widget.controller.dataVersion;
     final cv = widget.controller.cardsVersion;
@@ -168,6 +186,7 @@ class _CardsPageState extends State<CardsPage> {
       _pendingDeletions = tombstones.length;
       _loading = false;
     });
+    unawaited(_loadMaiMemoStatus());
   }
 
   /// Anki UI is shown only while the user has Anki turned on in settings.
@@ -361,23 +380,54 @@ class _CardsPageState extends State<CardsPage> {
     return t.split(RegExp(r'\s+')).length <= 4;
   }
 
+  String? _englishWordOf(StudyCard c) {
+    final original = c.originalText.trim();
+    if (_looksEnglish(original)) return original;
+    final front = c.front.replaceFirst(_leadingTag, '').trim();
+    return _looksEnglish(front) ? front : null;
+  }
+
   /// English words/phrases among the filtered cards, de-duplicated
   /// case-insensitively in card order.
   List<String> get _maimemoCandidates {
     final seen = <String>{};
     final words = <String>[];
     for (final c in _filteredCards) {
-      final original = c.originalText.trim();
-      final front = c.front.replaceFirst(_leadingTag, '').trim();
-      final word = _looksEnglish(original)
-          ? original
-          : _looksEnglish(front)
-          ? front
-          : null;
+      final word = _englishWordOf(c);
       if (word == null) continue;
       if (seen.add(word.toLowerCase())) words.add(word);
     }
     return words;
+  }
+
+  Future<void> _loadMaiMemoStatus() async {
+    if (!widget.controller.settings.maimemoConfigured ||
+        _maimemoStatusLoading) {
+      return;
+    }
+    final seen = <String>{};
+    final words = <String>[];
+    for (final c in _cards) {
+      final word = _englishWordOf(c);
+      if (word == null) continue;
+      if (seen.add(word.toLowerCase())) words.add(word);
+    }
+    final key = ([for (final w in words) w.toLowerCase()]..sort()).join('\n');
+    if (key == _maimemoStatusKey) return;
+    _maimemoStatusLoading = true;
+    try {
+      final result = await widget.controller.maimemoClient
+          .studyRecordsBySpellings(widget.controller.settings, words);
+      if (!mounted) return;
+      setState(() {
+        _maimemoStatus = result;
+        _maimemoStatusKey = key;
+      });
+    } catch (e) {
+      debugPrint('读取墨墨学习状态失败: $e');
+    } finally {
+      _maimemoStatusLoading = false;
+    }
   }
 
   void _openMaiMemoBatchSheet() {
@@ -492,6 +542,250 @@ class _CardsPageState extends State<CardsPage> {
     );
   }
 
+  void _openMaiMemoMistakesSheet() {
+    showLxSheet<void>(
+      context,
+      title: '墨墨今日错词',
+      builder: (sheetContext) {
+        var loading = true;
+        var running = false;
+        var fetchStarted = false;
+        String? error;
+        var mistakes = <MaiMemoTodayItem>[];
+        var checked = <String>{};
+        var existingKeys = <String>{};
+        return StatefulBuilder(
+          builder: (sheetBuilderContext, setSheetState) {
+            final lx = LxColors.of(sheetBuilderContext);
+            final typography = sheetBuilderContext.theme.typography;
+
+            Future<void> load() async {
+              try {
+                final items = await widget.controller.maimemoClient
+                    .getTodayItems(
+                      widget.controller.settings,
+                      limit: 1000,
+                      onlyUnfinished: false,
+                    );
+                final result = maimemoMistakes(items);
+                final keys = {
+                  for (final c in _cards) studyCardFrontKey(c.front),
+                };
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  mistakes = result;
+                  existingKeys = keys;
+                  checked = {
+                    for (final m in result)
+                      if (!keys.contains(studyCardFrontKey(m.spelling)))
+                        m.spelling,
+                  };
+                  loading = false;
+                });
+              } catch (e) {
+                if (!sheetContext.mounted) return;
+                setSheetState(() {
+                  error = '$e';
+                  loading = false;
+                });
+              }
+            }
+
+            Future<void> run() async {
+              if (running || checked.isEmpty) return;
+              final checkedWords = [
+                for (final m in mistakes)
+                  if (checked.contains(m.spelling)) m.spelling,
+              ];
+              setSheetState(() => running = true);
+              ({int added, int skipped, List<String> notFound})? result;
+              Object? addError;
+              try {
+                final dict = await OfflineDictionary.instance();
+                result = await addMaiMemoMistakeCards(
+                  widget.controller.repository,
+                  dict,
+                  checkedWords,
+                );
+              } catch (e) {
+                addError = e;
+              }
+              if (!mounted) return;
+              if (result == null) {
+                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                if (!mounted) return;
+                showFToast(
+                  context: context,
+                  variant: FToastVariant.destructive,
+                  title: const Text('加入失败'),
+                  description: Text('$addError'),
+                );
+                return;
+              }
+              widget.controller.notifyCardsChanged();
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+              unawaited(_loadCards());
+              if (!mounted) return;
+              final r = result;
+              final parts = <String>[
+                if (r.skipped > 0) '跳过 ${r.skipped} 张已存在',
+                if (r.notFound.isNotEmpty)
+                  '词典未收录：${r.notFound.take(10).join(', ')}',
+              ];
+              showFToast(
+                context: context,
+                icon: const Icon(FIcons.check),
+                title: Text('已加入 ${r.added} 张卡片'),
+                description: parts.isEmpty ? null : Text(parts.join('，')),
+              );
+            }
+
+            if (!fetchStarted) {
+              fetchStarted = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                unawaited(load());
+              });
+            }
+
+            final forgetCount = mistakes
+                .where((m) => m.firstResponse == 'FORGET')
+                .length;
+            final vagueCount = mistakes
+                .where((m) => m.firstResponse == 'VAGUE')
+                .length;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading) ...[
+                  const SizedBox(height: 24),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '正在读取墨墨今日学习…',
+                        style: typography.sm.copyWith(
+                          fontSize: 14,
+                          color: lx.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                ] else if (error != null) ...[
+                  Text(
+                    error ?? '',
+                    style: typography.sm.copyWith(
+                      fontSize: 13,
+                      color: lx.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '需在墨墨 App 开启自动同步，且今天已打开过墨墨',
+                    style: typography.sm.copyWith(
+                      fontSize: 13,
+                      color: lx.textMuted,
+                    ),
+                  ),
+                ] else if (mistakes.isEmpty) ...[
+                  Text(
+                    '今天还没有忘记或模糊的单词。',
+                    style: typography.sm.copyWith(
+                      fontSize: 14,
+                      color: lx.textMuted,
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    '忘记 $forgetCount · 模糊 $vagueCount',
+                    style: typography.sm.copyWith(
+                      fontSize: 13,
+                      color: lx.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final m in mistakes)
+                    Container(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Row(
+                        children: [
+                          FCheckbox(
+                            value: checked.contains(m.spelling),
+                            enabled:
+                                !existingKeys.contains(
+                                  studyCardFrontKey(m.spelling),
+                                ) &&
+                                !running,
+                            onChange: (v) => setSheetState(
+                              () => v
+                                  ? checked.add(m.spelling)
+                                  : checked.remove(m.spelling),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              m.spelling,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: typography.sm.copyWith(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: lx.text,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            maimemoResponseLabel(m.firstResponse) ?? '',
+                            style: typography.xs.copyWith(
+                              fontSize: 12,
+                              color: m.firstResponse == 'FORGET'
+                                  ? lx.danger
+                                  : lx.warning,
+                            ),
+                          ),
+                          if (existingKeys.contains(
+                            studyCardFrontKey(m.spelling),
+                          )) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              '已在卡片',
+                              style: typography.xs.copyWith(
+                                fontSize: 12,
+                                color: lx.textMuted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  FButton(
+                    onPress: running || checked.isEmpty ? null : run,
+                    prefix: running
+                        ? const FCircularProgress(
+                            size: FCircularProgressSizeVariant.sm,
+                          )
+                        : null,
+                    child: Text(
+                      running ? '加入中…' : '加入卡片（${checked.length}）',
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   List<StudyCard> get _filteredCards {
     final q = _searchCtrl.text.trim().toLowerCase();
     return sortCards(_cards.where((c) {
@@ -552,6 +846,7 @@ class _CardsPageState extends State<CardsPage> {
     'translation' => '翻译练习',
     'query' => 'AI查询',
     'capture' => '划词翻译',
+    'maimemo' => '墨墨',
     _ => '手动',
   };
 
@@ -868,6 +1163,12 @@ class _CardsPageState extends State<CardsPage> {
                           ? null
                           : _openMaiMemoBatchSheet,
                     ),
+                  if (widget.controller.settings.maimemoConfigured)
+                    LxIconAction(
+                      icon: FIcons.circleAlert,
+                      tooltip: '墨墨今日错词',
+                      onPress: _openMaiMemoMistakesSheet,
+                    ),
                   if (_ankiOn)
                     LxIconAction(
                       icon: FIcons.copy,
@@ -900,6 +1201,14 @@ class _CardsPageState extends State<CardsPage> {
                           ? null
                           : _openMaiMemoBatchSheet,
                       child: const Text('加入墨墨'),
+                    ),
+                  if (widget.controller.settings.maimemoConfigured)
+                    FButton(
+                      variant: FButtonVariant.outline,
+                      mainAxisSize: MainAxisSize.min,
+                      prefix: const Icon(FIcons.circleAlert, size: 14),
+                      onPress: _openMaiMemoMistakesSheet,
+                      child: const Text('墨墨今日错词'),
                     ),
                   FButton(
                     variant: anki
@@ -1203,6 +1512,30 @@ class _CardsPageState extends State<CardsPage> {
             _ => ('未同步', lx.textMuted, lx.surfaceMuted),
           };
 
+    final englishWord = _englishWordOf(card);
+    final maimemoRecord = englishWord == null
+        ? null
+        : _maimemoStatus[englishWord.toLowerCase()];
+    final maimemoResponseLabelText = maimemoRecord == null
+        ? null
+        : maimemoResponseLabel(maimemoRecord.lastResponse);
+    final maimemoDate = maimemoRecord?.nextStudyDate == null
+        ? null
+        : DateTime.tryParse(maimemoRecord!.nextStudyDate!)?.toLocal();
+    final maimemoTagLabel = maimemoRecord == null
+        ? null
+        : '墨墨'
+              '${maimemoResponseLabelText == null ? '' : ' · $maimemoResponseLabelText'}'
+              '${maimemoDate == null ? '' : ' · ${maimemoDate.month.toString().padLeft(2, '0')}-${maimemoDate.day.toString().padLeft(2, '0')}'}';
+    final (Color maimemoFg, Color maimemoBg) = switch (
+      maimemoRecord?.lastResponse
+    ) {
+      'FORGET' => (lx.danger, lx.dangerSoft),
+      'VAGUE' => (lx.warning, lx.warningSoft),
+      'FAMILIAR' || 'WELL_FAMILIAR' => (lx.success, lx.successSoft),
+      _ => (lx.textMuted, lx.surfaceMuted),
+    };
+
     return LxCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1314,6 +1647,16 @@ class _CardsPageState extends State<CardsPage> {
                           label: 'AI补充',
                           fg: lx.accent,
                           bg: lx.accentSoft,
+                        ),
+                      ),
+                    ],
+                    if (maimemoTagLabel != null) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _Tag(
+                          label: maimemoTagLabel,
+                          fg: maimemoFg,
+                          bg: maimemoBg,
                         ),
                       ),
                     ],

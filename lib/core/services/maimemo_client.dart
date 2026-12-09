@@ -180,6 +180,7 @@ class MaiMemoClient {
             order: (m['order'] as num?)?.toInt() ?? 0,
             isNew: m['is_new'] == true,
             isFinished: m['is_finished'] == true,
+            firstResponse: m['first_response']?.toString(),
           );
         })
         .where((e) => e.spelling.isNotEmpty)
@@ -642,6 +643,9 @@ class MaiMemoClient {
             studyCount: (m['study_count'] as num?)?.toInt() ?? 0,
             lastResponse: m['last_response']?.toString(),
             nextStudyDate: m['next_study_date']?.toString(),
+            addDate: m['add_date']?.toString(),
+            firstStudyDate: m['first_study_date']?.toString(),
+            lastStudyDate: m['last_study_date']?.toString(),
             tags: m['tags']?.toString() ?? '',
           );
         })
@@ -661,5 +665,68 @@ class MaiMemoClient {
       body: {if (tag != null && tag.isNotEmpty) 'tags': tag, 'limit': limit},
     );
     return _parseStudyRecords(data);
+  }
+
+  /// 墨墨 study records for [spellings] (chunks of 1000), keyed by lower-cased
+  /// spelling. Spellings not in the user's 墨墨 plan are absent.
+  Future<Map<String, MaiMemoStudyRecord>> studyRecordsBySpellings(
+    AppSettings settings,
+    List<String> spellings,
+  ) async {
+    final unique = _uniqueSpellings(spellings);
+    if (unique.isEmpty) return {};
+    final found = <String, MaiMemoStudyRecord>{};
+    for (var start = 0; start < unique.length; start += 1000) {
+      final chunk = unique.skip(start).take(1000).toList();
+      final data = await _request(
+        settings,
+        'POST',
+        '/open/api/v1/memo/study/query_study_records',
+        body: {'spellings': chunk, 'limit': 1000},
+      );
+      for (final record in _parseStudyRecords(data)) {
+        found[record.spelling.toLowerCase()] = record;
+      }
+    }
+    return found;
+  }
+
+  /// Every 墨墨 sticking (STICKING) word. The API has no offset, so pages of
+  /// 1000 are walked by next_study_date (inclusive start = last record's date),
+  /// de-duplicated by voc_id. [onProgress] reports (fetched, total).
+  Future<({List<MaiMemoStudyRecord> words, int total})> fetchAllStickingWords(
+    AppSettings settings, {
+    void Function(int fetched, int total)? onProgress,
+  }) async {
+    final total = await _countStudyRecords(settings, const {'tags': 'STICKING'});
+    final byId = <String, MaiMemoStudyRecord>{};
+    String? start;
+    for (var pageNum = 0; pageNum < 50; pageNum++) {
+      final data = await _request(
+        settings,
+        'POST',
+        '/open/api/v1/memo/study/query_study_records',
+        body: {
+          'tags': 'STICKING',
+          'limit': 1000,
+          if (start != null) 'next_study_date': {'start': start},
+        },
+      );
+      final page = _parseStudyRecords(data);
+      var added = 0;
+      for (final record in page) {
+        final before = byId.length;
+        byId.putIfAbsent(record.vocId, () => record);
+        if (byId.length > before) added++;
+      }
+      onProgress?.call(byId.length, total);
+      if (page.length < 1000) break;
+      if (byId.length >= total) break;
+      if (added == 0) break;
+      final lastDate = page.last.nextStudyDate;
+      if (lastDate == null || lastDate.isEmpty) break;
+      start = lastDate;
+    }
+    return (words: byId.values.toList(), total: total);
   }
 }

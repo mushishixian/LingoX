@@ -39,6 +39,7 @@ part 'anki_settings_section.dart';
 part 'pocketbase_settings_section.dart';
 part 'local_data_settings_section.dart';
 part 'offline_voice_section.dart';
+part 'maimemo_sticking_section.dart';
 
 class _AiPreset {
   final String label;
@@ -1826,6 +1827,8 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       if (widget.controller.settings.maimemoConfigured)
         _maimemoPlanCard(context),
+      if (widget.controller.settings.maimemoConfigured)
+        _MaiMemoStickingSection(controller: widget.controller),
       if (_notepads.isNotEmpty)
         _FormCard(
           title: '我的墨墨云词本 (${_notepads.length})',

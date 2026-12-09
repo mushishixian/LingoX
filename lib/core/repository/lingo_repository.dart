@@ -79,6 +79,15 @@ abstract class LingoRepository {
   Future<void> deleteAiQuery(int id);
   Future<void> clearAiQueries();
 
+  // 墨墨难词 (STICKING) — cloud-synced via PocketBase (maimemo_sticking).
+  Future<List<MaiMemoStudyRecord>> listMaiMemoStickingWords();
+
+  /// Replaces the whole stored list (words no longer sticking disappear).
+  Future<void> replaceMaiMemoStickingWords(
+    List<MaiMemoStudyRecord> words, {
+    required DateTime fetchedAt,
+  });
+
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
   Future<ReviewResult> submitVocabReview(int wordId, ReviewRating rating);
@@ -222,6 +231,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<PracticeProgress> _phraseProgress = [];
   final List<PracticeProgress> _irregularProgress = [];
   final List<PracticeProgress> _grammarProgress = [];
+  final List<MaiMemoStudyRecord> _maimemoSticking = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -319,6 +329,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.grammarProgress: [
         for (final p in _grammarProgress) p.toJson(),
       ],
+      LocalCollection.maimemoSticking: [
+        for (final w in _maimemoSticking) w.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -352,6 +365,7 @@ class LocalFallbackRepository implements LingoRepository {
     _phraseProgress.clear();
     _irregularProgress.clear();
     _grammarProgress.clear();
+    _maimemoSticking.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -432,6 +446,11 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.grammarProgress,
       PracticeProgress.fromJson,
       _grammarProgress,
+    );
+    loadRows(
+      LocalCollection.maimemoSticking,
+      MaiMemoStudyRecord.fromJson,
+      _maimemoSticking,
     );
 
     _ankiDeletions
@@ -804,6 +823,73 @@ class LocalFallbackRepository implements LingoRepository {
   Future<void> clearAiQueries() async {
     _aiQueries.clear();
     _saveAll();
+  }
+
+  @override
+  Future<List<MaiMemoStudyRecord>> listMaiMemoStickingWords() async {
+    final sorted = [..._maimemoSticking]..sort((a, b) {
+      final aDate = (a.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(a.nextStudyDate!);
+      final bDate = (b.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(b.nextStudyDate!);
+      if (aDate != null && bDate != null) {
+        final byDate = aDate.compareTo(bDate);
+        if (byDate != 0) return byDate;
+      } else if (aDate != null) {
+        return -1;
+      } else if (bDate != null) {
+        return 1;
+      }
+      return a.spelling.toLowerCase().compareTo(b.spelling.toLowerCase());
+    });
+    return List.unmodifiable(sorted);
+  }
+
+  @override
+  Future<void> replaceMaiMemoStickingWords(
+    List<MaiMemoStudyRecord> words, {
+    required DateTime fetchedAt,
+  }) async {
+    final now = _nowIso();
+    final stamp = fetchedAt.toUtc().toIso8601String();
+    final seen = <String>{};
+    final deduped = [
+      for (final w in words)
+        if (seen.add(w.vocId)) w.copyWith(fetchedAt: stamp),
+    ];
+    var changed = false;
+    String withoutFetchedAt(MaiMemoStudyRecord w) {
+      final map = w.toJson()..remove('fetchedAt');
+      return jsonEncode(map);
+    }
+
+    for (final w in deduped) {
+      final comp = _composite(SyncEntityType.maimemoSticking, w.vocId);
+      final oldIdx = _maimemoSticking.indexWhere((o) => o.vocId == w.vocId);
+      if (oldIdx == -1 ||
+          withoutFetchedAt(_maimemoSticking[oldIdx]) !=
+              withoutFetchedAt(w)) {
+        _entityUpdatedAt[comp] = now;
+        _tombstones.remove(comp);
+        changed = true;
+      }
+    }
+    final newIds = deduped.map((w) => w.vocId).toSet();
+    for (final old in _maimemoSticking) {
+      if (!newIds.contains(old.vocId)) {
+        final comp = _composite(SyncEntityType.maimemoSticking, old.vocId);
+        _entityUpdatedAt.remove(comp);
+        _tombstones[comp] = now;
+        changed = true;
+      }
+    }
+    _maimemoSticking
+      ..clear()
+      ..addAll(deduped);
+    _saveAll();
+    if (changed) _notifyMutation();
   }
 
   @override
@@ -1440,6 +1526,23 @@ class LocalFallbackRepository implements LingoRepository {
       }
     }
 
+    for (final w in _maimemoSticking) {
+      final comp = _composite(SyncEntityType.maimemoSticking, w.vocId);
+      final ts =
+          _entityUpdatedAt[comp] ??=
+              (w.fetchedAt ?? '1970-01-01T00:00:00.000Z');
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.maimemoSticking,
+          syncKey: w.vocId,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: w.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final entry in _tombstones.entries) {
       final sep = entry.key.indexOf('|');
       if (sep <= 0) continue;
@@ -1732,6 +1835,23 @@ class LocalFallbackRepository implements LingoRepository {
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
             pulled++;
+          case SyncEntityType.maimemoSticking:
+            final payload = {...item.payload};
+            if ((payload['vocId']?.toString() ?? '').isEmpty) {
+              payload['vocId'] = item.syncKey;
+            }
+            final remote = MaiMemoStudyRecord.fromJson(payload);
+            final idx = _maimemoSticking.indexWhere(
+              (w) => w.vocId == remote.vocId,
+            );
+            if (idx != -1) {
+              _maimemoSticking[idx] = remote;
+            } else {
+              _maimemoSticking.add(remote);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
         }
         _syncedVersions[comp] = item.clientUpdatedAt;
       }
@@ -1780,6 +1900,11 @@ class LocalFallbackRepository implements LingoRepository {
     final comp = _composite(type, syncKey);
     _entityUpdatedAt.remove(comp);
     _tombstones[comp] = deletedAt;
+    if (type == SyncEntityType.maimemoSticking) {
+      final before = _maimemoSticking.length;
+      _maimemoSticking.removeWhere((w) => w.vocId == syncKey);
+      return _maimemoSticking.length < before;
+    }
     final localId = _findLocalIdBySyncKey(type, syncKey);
     if (localId == null) return false;
     _entityKeys.remove('$type:$localId');

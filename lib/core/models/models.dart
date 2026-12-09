@@ -1817,6 +1817,7 @@ class MaiMemoTodayItem {
   final int order;
   final bool isNew;
   final bool isFinished;
+  final String? firstResponse;
 
   const MaiMemoTodayItem({
     required this.vocId,
@@ -1824,6 +1825,7 @@ class MaiMemoTodayItem {
     required this.order,
     required this.isNew,
     required this.isFinished,
+    this.firstResponse,
   });
 }
 
@@ -1896,13 +1898,20 @@ class MaiMemoPlanSummary {
   });
 }
 
+/// One study record from 墨墨 (`query_study_records`). Dates are the ISO
+/// strings the API returns (may be missing). [fetchedAt] is only set on the
+/// local copy kept by the repository: the UTC ISO time it was fetched.
 class MaiMemoStudyRecord {
   final String vocId;
   final String spelling;
   final int studyCount;
   final String? lastResponse;
   final String? nextStudyDate;
+  final String? addDate;
+  final String? firstStudyDate;
+  final String? lastStudyDate;
   final String tags;
+  final String? fetchedAt;
 
   const MaiMemoStudyRecord({
     required this.vocId,
@@ -1910,8 +1919,58 @@ class MaiMemoStudyRecord {
     required this.studyCount,
     this.lastResponse,
     this.nextStudyDate,
+    this.addDate,
+    this.firstStudyDate,
+    this.lastStudyDate,
     this.tags = '',
+    this.fetchedAt,
   });
+
+  /// The SQLite store keys rows by `id`, so [vocId] is stored under both.
+  Map<String, dynamic> toJson() => {
+    'id': vocId,
+    'vocId': vocId,
+    'spelling': spelling,
+    'studyCount': studyCount,
+    'lastResponse': lastResponse,
+    'nextStudyDate': nextStudyDate,
+    'addDate': addDate,
+    'firstStudyDate': firstStudyDate,
+    'lastStudyDate': lastStudyDate,
+    'tags': tags,
+    'fetchedAt': fetchedAt,
+  };
+
+  factory MaiMemoStudyRecord.fromJson(Map<String, dynamic> m) {
+    String? opt(String key) => m[key]?.toString();
+    return MaiMemoStudyRecord(
+      vocId: (m['vocId'] ?? m['id'])?.toString() ?? '',
+      spelling: m['spelling']?.toString() ?? '',
+      studyCount: (m['studyCount'] as num?)?.toInt() ?? 0,
+      lastResponse: opt('lastResponse'),
+      nextStudyDate: opt('nextStudyDate'),
+      addDate: opt('addDate'),
+      firstStudyDate: opt('firstStudyDate'),
+      lastStudyDate: opt('lastStudyDate'),
+      tags: m['tags']?.toString() ?? '',
+      fetchedAt: opt('fetchedAt'),
+    );
+  }
+
+  MaiMemoStudyRecord copyWith({String? fetchedAt}) {
+    return MaiMemoStudyRecord(
+      vocId: vocId,
+      spelling: spelling,
+      studyCount: studyCount,
+      lastResponse: lastResponse,
+      nextStudyDate: nextStudyDate,
+      addDate: addDate,
+      firstStudyDate: firstStudyDate,
+      lastStudyDate: lastStudyDate,
+      tags: tags,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+    );
+  }
 }
 
 /// A translation practice question. Built-in ones live in the translation
