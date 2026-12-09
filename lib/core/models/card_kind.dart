@@ -24,10 +24,8 @@ String cardKindLabel(String kind) => switch (kind) {
   _ => '其他',
 };
 
-final RegExp _cardWordPattern = RegExp(r"^\p{L}[\p{L}\p{N}'\-]*$", unicode: true);
-final RegExp _cardLeadingArticle = RegExp(
-  r'^(to|a|an|the)\s+',
-  caseSensitive: false,
+final RegExp _pureEnglishWordPattern = RegExp(
+  r"^[A-Za-z]+(?:['-][A-Za-z]+)*$",
 );
 final RegExp _cardSentencePunctuation = RegExp(r'[.?!;:,，。？！；：、…"“”]');
 final RegExp _cardCjk = RegExp(r'[㐀-鿿豈-﫿]');
@@ -43,25 +41,44 @@ String _plainFront(String front) {
   return s;
 }
 
+/// Whether [front] is a single pure English word: ASCII letters with
+/// internal apostrophes or hyphens (`don't`, `well-known`). Markdown marks
+/// and wrappers such as `【查词】` or a quoted term are ignored, so
+/// `**abandon**` and `「abandon」` count, but `to abandon`, `an apple`,
+/// a Chinese term and `COVID-19` do not.
+bool isPureEnglishWord(String front) =>
+    _pureEnglishWordPattern.hasMatch(_plainFront(front));
+
+/// Enforces the kind rule: `word` is only for a pure English word (see
+/// [isPureEnglishWord]); any other front stored as `word` is demoted to
+/// `phrase`. Every other kind, and a null (inferred) kind, is unchanged.
+String? normalizeCardKind(String? kind, String front) =>
+    kind == 'word' && !isPureEnglishWord(front) ? 'phrase' : kind;
+
 /// Kind of a term-like front text: word, phrase or sentence. Pure.
 ///
-/// - One token of letters, hyphens or apostrophes (a leading `to ` or article
-///   is ignored) is a word. Chinese runs of up to 8 characters count too.
-/// - 2-5 whitespace-separated tokens without sentence punctuation are a phrase.
-/// - Anything else, including multi-line text, is a sentence.
+/// - A single pure English word (see [isPureEnglishWord]) is a word.
+///   Nothing is stripped first: `to abandon` and `an apple` are phrases,
+///   and a Chinese term is a phrase too.
+/// - Otherwise a short term without sentence punctuation is a phrase:
+///   one non-English token, or 2-5 whitespace-separated tokens.
+/// - Anything else is a sentence: multi-line text, sentence punctuation,
+///   more than 5 tokens, or a Chinese run of more than 8 characters.
 String textCardKind(String front) {
   final s = _plainFront(front);
   if (s.isEmpty) return 'other';
+  if (_pureEnglishWordPattern.hasMatch(s)) return 'word';
   if (s.contains('\n') || _cardSentencePunctuation.hasMatch(s)) {
     return 'sentence';
   }
-  final stripped = s.replaceFirst(_cardLeadingArticle, '');
-  if (_cardWordPattern.hasMatch(stripped)) {
-    final cjk = _cardCjk.hasMatch(stripped);
-    return !cjk || stripped.runes.length <= 8 ? 'word' : 'sentence';
-  }
   final tokens = s.split(RegExp(r'\s+'));
-  return tokens.length >= 2 && tokens.length <= 5 ? 'phrase' : 'sentence';
+  if (tokens.length > 5) return 'sentence';
+  if (tokens.length == 1 &&
+      _cardCjk.hasMatch(s) &&
+      s.runes.length > 8) {
+    return 'sentence';
+  }
+  return 'phrase';
 }
 
 /// The kind a card gets when nobody chose one. Pure; used for cards without a

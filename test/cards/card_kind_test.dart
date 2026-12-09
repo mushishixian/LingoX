@@ -1,10 +1,18 @@
 // Card kind (word / phrase / sentence / ...): inference from the front text
-// and source, the stored `kind` field, and the JSON round-trip of the card
-// origin fields.
+// and source, the stored `kind` field, the JSON round-trip of the card
+// origin fields, and the `word` rule: only a single pure English word is a
+// word card, everything else term-like is a phrase — for new cards, for
+// stored cards on load, and on sync.
+
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/models/sync_models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/storage/local_storage_io.dart';
+import 'package:lingox/core/storage/local_store.dart';
 
 StudyCard _card({
   String front = 'front',
@@ -29,16 +37,14 @@ void main() {
   group('textCardKind (front text)', () {
     const words = [
       'abandon',
-      'to abandon',
-      'an apple',
-      'the sun',
+      'Abandon',
       "don't",
+      "o'clock",
       'well-known',
-      'COVID-19',
-      '「放弃」的意思',
+      'slow-burn',
       '**abandon**',
       '【查词】apple',
-      '放弃',
+      '「abandon」',
     ];
     for (final front in words) {
       test('"$front" is a word', () {
@@ -49,8 +55,17 @@ void main() {
     const phrases = [
       'give up',
       'to give up',
+      'to abandon',
+      'an apple',
+      'the sun',
       'a lot of',
       'in spite of the fact',
+      'COVID-19',
+      '放弃',
+      '「放弃」的意思',
+      '弹窗广告',
+      '“永久封号”用英文怎么说？',
+      '“弹窗广告”最常用的英语说法是？',
     ];
     for (final front in phrases) {
       test('"$front" is a phrase', () {
@@ -66,6 +81,7 @@ void main() {
       '哪个词表示「放弃」？（易混词）',
       'line one\n\nline two',
       'Some text; more',
+      '这是一个比较长的中文句子没有标点符号',
     ];
     for (final front in sentences) {
       test('"$front" is a sentence', () {
@@ -75,6 +91,50 @@ void main() {
 
     test('empty front is other', () {
       expect(textCardKind('   '), 'other');
+    });
+  });
+
+  group('isPureEnglishWord / normalizeCardKind', () {
+    test('a single ASCII letter token (with marks/wrappers) is pure', () {
+      for (final front in [
+        'abandon',
+        'Abandon',
+        "don't",
+        'well-known',
+        '**abandon**',
+        '【查词】apple',
+        '「abandon」',
+      ]) {
+        expect(isPureEnglishWord(front), isTrue, reason: front);
+      }
+    });
+
+    test('multi-word, Chinese, numeric and accented fronts are not pure', () {
+      for (final front in [
+        '',
+        'to abandon',
+        'an apple',
+        'give up',
+        '放弃',
+        '“弹窗广告”最常用的英语说法是？',
+        'COVID-19',
+        'café',
+        'word1',
+      ]) {
+        expect(isPureEnglishWord(front), isFalse, reason: front);
+      }
+    });
+
+    test('normalizeCardKind demotes only word on a non-pure front', () {
+      expect(normalizeCardKind('word', 'abandon'), 'word');
+      expect(normalizeCardKind('word', 'give up'), 'phrase');
+      expect(normalizeCardKind('word', '弹窗广告'), 'phrase');
+      expect(normalizeCardKind('word', '“永久封号”用英文怎么说？'), 'phrase');
+      expect(normalizeCardKind('phrase', 'abandon'), 'phrase');
+      expect(normalizeCardKind('sentence', 'abandon'), 'sentence');
+      expect(normalizeCardKind('grammar', 'give up'), 'grammar');
+      expect(normalizeCardKind(null, 'abandon'), isNull);
+      expect(normalizeCardKind(null, 'give up'), isNull);
     });
   });
 
@@ -165,6 +225,28 @@ void main() {
       expect(_card(front: 'abandon').effectiveKind, 'word');
       expect(_card(front: 'abandon', kind: 'sentence').effectiveKind, 'sentence');
     });
+
+    test('a stored word kind on a non-pure front reads as phrase', () {
+      expect(_card(front: 'give up', kind: 'word').effectiveKind, 'phrase');
+      expect(_card(front: '弹窗广告', kind: 'word').effectiveKind, 'phrase');
+      expect(
+        _card(front: '“永久封号”用英文怎么说？', kind: 'word').effectiveKind,
+        'phrase',
+      );
+      // A pure word stored as word, and any other stored kind, is untouched.
+      expect(_card(front: 'clause', kind: 'word').effectiveKind, 'word');
+      expect(_card(front: 'abandon', kind: 'phrase').effectiveKind, 'phrase');
+    });
+
+    test('a Chinese query prompt infers phrase, not word', () {
+      expect(
+        inferCardKind(
+          _card(front: '“弹窗广告”最常用的英语说法是？', source: 'query'),
+        ),
+        'phrase',
+      );
+      expect(inferCardKind(_card(front: '放弃')), 'phrase');
+    });
   });
 
   group('kind labels and feature label', () {
@@ -236,6 +318,118 @@ void main() {
     test('an unknown stored kind is ignored', () {
       final json = _card(front: 'abandon').toJson()..['kind'] = 'nonsense';
       expect(StudyCard.fromJson(json).kind, isNull);
+    });
+  });
+
+  group('repository guard and load migration', () {
+    Future<StudyCard> add(
+      LingoRepository repo,
+      String front, {
+      String? kind,
+    }) => repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: 'test',
+      category: WritingIssueCategory.vocabulary,
+      front: front,
+      back: 'back of $front',
+      kind: kind,
+    );
+
+    test('add and update demote word for a non-pure front', () async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+
+      final zh = await add(repo, '弹窗广告', kind: 'word');
+      expect(zh.kind, 'phrase');
+      expect(zh.effectiveKind, 'phrase');
+
+      final en = await add(repo, 'abandon', kind: 'word');
+      expect(en.kind, 'word');
+
+      final edited = await repo.updateStudyCard(
+        en.copyWith(front: 'give up'),
+      );
+      expect(edited.kind, 'phrase');
+
+      final grammar = await add(repo, 'Which is correct?', kind: 'grammar');
+      expect(grammar.kind, 'grammar');
+    });
+
+    test('a hand-picked word kind on a two-token front is demoted', () async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      final card = await add(repo, 'to abandon', kind: 'word');
+      expect(card.kind, 'phrase');
+    });
+
+    test('stored word kinds are demoted on load, persist, and sync', () async {
+      final tmp = Directory.systemTemp.createTempSync('lingox_kind_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final path = '${tmp.path}/local_state.json';
+
+      StudyCard legacy(int id, String front) => StudyCard(
+        id: id,
+        source: 'query',
+        sourceLabel: 'AI查询',
+        category: WritingIssueCategory.vocabulary,
+        front: front,
+        back: 'back of $front',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+        kind: 'word',
+        ankiNoteId: id == 7 ? 424242 : null,
+        ankiSyncStatus: id == 7 ? 'synced' : 'pending',
+      );
+      final zh = legacy(7, '“永久封号”用英文怎么说？');
+      final en = legacy(8, 'clause');
+      JsonLocalStore(path).writeSnapshot(
+        LocalSnapshot(
+          nextId: 100,
+          collections: {
+            LocalCollection.cards: [zh.toJson(), en.toJson()],
+          },
+          entityKeys: {
+            '${SyncEntityType.studyCard}:7': 'sc_legacy7',
+            '${SyncEntityType.studyCard}:8': 'sc_legacy8',
+          },
+          entityUpdatedAt: {
+            '${SyncEntityType.studyCard}|sc_legacy7':
+                '2026-01-01T00:00:00Z',
+            '${SyncEntityType.studyCard}|sc_legacy8':
+                '2026-01-01T00:00:00Z',
+          },
+        ),
+      );
+
+      final repo = LocalFallbackRepository(store: JsonLocalStore(path));
+      await repo.init();
+      final cards = await repo.listStudyCards();
+      final migrated = cards.firstWhere((c) => c.id == 7);
+      expect(migrated.kind, 'phrase');
+      expect(migrated.effectiveKind, 'phrase');
+      // Content and Anki state are untouched: no Anki re-upload.
+      expect(migrated.updatedAt, zh.updatedAt);
+      expect(migrated.ankiSyncStatus, 'synced');
+      expect(cards.firstWhere((c) => c.id == 8).kind, 'word');
+
+      // The corrected kind goes out on sync with a newer timestamp.
+      final state = await repo.exportSyncState();
+      final item = state.items.firstWhere((i) => i.syncKey == 'sc_legacy7');
+      expect(item.payload['kind'], 'phrase');
+      expect(
+        DateTime.parse(item.clientUpdatedAt).isAfter(
+          DateTime.parse('2026-01-01T00:00:00Z'),
+        ),
+        isTrue,
+      );
+
+      // And the correction was persisted, not just shown.
+      final reopened = LocalFallbackRepository(store: JsonLocalStore(path));
+      await reopened.init();
+      final reloaded = (await reopened.listStudyCards()).firstWhere(
+        (c) => c.id == 7,
+      );
+      expect(reloaded.kind, 'phrase');
     });
   });
 }

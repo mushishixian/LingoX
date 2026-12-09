@@ -5,13 +5,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/srs/review_queue.dart';
 
+/// Fronts are single pure English words so a stored `word` kind is a real
+/// word card under the kind rule (see `card_kind.dart`).
+const _fronts = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf'];
+
 StudyCard _card(int id, String kind, {List<CardReviewLog> logs = const []}) =>
     StudyCard(
       id: id,
       source: 'manual',
       sourceLabel: 'test',
       category: WritingIssueCategory.vocabulary,
-      front: 'card $id',
+      front: _fronts[id - 1],
       back: 'back',
       createdAt: '2026-01-0${id % 9 + 1}T00:00:00Z',
       updatedAt: '2026-01-01T00:00:00Z',

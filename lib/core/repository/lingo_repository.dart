@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/models/models.dart';
@@ -453,12 +454,41 @@ class LocalFallbackRepository implements LingoRepository {
       ..addAll(snap.syncedVersions);
   }
 
+  /// Rewrites stored `word` kinds whose front is not a pure English word
+  /// to `phrase` (see [normalizeCardKind]). Cards without a stored kind
+  /// need nothing: [StudyCard.effectiveKind] infers them under the same
+  /// rule. Like the FSRS-only writes, only the sync timestamp is bumped:
+  /// `updatedAt` and the Anki status stay, so nothing is re-uploaded to
+  /// Anki, while cloud sync still picks the corrected kind up because the
+  /// entity timestamp is newer. Returns whether anything changed.
+  bool _demoteStoredWordKinds() {
+    var changed = false;
+    final now = _nowIso();
+    for (var i = 0; i < _cards.length; i++) {
+      final card = _cards[i];
+      final fixed = normalizeCardKind(card.kind, card.front);
+      if (fixed == card.kind) continue;
+      _cards[i] = card.copyWith(kind: fixed);
+      final key = _ensureEntityKey(
+        SyncEntityType.studyCard,
+        card.id,
+        fallback: _newSyncKey('sc'),
+      );
+      final comp = _composite(SyncEntityType.studyCard, key);
+      _entityUpdatedAt[comp] = now;
+      _tombstones.remove(comp);
+      changed = true;
+    }
+    return changed;
+  }
+
   @override
   Future<void> init() async {
     final store = _store;
     // Without a store there is nothing to load: the state stays as it is.
     if (store != null) _applySnapshot(store.loadSnapshot());
     _ensureDeviceId();
+    if (_demoteStoredWordKinds()) _saveAll();
 
     if (_words.isEmpty) {
       final now = DateTime.now().toUtc().toIso8601String();
@@ -1017,7 +1047,8 @@ class LocalFallbackRepository implements LingoRepository {
       ankiSyncStatus: ankiNoteId != null ? 'synced' : 'pending',
       createdAt: now,
       updatedAt: now,
-      kind: kind,
+      // `word` is only for a pure English word; demote anything else.
+      kind: normalizeCardKind(kind, front),
       originApp: originApp,
       originTitle: originTitle,
       originContext: originContext,
@@ -1037,11 +1068,19 @@ class LocalFallbackRepository implements LingoRepository {
   Future<StudyCard> updateStudyCard(StudyCard card) async {
     final idx = _cards.indexWhere((c) => c.id == card.id);
     final now = _nowIso();
+    // `word` is only for a pure English word; demote anything else.
+    final fixedKind = normalizeCardKind(card.kind, card.front);
+    final kindFixed = fixedKind == card.kind
+        ? card
+        : card.copyWith(kind: fixedKind);
     final nextStatus =
-        card.ankiNoteId != null && card.ankiSyncStatus == 'synced'
+        kindFixed.ankiNoteId != null && kindFixed.ankiSyncStatus == 'synced'
         ? 'dirty'
-        : card.ankiSyncStatus;
-    final updated = card.copyWith(ankiSyncStatus: nextStatus, updatedAt: now);
+        : kindFixed.ankiSyncStatus;
+    final updated = kindFixed.copyWith(
+      ankiSyncStatus: nextStatus,
+      updatedAt: now,
+    );
     if (idx != -1) {
       _cards[idx] = updated;
     } else {
@@ -1650,7 +1689,9 @@ class LocalFallbackRepository implements LingoRepository {
                         : existing.ankiSyncStatus),
               createdAt: remote.createdAt,
               updatedAt: remote.updatedAt,
-              kind: remote.kind,
+              // An older client may still send `word` for a Chinese or
+              // multi-word front; demote it on the way in.
+              kind: normalizeCardKind(remote.kind, remote.front),
               originApp: remote.originApp,
               originTitle: remote.originTitle,
               originContext: remote.originContext,

@@ -343,9 +343,14 @@ class _CardEditorPageState extends State<_CardEditorPage> {
   }
 
   /// The kind shown as selected: the chosen one, else the stored or inferred
-  /// kind of the card (for a new card, from the front text).
-  String get _shownKind =>
-      _kind ?? _card?.effectiveKind ?? textCardKind(_frontCtrl.text);
+  /// kind of the card (for a new card, from the front text). `word` is only
+  /// shown for a single pure English word; anything else reads as `phrase`
+  /// (see [normalizeCardKind]), matching what the save will store.
+  String get _shownKind {
+    final shown =
+        _kind ?? _card?.effectiveKind ?? textCardKind(_frontCtrl.text);
+    return normalizeCardKind(shown, _frontCtrl.text) ?? shown;
+  }
 
   String _snapshot() => [
     _category.name,
@@ -440,7 +445,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           suggestionText: suggestion,
           tags: tags,
           ankiNoteId: ankiId,
-          kind: _kind,
+          kind: normalizeCardKind(_kind, front),
         );
       } else {
         final clash = await repo.findStudyCardByFront(front);
@@ -460,7 +465,9 @@ class _CardEditorPageState extends State<_CardEditorPage> {
             tags: tags,
             ankiNoteId: ankiId,
             clearAnkiNoteId: ankiOn && ankiId == null,
-            kind: _kind,
+            // Null keeps the stored kind; the repository demotes a stored
+            // `word` whose (possibly edited) front is not a pure word.
+            kind: normalizeCardKind(_kind, front),
             ankiSyncStatus: !ankiOn
                 ? current.ankiSyncStatus
                 : ankiId == null
@@ -630,15 +637,36 @@ class _CardEditorPageState extends State<_CardEditorPage> {
       ),
       const SizedBox(height: 24),
       const LxSectionTitle('类型'),
-      LxChipBar(
-        children: [
-          for (final kind in kCardKinds)
-            LxChip(
-              label: cardKindLabel(kind),
-              selected: _shownKind == kind,
-              onTap: () => setState(() => _kind = kind),
+      // Rebuilds with the front text: `word` only stays selected while the
+      // front is a single pure English word (see [_shownKind]).
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _frontCtrl,
+        builder: (context, value, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LxChipBar(
+              children: [
+                for (final kind in kCardKinds)
+                  LxChip(
+                    label: cardKindLabel(kind),
+                    selected: _shownKind == kind,
+                    onTap: () => setState(() => _kind = kind),
+                  ),
+              ],
             ),
-        ],
+            if (_kind == 'word' &&
+                value.text.trim().isNotEmpty &&
+                !isPureEnglishWord(value.text)) ...[
+              const SizedBox(height: 8),
+              Text(
+                '单词仅限单个纯英文词，这里将按短语保存',
+                style: context.theme.typography.sm.copyWith(
+                  color: LxColors.of(context).textMuted,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
       const SizedBox(height: 24),
       const LxSectionTitle('正面与背面'),

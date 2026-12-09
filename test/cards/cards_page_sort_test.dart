@@ -182,7 +182,7 @@ void main() {
         ),
         _card(
           id: 3,
-          front: 'word old',
+          front: 'wordold',
           createdAt: '2026-01-02T00:00:00Z',
           kind: 'word',
         ),
@@ -194,7 +194,7 @@ void main() {
         ),
         _card(
           id: 5,
-          front: 'word new',
+          front: 'wordnew',
           createdAt: '2026-01-05T00:00:00Z',
           kind: 'word',
         ),
@@ -206,8 +206,8 @@ void main() {
         ),
       ];
       expect(_fronts(sortCards(cards, 'kind')), [
-        'word new',
-        'word old',
+        'wordnew',
+        'wordold',
         'phrase new',
         'phrase old',
         'sentence',
@@ -281,23 +281,23 @@ void main() {
     testWidgets('tapping the 类型 sort chip orders by kind', (tester) async {
       final repo = LocalFallbackRepository.inMemory();
       final controller = AppController(repository: repo);
-      await _addCard(controller, 'zebra word', kind: 'word');
-      await _addCard(controller, 'apple phrase', kind: 'phrase');
+      await _addCard(controller, 'zebra', kind: 'word');
+      await _addCard(controller, 'apple pie', kind: 'phrase');
       await controller.initialize();
 
       await _pump(tester, controller, size: _sortSize);
       expect(find.widgetWithText(LxChip, '类型'), findsOneWidget);
       // Default 创建时间 sort puts the later-added phrase first.
       expect(
-        tester.getTopLeft(find.text('apple phrase')).dy,
-        lessThan(tester.getTopLeft(find.text('zebra word')).dy),
+        tester.getTopLeft(find.text('apple pie')).dy,
+        lessThan(tester.getTopLeft(find.text('zebra')).dy),
       );
 
       await tester.tap(find.widgetWithText(LxChip, '类型'));
       await tester.pumpAndSettle();
       expect(
-        tester.getTopLeft(find.text('zebra word')).dy,
-        lessThan(tester.getTopLeft(find.text('apple phrase')).dy),
+        tester.getTopLeft(find.text('zebra')).dy,
+        lessThan(tester.getTopLeft(find.text('apple pie')).dy),
       );
       expect(tester.takeException(), isNull);
     });

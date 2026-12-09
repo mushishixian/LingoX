@@ -284,8 +284,12 @@ class StudyCard {
   });
 
   /// [kind] when set, else the kind inferred from the source, category and
-  /// front (see [inferCardKind]). Stored cards are not rewritten.
-  String get effectiveKind => kind ?? inferCardKind(this);
+  /// front (see [inferCardKind]). A stored `word` whose front is not a
+  /// pure English word reads as `phrase` (see [normalizeCardKind]), so
+  /// cards saved before that rule still show, filter and review as phrases;
+  /// the repository also rewrites the stored kind on load and on save.
+  String get effectiveKind =>
+      normalizeCardKind(kind, front) ?? inferCardKind(this);
 
   StudyCard copyWith({
     String? source,
