@@ -131,8 +131,10 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
 
 /// Builds the card for a dictionary hit: front is the word; back is phonetic,
 /// senses (one bullet per sense), then examples (max 2, AI 详解 example first
-/// when [ai] is given, then dictionary examples) and note. Vocabulary card,
-/// no typing answer.
+/// when [ai] is given, then dictionary examples) and note. An entry with no
+/// dictionary examples falls back to its phrasal example, so phrase entries
+/// (which have no [DictExample]s) still carry a marked example on the card.
+/// Vocabulary card, no typing answer.
 CaptureCardDraft captureCardDraftFromDict(
   DictLookup d, {
   CaptureTranslation? ai,
@@ -158,13 +160,23 @@ CaptureCardDraft captureCardDraftFromDict(
     final aiEn = ai?.exampleEn.trim().toLowerCase() ?? '';
     if (aiEn.isNotEmpty) seenEn.add(aiEn);
   }
-  for (final ex in extras?.examples ?? const <DictExample>[]) {
+  // Phrase entries have no examples of their own; their phrasal example
+  // (shown in the popup when there are none) is written into the card too.
+  final dictExamples = <DictExample>[
+    ...(extras?.examples ?? const <DictExample>[]),
+    if ((extras?.examples.isEmpty ?? true) &&
+        (extras?.phrasalExample.isNotEmpty ?? false))
+      DictExample(en: extras!.phrasalExample, zh: ''),
+  ];
+  for (final ex in dictExamples) {
     if (exampleBlocks.length >= 2) break;
     final en = ex.en.trim();
     if (en.isEmpty) continue;
     final key = en.toLowerCase();
     if (!seenEn.add(key)) continue;
-    exampleBlocks.add('> ${ex.en}\n> ${ex.zh}');
+    exampleBlocks.add(
+      ex.zh.trim().isEmpty ? '> ${ex.en}' : '> ${ex.en}\n> ${ex.zh}',
+    );
   }
   final note = ai == null || ai.note.trim().isEmpty ? null : ai.note.trim();
   return CaptureCardDraft(

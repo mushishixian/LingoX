@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/features/capture/capture_card.dart';
@@ -480,6 +481,43 @@ void main() {
       );
       expect(draft.back, contains('> I will not abandon you.\n> 我不会放弃你的。'));
       expect(draft.back, isNot(contains(ex2.en)));
+    });
+
+    DictLookup phraseLookup({List<DictExample> examples = const []}) =>
+        DictLookup(
+          query: 'put off',
+          entry: DictEntry(
+            word: 'put off',
+            phonetic: '',
+            senses: const [DictSense(pos: 'phr.', meaning: '推迟')],
+            tags: const [],
+            collins: 0,
+            oxford3000: false,
+            rank: 0,
+            forms: const {},
+            extras: DictExtras(
+              examples: examples,
+              phrasalMeaning: 'to delay until later',
+              phrasalExample: 'The rain put us off.',
+            ),
+          ),
+        );
+
+    test('phrase entries carry their phrasal example into the back', () {
+      final draft = captureCardDraftFromDict(phraseLookup());
+      expect(draft.front, 'put off');
+      expect(draft.kind, 'phrase');
+      expect(draft.back, contains('> The rain put us off.'));
+      // Written as a marked blockquote, the list/preview example shows it.
+      expect(markedCardExamples(draft.back), ['The rain put us off.']);
+    });
+
+    test('phrasal example is skipped when dict examples exist', () {
+      final draft = captureCardDraftFromDict(
+        phraseLookup(examples: const [ex1]),
+      );
+      expect(draft.back, contains('> I will not abandon you.'));
+      expect(draft.back, isNot(contains('The rain put us off.')));
     });
 
     test('dict example duplicating AI example (different case) is deduped', () {
