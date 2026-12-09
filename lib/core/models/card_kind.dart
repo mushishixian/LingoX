@@ -55,6 +55,48 @@ bool isPureEnglishWord(String front) =>
 String? normalizeCardKind(String? kind, String front) =>
     kind == 'word' && !isPureEnglishWord(front) ? 'phrase' : kind;
 
+/// Examples explicitly marked in a card's back, as display strings
+/// (`en — zh` when a Chinese line follows). Two mark forms exist:
+/// the blockquote lines dictionary/AI capture cards are built with
+/// (`> en` then `> zh`), and the `例：` lines the practice card
+/// generators emit. A back without markers yields an empty list. Pure;
+/// the stored card is never rewritten.
+List<String> markedCardExamples(String back) {
+  final lines = back.split('\n');
+  final out = <String>[];
+  var i = 0;
+  while (i < lines.length) {
+    final line = lines[i].trim();
+    if (line.startsWith('例：') || line.startsWith('例:')) {
+      final text = line.substring(2).trim();
+      if (text.isNotEmpty) out.add(text);
+      i++;
+      continue;
+    }
+    if (line.startsWith('>')) {
+      final en = line.substring(1).trim();
+      var zh = '';
+      // A following blockquote line is this example's Chinese only when
+      // it contains CJK; otherwise it is the next English example.
+      if (i + 1 < lines.length) {
+        final next = lines[i + 1].trim();
+        if (next.startsWith('>')) {
+          final candidate = next.substring(1).trim();
+          if (_cardCjk.hasMatch(candidate)) {
+            zh = candidate;
+            i++;
+          }
+        }
+      }
+      if (en.isNotEmpty) out.add(zh.isEmpty ? en : '$en — $zh');
+      i++;
+      continue;
+    }
+    i++;
+  }
+  return out;
+}
+
 /// Kind of a term-like front text: word, phrase or sentence. Pure.
 ///
 /// - A single pure English word (see [isPureEnglishWord]) is a word.

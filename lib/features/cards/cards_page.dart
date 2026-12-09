@@ -1179,6 +1179,13 @@ class _CardsPageState extends State<CardsPage> {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final createdLabel = formatCardDetailTime(card.createdAt);
+    // Word/phrase cards surface their first marked example (see
+    // [markedCardExamples]); the back preview alone often truncates it away.
+    final kind = card.effectiveKind;
+    final example =
+        (kind == 'word' || kind == 'phrase')
+        ? markedCardExamples(card.back).firstOrNull
+        : null;
 
     final (
       String syncLabel,
@@ -1250,6 +1257,19 @@ class _CardsPageState extends State<CardsPage> {
                     color: lx.textMuted,
                   ),
                 ),
+                if (example != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    '例：$example',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.sm.copyWith(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: lx.textMuted,
+                    ),
+                  ),
+                ],
                 if (card.originalText.isNotEmpty ||
                     card.suggestionText.isNotEmpty) ...[
                   const SizedBox(height: 8),

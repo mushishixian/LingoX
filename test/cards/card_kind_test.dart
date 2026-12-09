@@ -94,6 +94,49 @@ void main() {
     });
   });
 
+  group('markedCardExamples', () {
+    test('a blockquote pair becomes one en — zh example', () {
+      final back =
+          '/trəˈdʒektəri/\n\n- *n.* 轨迹\n\n'
+          '> The rocket followed a curved trajectory.\n'
+          '> 火箭沿着一条曲线轨迹飞行。';
+      expect(markedCardExamples(back), [
+        'The rocket followed a curved trajectory. — 火箭沿着一条曲线轨迹飞行。',
+      ]);
+    });
+
+    test('two blockquote examples stay apart', () {
+      const back = '> First one.\n> 第一句。\n\n> Second one.\n> 第二句。';
+      expect(markedCardExamples(back), [
+        'First one. — 第一句。',
+        'Second one. — 第二句。',
+      ]);
+    });
+
+    test('English-only blockquote lines are separate examples', () {
+      expect(markedCardExamples('> First example.\n> Second example.'), [
+        'First example.',
+        'Second example.',
+      ]);
+    });
+
+    test('例： lines from the practice generators are taken as-is', () {
+      final back =
+          '答案：up\n\n例：They arrived at the hotel. — 他们抵达了酒店。\n'
+          '例：Go on with your work.';
+      expect(markedCardExamples(back), [
+        'They arrived at the hotel. — 他们抵达了酒店。',
+        'Go on with your work.',
+      ]);
+    });
+
+    test('backs without markers have no marked examples', () {
+      expect(markedCardExamples('/klɒ:z/\n\n- *n.* 子句, 条款'), isEmpty);
+      expect(markedCardExamples(''), isEmpty);
+      expect(markedCardExamples('a permanent ban'), isEmpty);
+    });
+  });
+
   group('isPureEnglishWord / normalizeCardKind', () {
     test('a single ASCII letter token (with marks/wrappers) is pure', () {
       for (final front in [

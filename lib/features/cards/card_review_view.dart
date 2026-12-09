@@ -879,6 +879,13 @@ class _CardReviewViewState extends State<CardReviewView>
     final settings = _settings;
     final typing = !_revealed && _typingEnabled(card, settings);
     if (typing) _scheduleTypeFocus(context);
+    // Preview only: a word card's marked examples sit under its front as
+    // context. Phrase cards are excluded — their front is a cloze question
+    // and a full example would give the answer away (it stays on the back).
+    final previewExamples =
+        _preview && card.effectiveKind == 'word'
+        ? markedCardExamples(card.back).take(2).toList()
+        : const <String>[];
     final bodyPad = compact ? 16.0 : 24.0;
 
     return Column(
@@ -905,6 +912,28 @@ class _CardReviewViewState extends State<CardReviewView>
                     ),
                   ),
                 ),
+                if (previewExamples.isNotEmpty) ...[
+                  const SizedBox(height: LxSpace.md),
+                  LxSelectable(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < previewExamples.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 4),
+                          Text(
+                            '例：${previewExamples[i]}',
+                            textAlign: TextAlign.center,
+                            style: typography.sm.copyWith(
+                              fontSize: 14,
+                              height: 1.6,
+                              color: lx.textMuted,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
                 if (_revealed && _typedText != null) ...[
                   const SizedBox(height: LxSpace.md),
                   _buildTypeResult(context, card, _typedText!),

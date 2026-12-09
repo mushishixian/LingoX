@@ -20,6 +20,7 @@ Future<StudyCard> _addCard(
   String front, {
   String back = '',
   List<String> tags = const [],
+  String? kind,
 }) => controller.repository.addStudyCard(
   source: 'manual',
   sourceLabel: 'test',
@@ -27,6 +28,7 @@ Future<StudyCard> _addCard(
   front: front,
   back: back.isEmpty ? 'back of $front' : back,
   tags: tags,
+  kind: kind,
 );
 
 Future<AppController> _controllerWithCards(
@@ -180,6 +182,79 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('LAST LINE'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('list row and word preview front show the marked example', (
+      tester,
+    ) async {
+      const example =
+          '例：The rocket followed a curved trajectory. — 火箭沿着一条曲线轨迹飞行。';
+      final controller = await _controllerWithCards(
+        (c) => _addCard(
+          c,
+          'trajectory',
+          back:
+              '/trəˈdʒektəri/\n\n'
+              '> The rocket followed a curved trajectory.\n'
+              '> 火箭沿着一条曲线轨迹飞行。',
+          kind: 'word',
+        ),
+      );
+      addTearDown(controller.dispose);
+      await _pump(tester, controller);
+
+      // The 卡片整理 row surfaces the example the back preview truncates away.
+      expect(find.text(example), findsOneWidget);
+
+      await _openPreview(tester);
+      // Before reveal, the preview front carries the example as context.
+      expect(
+        find.descendant(
+          of: find.byType(CardReviewView),
+          matching: find.text(example),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phrase row shows the example; its preview front does not', (
+      tester,
+    ) async {
+      const example = '例：He gave up smoking last year. — 他去年戒了烟。';
+      final controller = await _controllerWithCards(
+        (c) => _addCard(
+          c,
+          '短语：give up\n\nHe gave ___ smoking last year.（up / in）',
+          back: '答案：up\n\n$example',
+          kind: 'phrase',
+        ),
+      );
+      addTearDown(controller.dispose);
+      await _pump(tester, controller);
+
+      expect(find.text(example), findsOneWidget);
+
+      await _openPreview(tester);
+      // The cloze front must not leak the answer through the full example.
+      expect(
+        find.descendant(
+          of: find.byType(CardReviewView),
+          matching: find.textContaining('gave up smoking'),
+        ),
+        findsNothing,
+      );
+
+      await tester.tap(find.textContaining('显示答案'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(CardReviewView),
+          matching: find.textContaining('gave up smoking'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 
