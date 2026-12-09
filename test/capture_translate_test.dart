@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/features/capture/capture_card.dart';
@@ -98,10 +99,8 @@ void main() {
       });
       final result = await withClient(
         (_) => _chatResponse(content),
-        () => AiClient().captureTranslate(
-          settings: _configured(),
-          text: 'word',
-        ),
+        () =>
+            AiClient().captureTranslate(settings: _configured(), text: 'word'),
       );
       expect(result!.senses, hasLength(5));
     });
@@ -125,10 +124,7 @@ void main() {
     test('empty text returns null without a request', () async {
       final result = await withClient(
         (_) => _chatResponse('{}'),
-        () => AiClient().captureTranslate(
-          settings: _configured(),
-          text: '   ',
-        ),
+        () => AiClient().captureTranslate(settings: _configured(), text: '   '),
       );
       expect(result, isNull);
       expect(requests, isEmpty);
@@ -149,10 +145,8 @@ void main() {
     test('HTTP failure returns null', () async {
       final result = await withClient(
         (_) => http.Response('boom', 500),
-        () => AiClient().captureTranslate(
-          settings: _configured(),
-          text: 'hello',
-        ),
+        () =>
+            AiClient().captureTranslate(settings: _configured(), text: 'hello'),
       );
       expect(result, isNull);
     });
@@ -161,14 +155,179 @@ void main() {
       final long = 'a' * 5000;
       await withClient(
         (_) => _chatResponse('{"translation": "x"}'),
-        () => AiClient().captureTranslate(
-          settings: _configured(),
-          text: long,
-        ),
+        () => AiClient().captureTranslate(settings: _configured(), text: long),
       );
       final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
       final user = (body['messages'] as List).last['content'] as String;
       expect(user.length, 4000);
+    });
+  });
+
+  group('AiClient.generateExamples', () {
+    late List<http.Request> requests;
+
+    T withClient<T>(
+      http.Response Function(http.Request) handler,
+      T Function() body,
+    ) {
+      return http.runWithClient(body, () {
+        return MockClient((req) async {
+          requests.add(req);
+          return handler(req);
+        });
+      });
+    }
+
+    setUp(() => requests = []);
+
+    test('parses 2 examples with ai true', () async {
+      final content = jsonEncode({
+        'examples': [
+          {
+            'en': 'I will abandon the plan because it is too risky.',
+            'zh': '这个计划太冒险了，我会放弃它。',
+          },
+          {
+            'en': 'She abandoned her old car and bought a new bicycle.',
+            'zh': '她放弃了旧车，买了一辆新自行车。',
+          },
+        ],
+      });
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().generateExamples(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+        ),
+      );
+
+      expect(result, hasLength(2));
+      expect(result[0].en, 'I will abandon the plan because it is too risky.');
+      expect(result[0].zh, '这个计划太冒险了，我会放弃它。');
+      expect(
+        result[1].en,
+        'She abandoned her old car and bought a new bicycle.',
+      );
+      expect(result[1].zh, '她放弃了旧车，买了一辆新自行车。');
+      expect(result.every((e) => e.ai), isTrue);
+
+      expect(requests, hasLength(1));
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['temperature'], 0.7);
+      final messages = body['messages'] as List;
+      expect(messages[0]['content'], contains('Write 2 natural'));
+      expect(messages.last['content'], contains('Word: abandon'));
+      expect(messages.last['content'], contains('Meaning: 放弃, 抛弃'));
+    });
+
+    test('drops item without the word', () async {
+      final content = jsonEncode({
+        'examples': [
+          {
+            'en': 'I will abandon the plan because it is too risky.',
+            'zh': '这个计划太冒险了，我会放弃它。',
+          },
+          {
+            'en': 'The weather is very nice today in this town.',
+            'zh': '今天这个城镇天气很好。',
+          },
+          {'en': '', 'zh': '空'},
+          {
+            'en': 'He abandoned it yesterday without any help.',
+            'zh': '他昨天毫不犹豫地放弃了它。',
+          },
+        ],
+      });
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().generateExamples(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+        ),
+      );
+
+      expect(result, hasLength(2));
+      expect(result[0].en, 'I will abandon the plan because it is too risky.');
+      expect(result[1].en, 'He abandoned it yesterday without any help.');
+      expect(
+        result.map((e) => e.en),
+        isNot(contains('The weather is very nice today in this town.')),
+      );
+    });
+
+    test('caps at count', () async {
+      final content = jsonEncode({
+        'examples': [
+          {
+            'en': 'I will abandon the plan because it is too risky.',
+            'zh': '这个计划太冒险了，我会放弃它。',
+          },
+          {
+            'en': 'She abandoned her old car and bought a new bicycle.',
+            'zh': '她放弃了旧车，买了一辆新自行车。',
+          },
+          {
+            'en': 'He abandoned it yesterday without any help.',
+            'zh': '他昨天毫不犹豫地放弃了它。',
+          },
+        ],
+      });
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().generateExamples(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+          count: 2,
+        ),
+      );
+
+      expect(result, hasLength(2));
+      expect(result[0].en, 'I will abandon the plan because it is too risky.');
+      expect(
+        result[1].en,
+        'She abandoned her old car and bought a new bicycle.',
+      );
+    });
+
+    test('invalid JSON gives []', () async {
+      final result = await withClient(
+        (_) => _chatResponse('not json at all'),
+        () => AiClient().generateExamples(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+        ),
+      );
+      expect(result, isEmpty);
+      expect(requests, hasLength(1));
+    });
+
+    test('unconfigured gives [] without a request', () async {
+      final result = await withClient(
+        (_) => _chatResponse('{}'),
+        () => AiClient().generateExamples(
+          settings: const AppSettings(aiBaseUrl: 'https://ai.example.com/v1'),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+        ),
+      );
+      expect(result, isEmpty);
+      expect(requests, isEmpty);
+    });
+
+    test('HTTP 500 gives []', () async {
+      final result = await withClient(
+        (_) => http.Response('boom', 500),
+        () => AiClient().generateExamples(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃, 抛弃',
+        ),
+      );
+      expect(result, isEmpty);
     });
   });
 
@@ -266,6 +425,92 @@ void main() {
     });
   });
 
+  group('captureCardDraftFromDict', () {
+    DictLookup lookupWith(List<DictExample> examples) => DictLookup(
+      query: 'abandon',
+      entry: DictEntry(
+        word: 'abandon',
+        phonetic: "ə'bændən",
+        senses: const [DictSense(pos: 'vt.', meaning: '放弃, 抛弃')],
+        tags: const [],
+        collins: 0,
+        oxford3000: false,
+        rank: 0,
+        forms: const {},
+        extras: DictExtras(examples: examples),
+      ),
+    );
+
+    const ex1 = DictExample(en: 'I will not abandon you.', zh: '我不会放弃你的。');
+    const ex2 = DictExample(
+      en: 'Never abandon your dreams.',
+      zh: '永远不要放弃你的梦想。',
+    );
+
+    test('two dict examples both in back, in order', () {
+      final draft = captureCardDraftFromDict(lookupWith(const [ex1, ex2]));
+      expect(draft.back, contains('> I will not abandon you.\n> 我不会放弃你的。'));
+      expect(
+        draft.back,
+        contains('> Never abandon your dreams.\n> 永远不要放弃你的梦想。'),
+      );
+      expect(draft.back.indexOf(ex1.en), lessThan(draft.back.indexOf(ex2.en)));
+    });
+
+    test('AI 详解 example first, then one dict example (2 total)', () {
+      const ai = CaptureTranslation(
+        source: 'abandon',
+        sourceLang: 'en',
+        translation: '放弃',
+        isTerm: true,
+        exampleEn: 'He abandoned the plan yesterday.',
+        exampleZh: '他昨天放弃了计划。',
+      );
+      final draft = captureCardDraftFromDict(
+        lookupWith(const [ex1, ex2]),
+        ai: ai,
+      );
+      expect(
+        draft.back,
+        contains('> He abandoned the plan yesterday.\n> 他昨天放弃了计划。'),
+      );
+      expect(
+        draft.back.indexOf('He abandoned the plan yesterday.'),
+        lessThan(draft.back.indexOf(ex1.en)),
+      );
+      expect(draft.back, contains('> I will not abandon you.\n> 我不会放弃你的。'));
+      expect(draft.back, isNot(contains(ex2.en)));
+    });
+
+    test('dict example duplicating AI example (different case) is deduped', () {
+      const ai = CaptureTranslation(
+        source: 'abandon',
+        sourceLang: 'en',
+        translation: '放弃',
+        isTerm: true,
+        exampleEn: 'he abandoned the plan yesterday.',
+        exampleZh: '他昨天放弃了计划。',
+      );
+      const dup = DictExample(
+        en: 'He abandoned the plan yesterday.',
+        zh: '他昨天放弃了计划。',
+      );
+      final draft = captureCardDraftFromDict(
+        lookupWith(const [dup, ex2]),
+        ai: ai,
+      );
+      expect(
+        draft.back,
+        contains('> he abandoned the plan yesterday.\n> 他昨天放弃了计划。'),
+      );
+      expect(
+        draft.back,
+        contains('> Never abandon your dreams.\n> 永远不要放弃你的梦想。'),
+      );
+      expect(draft.back, isNot(contains('> He abandoned the plan yesterday.')));
+    });
+  });
+
   group('capture settings', () {
     const deviceLocal = {
       'captureEnabled': false,
@@ -320,8 +565,10 @@ void main() {
     });
 
     test('device-local fields are not synced, synced fields are', () {
-      final sync = AppSettings.fromJson({...deviceLocal, ...synced})
-          .toSyncJson();
+      final sync = AppSettings.fromJson({
+        ...deviceLocal,
+        ...synced,
+      }).toSyncJson();
       for (final key in deviceLocal.keys) {
         expect(sync.containsKey(key), isFalse, reason: key);
       }
@@ -335,9 +582,7 @@ void main() {
       final remote = AppSettings.fromJson({
         ...synced,
         // A remote copy carrying different device-local values must not win.
-        ...{
-          'captureEnabled': true,
-        },
+        ...{'captureEnabled': true},
       });
       final merged = local.mergeFromSyncJson(remote.toSyncJson());
       // Hotkeys are synced: the remote values win over local defaults.

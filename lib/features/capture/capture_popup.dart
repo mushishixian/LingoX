@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/dict_example_store.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -34,6 +35,7 @@ class CapturePopup extends StatefulWidget {
     this.onPinChanged,
     this.onDragStart,
     this.dictionary,
+    this.exampleStore,
   });
 
   final AppSettings settings;
@@ -42,6 +44,10 @@ class CapturePopup extends StatefulWidget {
   /// The offline dictionary; null uses [OfflineDictionary.instance]. Tests
   /// inject a fixture here.
   final Future<OfflineDictionary>? dictionary;
+
+  /// Store for AI-generated examples; null uses DictExampleStore.instance.
+  /// Tests inject a temp-dir store.
+  final DictExampleStore? exampleStore;
 
   /// '' opens input mode: no request yet and the source field is focused.
   final String initialText;
@@ -86,6 +92,8 @@ class _CapturePopupState extends State<CapturePopup> {
 
   /// The AI call is in flight (shown under a dictionary hit).
   bool _aiLoading = false;
+
+  bool _examplesLoading = false;
 
   /// The AI was asked for the current text, so 'AI 详解' is no longer offered.
   bool _aiAsked = false;
@@ -153,6 +161,7 @@ class _CapturePopupState extends State<CapturePopup> {
     _requestText = text;
     _loading = true;
     _aiLoading = false;
+    _examplesLoading = false;
     _aiAsked = false;
     _failed = false;
     _unconfigured = false;
@@ -235,8 +244,59 @@ class _CapturePopupState extends State<CapturePopup> {
       _dict = dict;
       _loading = false;
     });
+    if (_aiReady && (dict.entry.extras?.examples.length ?? 0) < 2) {
+      unawaited(_fillExamples(id, dict));
+    }
     if (widget.settings.captureAutoCopy) _copy();
     unawaited(_checkExisting(id));
+  }
+
+  Future<void> _fillExamples(int id, DictLookup dict) async {
+    if (!mounted || id != _requestId) return;
+    setState(() => _examplesLoading = true);
+    try {
+      final existing = dict.entry.extras?.examples ?? const <DictExample>[];
+      final meaningZh = [
+        for (final s in dict.entry.senses.take(3))
+          if (s.meaning.trim().isNotEmpty) s.meaning.trim(),
+      ].join('；');
+      final result = await widget.aiClient.generateExamples(
+        settings: widget.settings,
+        word: dict.entry.word,
+        meaningZh: meaningZh,
+        count: 2 - existing.length,
+        cancel: _cancel,
+      );
+      if (!mounted || id != _requestId) return;
+      if (result.isEmpty) return;
+      await (widget.exampleStore ?? DictExampleStore.instance).add(
+        dict.entry.word,
+        result,
+      );
+      if (!mounted || id != _requestId) return;
+      final current = _dict;
+      if (current == null) return;
+      final oldExamples =
+          current.entry.extras?.examples ?? const <DictExample>[];
+      setState(() {
+        _dict = DictLookup(
+          entry: current.entry.copyWith(
+            extras: (current.entry.extras ?? const DictExtras()).copyWith(
+              examples: [...oldExamples, ...result],
+            ),
+          ),
+          query: current.query,
+          inflectionNote: current.inflectionNote,
+        );
+      });
+    } catch (_) {
+      // generateExamples and store.add already swallow failures; this is
+      // defensive.
+    } finally {
+      if (mounted && id == _requestId && _examplesLoading) {
+        setState(() => _examplesLoading = false);
+      }
+    }
   }
 
   /// Calls the AI for the current request and shows the result when it
@@ -682,6 +742,8 @@ class _CapturePopupState extends State<CapturePopup> {
   Widget _dictBody(LxColors lx, FTypography typo, DictLookup lookup) {
     final entry = lookup.entry;
     final extras = entry.extras;
+    final dictExamples =
+        extras?.examples.take(2).toList() ?? const <DictExample>[];
     final isNoun = entry.senses.any(
       (s) => s.pos == 'n.' || s.pos.startsWith('n.'),
     );
@@ -765,13 +827,7 @@ class _CapturePopupState extends State<CapturePopup> {
                   bg: lx.warningSoft,
                 ),
               if (isNoun && extras?.countability == 'U')
-                _pill(
-                  lx,
-                  typo,
-                  'n. 不可数 [U]',
-                  fg: lx.danger,
-                  bg: lx.dangerSoft,
-                ),
+                _pill(lx, typo, 'n. 不可数 [U]', fg: lx.danger, bg: lx.dangerSoft),
               if (isNoun && extras?.countability == 'CU')
                 _pill(lx, typo, 'n. 可数/不可数 [C/U]'),
               if (extras != null && extras.variantWord.isNotEmpty)
@@ -862,15 +918,18 @@ class _CapturePopupState extends State<CapturePopup> {
         if (details &&
             extras != null &&
             (_result == null || _result!.exampleEn.trim().isEmpty)) ...[
-          if (extras.example != null) ...[
-            const SizedBox(height: 12),
-            _exampleCard(
-              lx,
-              typo,
-              en: extras.example!.en,
-              zh: extras.example!.zh,
-              ttsId: 'dict:ex:${entry.word}',
-            ),
+          if (dictExamples.isNotEmpty) ...[
+            for (var i = 0; i < dictExamples.length; i++) ...[
+              const SizedBox(height: 12),
+              _exampleCard(
+                lx,
+                typo,
+                en: dictExamples[i].en,
+                zh: dictExamples[i].zh,
+                ai: dictExamples[i].ai,
+                ttsId: 'dict:ex:${entry.word}:$i',
+              ),
+            ],
           ] else if (extras.phrasalExample.isNotEmpty) ...[
             const SizedBox(height: 12),
             _exampleCard(
@@ -879,6 +938,10 @@ class _CapturePopupState extends State<CapturePopup> {
               en: extras.phrasalExample,
               ttsId: 'dict:ex:${entry.word}',
             ),
+          ],
+          if (_examplesLoading) ...[
+            const SizedBox(height: 8),
+            Text('正在生成例句…', style: typo.xs.copyWith(color: lx.textMuted)),
           ],
         ],
         _aiExtras(lx, typo),
@@ -1021,6 +1084,7 @@ class _CapturePopupState extends State<CapturePopup> {
     FTypography typo, {
     required String en,
     String? zh,
+    bool ai = false,
     required String ttsId,
   }) {
     return Container(
@@ -1046,6 +1110,21 @@ class _CapturePopupState extends State<CapturePopup> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (ai) ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'AI',
+                        style: typo.xs.copyWith(
+                          color: lx.textMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
                   _speakableLine(
                     en,
                     typo.sm.copyWith(

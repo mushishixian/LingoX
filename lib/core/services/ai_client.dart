@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 export 'package:lingox/core/services/ai_stream.dart'
     show AiCancelToken, AiStreamUpdate, AiUpdateCallback;
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_stream.dart';
 import 'package:lingox/core/services/chat_reply.dart';
@@ -1090,6 +1091,67 @@ class AiClient {
           'Try to use "$word" naturally in your next English conversation.',
       exampleZh: '试着在下一次英文对话中自然地用出 "$word"。',
     );
+  }
+
+  Future<List<DictExample>> generateExamples({
+    required AppSettings settings,
+    required String word,
+    required String meaningZh,
+    int count = 2,
+    AiCancelToken? cancel,
+  }) async {
+    if (count <= 0 || word.trim().isEmpty) return [];
+    if (!isConfigured(settings)) return [];
+    try {
+      final w = word.trim().toLowerCase();
+      // Loose acceptance check: keep a sentence if it contains the full word
+      // or the first 3 characters of any of its tokens (so inflected forms
+      // like "abandoned" for "abandon" pass, as does "took off" for
+      // "take off" via the "off" token).
+      final prefixes = <String>[
+        for (final token in w.split(RegExp(r'\s+')))
+          if (token.length >= 3) token.substring(0, 3),
+      ];
+      if (prefixes.isEmpty) prefixes.add(w);
+
+      final raw = await _chatCompletion(
+        settings: settings,
+        emitter: AiUpdateEmitter(null),
+        cancel: cancel,
+        temperature: 0.7,
+        messages: [
+          {
+            'role': 'system',
+            'content':
+                'Write $count natural, everyday English example sentences (8–20 words each) that use the given English word or phrase (any inflected form) in the given meaning, each with a fluent Simplified Chinese translation. Different sentence patterns. Respond ONLY in JSON: {"examples":[{"en":"...","zh":"..."}]}',
+          },
+          {'role': 'user', 'content': 'Word: $word\nMeaning: $meaningZh'},
+        ],
+      );
+      if (raw == null) return [];
+
+      final parsed = _tryParseJson(raw);
+      final items = parsed?['examples'];
+      if (parsed == null || items is! List) return [];
+
+      final results = <DictExample>[];
+      final seenEn = <String>{};
+      for (final item in items) {
+        if (item is! Map) continue;
+        final en = item['en']?.toString().trim() ?? '';
+        final zh = item['zh']?.toString().trim() ?? '';
+        if (en.isEmpty || zh.isEmpty) continue;
+        final enLower = en.toLowerCase();
+        final containsWord =
+            enLower.contains(w) || prefixes.any(enLower.contains);
+        if (!containsWord) continue;
+        if (!seenEn.add(enLower)) continue;
+        results.add(DictExample(en: en, zh: zh, ai: true));
+      }
+      return results.take(count).toList();
+    } catch (_) {
+      return [];
+    }
   }
 
   /// Generates `count` fresh translation practice questions. Each question gets

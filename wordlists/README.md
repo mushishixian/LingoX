@@ -78,6 +78,23 @@
 | 文件 | 大小 | 说明 |
 |---|---|---|
 | `cmn.txt` | 4.4M | 英语-中文双语平行例句（Tab 分隔：`en\tzh\tattribution`） |
+| `tatoeba_cmn_eng.tsv` | - | Tatoeba eng-cmn 对（中文转简体），与 `cmn.txt` 的对合并而成（Tab 分隔：`en\tzh`） |
+
+补充：`tatoeba_cmn_eng.tsv` 由 [Tatoeba](https://tatoeba.org/) 导出的数据（英语句子 + 中文句子及两两之间的链接）构建而成，中文已转简体，并与 `cmn.txt` 中的例句对合并。格式为 `en\tzh`。
+
+- 来源（[Tatoeba exports](https://downloads.tatoeba.org/exports/per_language/)）：
+  - https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2
+  - https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2
+  - https://downloads.tatoeba.org/exports/per_language/cmn/cmn-eng_links.tsv.bz2
+- 许可证：CC BY 2.0 FR
+
+如需重新生成：
+
+```bash
+<venv python> tools/fetch_tatoeba_pairs.py --src DIR
+```
+
+（`--src DIR` 指定包含上述三个源文件的目录；不带 `--src` 则自动下载到临时目录。需在 venv 中安装 `opencc-python-reimplemented`：`python3 -m venv .venv && .venv/bin/pip install opencc-python-reimplemented`。）
 
 ---
 

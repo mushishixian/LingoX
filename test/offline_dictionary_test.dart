@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/dictionary/dict_example_store.dart';
 
 // Keys must stay sorted by byte order, and forms sorted by form, as the build writes them.
-const String _entriesFixture = 'abandon\tabandon\tə\'bændən\tvt. 放弃, 抛弃\\nn. 放任\tgk cet4 ky\t'
+const String _entriesFixture =
+    'abandon\tabandon\tə\'bændən\tvt. 放弃, 抛弃\\nn. 放任\tgk cet4 ky\t'
     'd:abandoned/p:abandoned/i:abandoning/3:abandons\t1\t1\t2057\n'
     'able\table\t\'eibl\ta. 能够的, 有能力的\\n[计] 可用的\t\t\t0\t0\t500\n'
     'give up\tgive up\t\t放弃, 停止\\n[法] 放弃\t\t\t0\t0\t0\n'
@@ -11,14 +15,33 @@ const String _entriesFixture = 'abandon\tabandon\tə\'bændən\tvt. 放弃, 抛�
     'in spite of\tin spite of\t\t不管\ttoefl\t\t0\t0\t0\n'
     'take off\ttake off\t\t拿掉, 起飞\\n[经] 取消\t\t\t0\t0\t0\n';
 
-const String _formsFixture = 'abandoned\tabandon\td\n'
+const String _formsFixture =
+    'abandoned\tabandon\td\n'
     'abandoned\tabandon\tp\n'
     'abandoning\tabandon\ti\n'
     'abandons\tabandon\t3\n'
     'gone\tgo\td\n'
     'went\tgo\tp\n';
 
-OfflineDictionary _fixture() => OfflineDictionary.fromStrings(_entriesFixture, _formsFixture);
+OfflineDictionary _fixture() =>
+    OfflineDictionary.fromStrings(_entriesFixture, _formsFixture);
+
+DictExampleStore _tempExampleStore() {
+  final dir = Directory.systemTemp.createTempSync('lingox_dict_test');
+  addTearDown(() {
+    try {
+      dir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+  return DictExampleStore.atPath('${dir.path}/dict_examples.json');
+}
+
+String _extrasRow(String word, String examplesField) {
+  final fields = List<String>.filled(11, '');
+  fields[0] = word;
+  fields[9] = examplesField;
+  return '${fields.join('\t')}\n';
+}
 
 void _expectSense(DictSense sense, String pos, String meaning) {
   expect(sense.pos, pos);
@@ -124,65 +147,182 @@ void main() {
       expect(OfflineDictionary.looksLikeEnglishTerm('abandon'), isTrue);
       expect(OfflineDictionary.looksLikeEnglishTerm(' take off '), isTrue);
       expect(OfflineDictionary.looksLikeEnglishTerm("don't-stop."), isTrue);
-      expect(OfflineDictionary.looksLikeEnglishTerm('one two three four five'), isFalse);
+      expect(
+        OfflineDictionary.looksLikeEnglishTerm('one two three four five'),
+        isFalse,
+      );
       expect(OfflineDictionary.looksLikeEnglishTerm('中文'), isFalse);
       expect(OfflineDictionary.looksLikeEnglishTerm('1abc'), isFalse);
       expect(OfflineDictionary.looksLikeEnglishTerm(''), isFalse);
     });
 
-    test('extras attach countability, cefr, confusables, collocations, family, and example', () {
-      const extrasTsv =
-          'abandon\tU\tB2\t\taffect:influence|except:exclude\tabandon a plan|abandon ship\tdesert|leave\tsupport|keep\tabandonment\tI will not abandon you.||我不会放弃你的。\t\n'
-          'color\tCU\tA1\tUK:colour\t\t\t\t\t\t\t\n'
-          'colour\t\t\tUS:color\t\t\t\t\t\t\t\n'
-          'put off\t\t\t\t\t\t\t\t\t\tto delay until later||The rain put us off.\n';
-      const phrasalFormsTsv = 'putting off\tput off\n';
-      const entriesWithColor =
-          '$_entriesFixture'
-          'color\tcolor\t\'kʌlər\tn. 颜色\tzk\t\t3\t1\t200\n';
+    test(
+      'extras attach countability, cefr, confusables, collocations, family, and example',
+      () {
+        const extrasTsv =
+            'abandon\tU\tB2\t\taffect:influence|except:exclude\tabandon a plan|abandon ship\tdesert|leave\tsupport|keep\tabandonment\tI will not abandon you.||我不会放弃你的。\t\n'
+            'color\tCU\tA1\tUK:colour\t\t\t\t\t\t\t\n'
+            'colour\t\t\tUS:color\t\t\t\t\t\t\t\n'
+            'put off\t\t\t\t\t\t\t\t\t\tto delay until later||The rain put us off.\n';
+        const phrasalFormsTsv = 'putting off\tput off\n';
+        const entriesWithColor =
+            '$_entriesFixture'
+            'color\tcolor\t\'kʌlər\tn. 颜色\tzk\t\t3\t1\t200\n';
 
-      // Sort entriesWithColor by key so binary search works on fixture.
-      final sortedEntries =
-          '${(entriesWithColor.trimRight().split('\n')..sort((a, b) => a.split('\t')[0].compareTo(b.split('\t')[0]))).join('\n')}\n';
+        // Sort entriesWithColor by key so binary search works on fixture.
+        final sortedEntries =
+            '${(entriesWithColor.trimRight().split('\n')..sort((a, b) => a.split('\t')[0].compareTo(b.split('\t')[0]))).join('\n')}\n';
 
+        final dict = OfflineDictionary.fromStrings(
+          sortedEntries,
+          _formsFixture,
+          extrasTsv: extrasTsv,
+          phrasalFormsTsv: phrasalFormsTsv,
+        );
+
+        final abandon = dict.lookup('abandon')!;
+        final ex = abandon.entry.extras!;
+        expect(ex.countability, 'U');
+        expect(ex.cefr, 'B2');
+        expect(ex.confusables.map((c) => c.word), ['affect', 'except']);
+        expect(ex.collocations, ['abandon a plan', 'abandon ship']);
+        expect(ex.synonyms, ['desert', 'leave']);
+        expect(ex.antonyms, ['support', 'keep']);
+        expect(ex.family, ['abandonment']);
+        expect(ex.example?.en, 'I will not abandon you.');
+        expect(ex.example?.zh, '我不会放弃你的。');
+        expect(ex.examples, hasLength(1));
+
+        final back = dictCardBack(abandon);
+        expect(back, contains('n. 不可数 [U]'));
+        expect(back, contains('易混淆：affect (influence)'));
+        expect(back, contains('我不会放弃你的。'));
+
+        // US/UK spelling fallback: colour -> color.
+        final colour = dict.lookup('colour')!;
+        expect(colour.entry.word, 'color');
+        expect(colour.inflectionNote, 'colour 为 color 的英式拼写');
+
+        // Phrasal verb & derivative fallback.
+        final putOff = dict.lookup('put off')!;
+        expect(putOff.entry.word, 'put off');
+        expect(putOff.entry.senses.first.pos, 'phr. v.');
+        expect(putOff.entry.senses.first.meaning, 'to delay until later');
+
+        final puttingOff = dict.lookup('putting off')!;
+        expect(puttingOff.entry.word, 'put off');
+        expect(puttingOff.inflectionNote, 'putting off 是 put off 的变形');
+      },
+    );
+
+    test('two examples parse from the ||| separated field', () {
+      final store = _tempExampleStore();
+      final extrasTsv = _extrasRow(
+        'abandon',
+        'I will not abandon you.||我不会放弃你的。|||They abandoned the plan.||他们放弃了计划。',
+      );
       final dict = OfflineDictionary.fromStrings(
-        sortedEntries,
+        _entriesFixture,
         _formsFixture,
         extrasTsv: extrasTsv,
-        phrasalFormsTsv: phrasalFormsTsv,
+        exampleStore: store,
       );
 
-      final abandon = dict.lookup('abandon')!;
-      final ex = abandon.entry.extras!;
-      expect(ex.countability, 'U');
-      expect(ex.cefr, 'B2');
-      expect(ex.confusables.map((c) => c.word), ['affect', 'except']);
-      expect(ex.collocations, ['abandon a plan', 'abandon ship']);
-      expect(ex.synonyms, ['desert', 'leave']);
-      expect(ex.antonyms, ['support', 'keep']);
-      expect(ex.family, ['abandonment']);
-      expect(ex.example?.en, 'I will not abandon you.');
-      expect(ex.example?.zh, '我不会放弃你的。');
+      final ex = dict.lookup('abandon')!.entry.extras!;
+      expect(ex.examples, hasLength(2));
+      expect(ex.examples[0].en, 'I will not abandon you.');
+      expect(ex.examples[0].zh, '我不会放弃你的。');
+      expect(ex.examples[0].ai, isFalse);
+      expect(ex.examples[1].en, 'They abandoned the plan.');
+      expect(ex.examples[1].zh, '他们放弃了计划。');
+      expect(ex.example?.en, ex.examples.first.en);
+      expect(ex.example?.zh, ex.examples.first.zh);
+    });
 
-      final back = dictCardBack(abandon);
-      expect(back, contains('n. 不可数 [U]'));
-      expect(back, contains('易混淆：affect (influence)'));
-      expect(back, contains('我不会放弃你的。'));
+    test('one example still parses without |||', () {
+      final store = _tempExampleStore();
+      final extrasTsv = _extrasRow(
+        'abandon',
+        'I will not abandon you.||我不会放弃你的。',
+      );
+      final dict = OfflineDictionary.fromStrings(
+        _entriesFixture,
+        _formsFixture,
+        extrasTsv: extrasTsv,
+        exampleStore: store,
+      );
 
-      // US/UK spelling fallback: colour -> color.
-      final colour = dict.lookup('colour')!;
-      expect(colour.entry.word, 'color');
-      expect(colour.inflectionNote, 'colour 为 color 的英式拼写');
+      final ex = dict.lookup('abandon')!.entry.extras!;
+      expect(ex.examples, hasLength(1));
+      expect(ex.examples.single.en, 'I will not abandon you.');
+      expect(ex.examples.single.zh, '我不会放弃你的。');
+    });
 
-      // Phrasal verb & derivative fallback.
-      final putOff = dict.lookup('put off')!;
-      expect(putOff.entry.word, 'put off');
-      expect(putOff.entry.senses.first.pos, 'phr. v.');
-      expect(putOff.entry.senses.first.meaning, 'to delay until later');
+    test('malformed example parts are skipped', () {
+      final store = _tempExampleStore();
+      final extrasTsv = _extrasRow(
+        'abandon',
+        'Good example.||好例句。|||malformed part|||Another good one.||另一个好例句。',
+      );
+      final dict = OfflineDictionary.fromStrings(
+        _entriesFixture,
+        _formsFixture,
+        extrasTsv: extrasTsv,
+        exampleStore: store,
+      );
 
-      final puttingOff = dict.lookup('putting off')!;
-      expect(puttingOff.entry.word, 'put off');
-      expect(puttingOff.inflectionNote, 'putting off 是 put off 的变形');
+      final ex = dict.lookup('abandon')!.entry.extras!;
+      expect(ex.examples.map((e) => e.en), [
+        'Good example.',
+        'Another good one.',
+      ]);
+      expect(ex.examples.map((e) => e.zh), ['好例句。', '另一个好例句。']);
+    });
+
+    test('stored examples merge after built-in ones and dedupe', () async {
+      final store = _tempExampleStore();
+      await store.add('abandon', [
+        const DictExample(en: 'I will not abandon you.', zh: 'duplicate'),
+        const DictExample(en: 'Stored new example.', zh: '存储例句。', ai: true),
+      ]);
+      final extrasTsv = _extrasRow(
+        'abandon',
+        'I will not abandon you.||我不会放弃你的。',
+      );
+      final dict = OfflineDictionary.fromStrings(
+        _entriesFixture,
+        _formsFixture,
+        extrasTsv: extrasTsv,
+        exampleStore: store,
+      );
+
+      final ex = dict.lookup('abandon')!.entry.extras!;
+      expect(ex.examples, hasLength(2));
+      expect(ex.examples[0].en, 'I will not abandon you.');
+      expect(ex.examples[0].zh, '我不会放弃你的。');
+      expect(ex.examples[0].ai, isFalse);
+      expect(ex.examples[1].en, 'Stored new example.');
+      expect(ex.examples[1].zh, '存储例句。');
+      expect(ex.examples[1].ai, isTrue);
+    });
+
+    test('stored examples attach when there is no extras row', () async {
+      final store = _tempExampleStore();
+      await store.add('able', [
+        const DictExample(en: 'She is able to swim.', zh: '她会游泳。'),
+      ]);
+      final dict = OfflineDictionary.fromStrings(
+        _entriesFixture,
+        _formsFixture,
+        exampleStore: store,
+      );
+
+      final ex = dict.lookup('able')!.entry.extras;
+      expect(ex, isNotNull);
+      expect(ex!.examples, hasLength(1));
+      expect(ex.examples.single.en, 'She is able to swim.');
+      expect(ex.examples.single.zh, '她会游泳。');
+      expect(ex.examples.single.ai, isTrue);
     });
   });
 
@@ -228,7 +368,10 @@ void main() {
       expect(advice.entry.extras!.collocations, isNotEmpty);
 
       final affect = dict.lookup('affect');
-      expect(affect?.entry.extras?.confusables.any((c) => c.word == 'effect'), isTrue);
+      expect(
+        affect?.entry.extras?.confusables.any((c) => c.word == 'effect'),
+        isTrue,
+      );
 
       final colour = dict.lookup('colour');
       expect(colour, isNotNull);

@@ -57,8 +57,8 @@ String dictCardBack(DictLookup lookup) {
     for (final sense in entry.senses) _senseLine(sense),
     if (extras != null && extras.confusables.isNotEmpty)
       '易混淆：${_formatConfusables(extras.confusables)}',
-    if (extras?.example != null)
-      '例句：${extras!.example!.en}\n${extras.example!.zh}',
+    if (extras != null)
+      for (final ex in extras.examples.take(2)) '例句：${ex.en}\n${ex.zh}',
   ];
   return lines.join('\n');
 }
@@ -257,32 +257,35 @@ class DictEntryView extends StatelessWidget {
             ),
           ],
           if (!compact && extras != null) ...[
-            if (extras.example != null) ...[
+            if (extras.examples.isNotEmpty) ...[
               const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+              for (var i = 0; i < extras.examples.length && i < 2; i++) ...[
+                if (i > 0) const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: lx.surfaceMuted,
+                    borderRadius: BorderRadius.circular(LxRadius.sm),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        extras.examples[i].en,
+                        style: style(13, lx.text, height: 1.45),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        extras.examples[i].zh,
+                        style: style(13, lx.textMuted, height: 1.45),
+                      ),
+                    ],
+                  ),
                 ),
-                decoration: BoxDecoration(
-                  color: lx.surfaceMuted,
-                  borderRadius: BorderRadius.circular(LxRadius.sm),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      extras.example!.en,
-                      style: style(13, lx.text, height: 1.45),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      extras.example!.zh,
-                      style: style(13, lx.textMuted, height: 1.45),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ] else if (extras.phrasalExample.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(

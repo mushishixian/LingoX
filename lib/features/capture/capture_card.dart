@@ -130,8 +130,9 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
 }
 
 /// Builds the card for a dictionary hit: front is the word; back is phonetic,
-/// senses (one bullet per sense), then the AI example and note when [ai] is
-/// given. Vocabulary card, no typing answer.
+/// senses (one bullet per sense), then examples (max 2, AI 详解 example first
+/// when [ai] is given, then dictionary examples) and note. Vocabulary card,
+/// no typing answer.
 CaptureCardDraft captureCardDraftFromDict(
   DictLookup d, {
   CaptureTranslation? ai,
@@ -144,16 +145,27 @@ CaptureCardDraft captureCardDraftFromDict(
   final countabilityLine = extras == null || !isNoun
       ? null
       : (extras.countability == 'U'
-          ? 'n. 不可数 [U]'
-          : (extras.countability == 'CU' ? 'n. 可数/不可数 [C/U]' : null));
+            ? 'n. 不可数 [U]'
+            : (extras.countability == 'CU' ? 'n. 可数/不可数 [C/U]' : null));
   final confusablesLine = extras == null || extras.confusables.isEmpty
       ? null
       : '易混淆：${extras.confusables.take(3).map((c) => c.displayHint.isEmpty ? c.word : '${c.word} (${c.displayHint})').join(' · ')}';
   final aiExample = ai == null ? null : _exampleQuote(ai);
-  final offlineExample = aiExample == null && extras?.example != null
-      ? '> ${extras!.example!.en}\n> ${extras.example!.zh}'
-      : null;
-  final example = aiExample ?? offlineExample;
+  final exampleBlocks = <String>[];
+  final seenEn = <String>{};
+  if (aiExample != null) {
+    exampleBlocks.add(aiExample);
+    final aiEn = ai?.exampleEn.trim().toLowerCase() ?? '';
+    if (aiEn.isNotEmpty) seenEn.add(aiEn);
+  }
+  for (final ex in extras?.examples ?? const <DictExample>[]) {
+    if (exampleBlocks.length >= 2) break;
+    final en = ex.en.trim();
+    if (en.isEmpty) continue;
+    final key = en.toLowerCase();
+    if (!seenEn.add(key)) continue;
+    exampleBlocks.add('> ${ex.en}\n> ${ex.zh}');
+  }
   final note = ai == null || ai.note.trim().isEmpty ? null : ai.note.trim();
   return CaptureCardDraft(
     front: entry.word,
@@ -162,7 +174,7 @@ CaptureCardDraft captureCardDraftFromDict(
       countabilityLine,
       _dictSensesList(entry.senses),
       confusablesLine,
-      example,
+      ...exampleBlocks,
       note,
     ]),
     category: WritingIssueCategory.vocabulary,

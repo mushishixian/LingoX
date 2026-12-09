@@ -8,6 +8,10 @@ Output files (UTF-8, LF, sorted by key.encode('utf-8') for binary search):
    synonyms, antonyms, family, example, phrasal
 2. assets/dict/phrasal_forms.tsv (2 tab-separated columns):
    form, lemma
+
+Column 9 (example) holds up to 2 Tatoeba en-zh bilingual examples for the
+key, joined by "|||", each as "en||zh". Matching uses English sentence tokens
+plus ECDICT inflection forms (lemma) via ecdict_forms.tsv.
 """
 
 from __future__ import annotations
@@ -44,10 +48,11 @@ def clean_colon(text: str) -> str:
     return clean_field(text).replace(":", " -")
 
 
-def load_ecdict() -> tuple[set[str], set[str]]:
-    """Returns (all_keys, top_8k_keys)."""
+def load_ecdict() -> tuple[set[str], set[str], set[str]]:
+    """Returns (all_keys, top_8k_keys, top_20k_keys)."""
     all_keys: set[str] = set()
     top_8k: set[str] = set()
+    top_20k: set[str] = set()
     with ECDICT_LITE.open("r", encoding="utf-8") as f:
         for line in f:
             parts = line.rstrip("\r\n").split("\t")
@@ -63,7 +68,9 @@ def load_ecdict() -> tuple[set[str], set[str]]:
                 rank = 0
             if 0 < rank <= 8000:
                 top_8k.add(key)
-    return all_keys, top_8k
+            if 0 < rank <= 20000:
+                top_20k.add(key)
+    return all_keys, top_8k, top_20k
 
 
 def load_inflection_pairs() -> set[tuple[str, str]]:
@@ -294,13 +301,46 @@ def load_word_families(
     return families
 
 
-def load_examples(target_keys: set[str]) -> dict[str, str]:
-    examples: dict[str, str] = {}
-    path = WORDLISTS / "06_bilingual_examples/cmn.txt"
+def load_example_forms() -> dict[str, str]:
+    """Returns form->lemma mapping from ecdict_forms.tsv (first occurrence wins)."""
+    forms: dict[str, str] = {}
+    with ECDICT_FORMS.open("r", encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\r\n").split("\t")
+            if len(parts) < 2:
+                continue
+            form = parts[0].strip().lower()
+            lemma = parts[1].strip().lower()
+            if not form or not lemma:
+                continue
+            forms.setdefault(form, lemma)
+    return forms
+
+
+def load_examples(
+    target_keys: set[str], forms: dict[str, str]
+) -> dict[str, list[tuple[str, str]]]:
+    """Returns key -> list of up to 2 (en, zh) Tatoeba examples, in assignment order.
+
+    Source: wordlists/06_bilingual_examples/tatoeba_cmn_eng.tsv if it exists,
+    else fall back to wordlists/06_bilingual_examples/cmn.txt; {} if neither.
+
+    Candidates keep sentences with 20-90 char English and non-empty Chinese;
+    score = abs(len(en) - 45), sorted by (score, en, zh) for determinism.
+
+    Token matching via ecdict_forms: each sentence's tokens plus their lemma
+    forms must intersect target_keys. Each target key gets at most 2 examples,
+    in candidate-score order, skipping a second example whose en equals
+    (case-insensitive) the en of an already-assigned example for that key.
+    """
+    examples: dict[str, list[tuple[str, str]]] = {}
+    assigned_ens: dict[str, set[str]] = {}
+    path = WORDLISTS / "06_bilingual_examples/tatoeba_cmn_eng.tsv"
+    if not path.exists():
+        path = WORDLISTS / "06_bilingual_examples/cmn.txt"
     if not path.exists():
         return examples
 
-    # Prefer mid-length, clean sentences (30-60 chars) over very short or very long ones.
     candidates: list[tuple[int, str, str]] = []
     with path.open("r", encoding="utf-8") as f:
         for raw in f:
@@ -310,19 +350,23 @@ def load_examples(target_keys: set[str]) -> dict[str, str]:
             en = clean_field(parts[0])
             zh = clean_field(parts[1])
             n = len(en)
-            if n < 20 or n > 75 or not zh:
+            if n < 20 or n > 90 or not zh:
                 continue
-            score = abs(n - 42)
+            score = abs(n - 45)
             candidates.append((score, en, zh))
-    candidates.sort(key=lambda x: x[0])
+    candidates.sort(key=lambda x: (x[0], x[1], x[2]))
 
     for _, en, zh in candidates:
         tokens = set(WORD_TOKEN_RE.findall(en.lower()))
-        for tok in tokens:
-            if tok in target_keys and tok not in examples:
-                examples[tok] = f"{en}||{zh}"
-        if len(examples) >= len(target_keys):
-            break
+        matched = set(tokens) | {forms[t] for t in tokens if t in forms}
+        for tok in matched:
+            if tok in target_keys and len(examples.get(tok, [])) < 2:
+                key = tok
+                assigned = assigned_ens.setdefault(key, set())
+                if en.lower() in assigned:
+                    continue
+                assigned.add(en.lower())
+                examples.setdefault(key, []).append((en, zh))
     return examples
 
 
@@ -362,7 +406,7 @@ def load_phrasals(
 
 
 def main() -> None:
-    ecdict_keys, top_8k = load_ecdict()
+    ecdict_keys, top_8k, top_20k = load_ecdict()
     inflection_pairs = load_inflection_pairs()
 
     uncountable = load_word_list(
@@ -378,7 +422,8 @@ def main() -> None:
     confusables = load_confusables(oxford5k_words)
     collocations, synonyms, antonyms = load_oxford3000_extras()
     families = load_word_families(ecdict_keys, inflection_pairs)
-    examples = load_examples(oxford5k_words | top_8k)
+    forms = load_example_forms()
+    examples = load_examples(oxford5k_words | set(cefr.keys()) | top_20k, forms)
     phrasals, phrasal_forms = load_phrasals(ecdict_keys)
 
     all_keys = (
@@ -411,7 +456,7 @@ def main() -> None:
             synonyms.get(k, ""),
             antonyms.get(k, ""),
             families.get(k, ""),
-            examples.get(k, ""),
+            "|||".join(f"{en}||{zh}" for en, zh in examples.get(k, [])),
             phrasals.get(k, ""),
         ]
         if any(cols[1:]):

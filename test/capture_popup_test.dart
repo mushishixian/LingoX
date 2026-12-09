@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -13,6 +14,7 @@ import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/dictionary/dict_example_store.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -80,6 +82,7 @@ Future<void> _pump(
   void Function(String)? onOpenInQuery,
   ValueChanged<bool>? onPinChanged,
   Future<OfflineDictionary>? dictionary,
+  DictExampleStore? exampleStore,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -97,6 +100,7 @@ Future<void> _pump(
       onFindCard: onFindCard,
       onOpenInQuery: onOpenInQuery,
       onPinChanged: onPinChanged,
+      exampleStore: exampleStore,
       // Empty by default so the AI-only tests never see a dictionary hit.
       dictionary:
           dictionary ?? Future.value(OfflineDictionary.fromStrings('', '')),
@@ -444,65 +448,67 @@ void _dictTests() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('configured AI: a dictionary hit makes no AI call until AI 详解', (
-    tester,
-  ) async {
-    final gate = Completer<void>();
-    final requests = <http.Request>[];
-    await _runAi(
-      requests,
-      (req) async {
-        await gate.future;
-        return _chatResponse(jsonEncode(_abandonReply));
-      },
-      () async {
-        await _pump(
-          tester,
-          size: _window,
-          settings: _configured(),
-          aiClient: AiClient(),
-          requests: requests,
-          initialText: 'abandon',
-          dictionary: _dict(),
-        );
-        await tester.pumpAndSettle();
+  testWidgets(
+    'configured AI: a dictionary hit only asks AI for missing examples until AI 详解',
+    (tester) async {
+      final gate = Completer<void>();
+      final requests = <http.Request>[];
+      await _runAi(
+        requests,
+        (req) async {
+          await gate.future;
+          return _chatResponse(jsonEncode(_abandonReply));
+        },
+        () async {
+          await _pump(
+            tester,
+            size: _window,
+            settings: _configured(),
+            aiClient: AiClient(),
+            requests: requests,
+            initialText: 'abandon',
+            dictionary: _dict(),
+          );
+          await tester.pumpAndSettle();
 
-        expect(requests, isEmpty);
-        expect(_plain('abandon'), findsOneWidget);
-        expect(find.text('vt.'), findsOneWidget);
-        expect(find.text('AI 详解'), findsOneWidget);
-        expect(find.text('AI 补充中…'), findsNothing);
+          // One pending examples request (gated) for the missing examples.
+          expect(requests, hasLength(1));
+          expect(_plain('abandon'), findsOneWidget);
+          expect(find.text('vt.'), findsOneWidget);
+          expect(find.text('AI 详解'), findsOneWidget);
+          expect(find.text('AI 补充中…'), findsNothing);
 
-        // The dictionary panel can push the button below the fold.
+          // The dictionary panel can push the button below the fold.
 
-        await tester.ensureVisible(find.text('AI 详解'));
+          await tester.ensureVisible(find.text('AI 详解'));
 
-        await tester.pump();
+          await tester.pump();
 
-        await tester.tap(find.text('AI 详解'));
-        await tester.pump();
+          await tester.tap(find.text('AI 详解'));
+          await tester.pump();
 
-        expect(requests, hasLength(1));
-        expect(find.text('AI 补充中…'), findsOneWidget);
-        expect(find.text('AI 详解'), findsNothing);
+          expect(requests, hasLength(2));
+          expect(find.text('AI 补充中…'), findsOneWidget);
+          expect(find.text('AI 详解'), findsNothing);
 
-        gate.complete();
-        await tester.pumpAndSettle();
-      },
-    );
+          gate.complete();
+          await tester.pumpAndSettle();
+        },
+      );
 
-    expect(requests, hasLength(1));
-    expect(find.text('AI 补充中…'), findsNothing);
-    expect(find.text('He abandoned the plan.'), findsOneWidget);
-    expect(find.text('他放弃了计划。'), findsOneWidget);
-    expect(find.text('常用于放弃计划或希望'), findsOneWidget);
-    // The AI senses are not repeated under the dictionary's.
-    expect(find.text('AI的释义'), findsNothing);
-    expect(find.text('放弃, 抛弃'), findsOneWidget);
-    // The button is gone after success: no second call for the same text.
-    expect(find.text('AI 详解'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      expect(requests, hasLength(2));
+      expect(find.text('AI 补充中…'), findsNothing);
+      expect(find.text('He abandoned the plan.'), findsOneWidget);
+      expect(find.text('他放弃了计划。'), findsOneWidget);
+      expect(find.text('常用于放弃计划或希望'), findsOneWidget);
+      // The AI senses are not repeated under the dictionary's.
+      expect(find.text('AI的释义'), findsNothing);
+      expect(find.text('放弃, 抛弃'), findsOneWidget);
+      // The button is gone after success: no second call for the same text.
+      expect(find.text('AI 详解'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('加入卡片 after AI 详解 includes the AI example', (tester) async {
     final requests = <http.Request>[];
@@ -553,7 +559,8 @@ void _dictTests() {
           dictionary: _dict(),
         );
         await tester.pumpAndSettle();
-        expect(requests, isEmpty);
+        // The auto-fill examples request (which also fails with 500).
+        expect(requests, hasLength(1));
 
         // The dictionary panel can push the button below the fold.
 
@@ -564,7 +571,7 @@ void _dictTests() {
         await tester.tap(find.text('AI 详解'));
         await tester.pumpAndSettle();
 
-        expect(requests, hasLength(1));
+        expect(requests, hasLength(2));
         expect(_plain('abandon'), findsOneWidget);
         expect(find.text('放弃, 抛弃'), findsOneWidget);
         expect(find.text('AI 补充失败'), findsOneWidget);
@@ -576,7 +583,7 @@ void _dictTests() {
       },
     );
 
-    expect(requests, hasLength(2));
+    expect(requests, hasLength(3));
     expect(find.text('AI 补充失败'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -600,7 +607,14 @@ void _dictTests() {
       await tester.pumpAndSettle();
     });
 
-    expect(requests, isEmpty);
+    // Two examples auto-fill requests (initial + after re-translate); no
+    // AI 详解 call.
+    expect(requests, hasLength(2));
+    for (final req in requests) {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      final messages = body['messages'] as List;
+      expect(messages[0]['content'], contains('example sentences'));
+    }
     expect(_plain('abandon'), findsOneWidget);
     expect(find.text('放弃, 抛弃'), findsOneWidget);
     expect(find.text('AI 详解'), findsOneWidget);
@@ -863,4 +877,92 @@ void _dictTests() {
     expect(find.text('加入卡片失败'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'dict word with no examples: AI fills 2, shows AI label, card back has both',
+    (tester) async {
+      final dir = Directory.systemTemp.createTempSync('lingox_popup_ex');
+      addTearDown(() {
+        try {
+          dir.deleteSync(recursive: true);
+        } catch (_) {}
+      });
+      final store = DictExampleStore.atPath('${dir.path}/dict_examples.json');
+      await store.load();
+      final requests = <http.Request>[];
+      CaptureCardDraft? saved;
+      await _runAi(
+        requests,
+        (req) async {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          final messages = body['messages'] as List;
+          if (messages[0]['content'].toString().contains('example sentences')) {
+            return _chatResponse(
+              jsonEncode({
+                'examples': [
+                  {
+                    'en': 'I will never abandon my plan to learn English.',
+                    'zh': '我永远不会放弃学习英语的计划。',
+                  },
+                  {
+                    'en': 'She abandoned the old house and moved to the city.',
+                    'zh': '她放弃了那栋老房子，搬到了城里。',
+                  },
+                ],
+              }),
+            );
+          }
+          return _chatResponse(jsonEncode(_abandonReply));
+        },
+        () async {
+          await _pump(
+            tester,
+            size: _window,
+            settings: _configured(),
+            aiClient: AiClient(),
+            requests: requests,
+            initialText: 'abandon',
+            dictionary: _dict(),
+            exampleStore: store,
+            onSaveCard: (draft) async => saved = draft,
+          );
+          await tester.pumpAndSettle();
+        },
+      );
+
+      expect(
+        find.text('I will never abandon my plan to learn English.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('She abandoned the old house and moved to the city.'),
+        findsOneWidget,
+      );
+      expect(find.text('我永远不会放弃学习英语的计划。'), findsOneWidget);
+      expect(find.text('她放弃了那栋老房子，搬到了城里。'), findsOneWidget);
+      expect(find.text('AI'), findsNWidgets(2));
+      expect(find.text('正在生成例句…'), findsNothing);
+      final stored = store.examplesFor('abandon');
+      expect(stored, hasLength(2));
+      expect(stored.every((e) => e.ai), isTrue);
+
+      await tester.tap(find.text('加入卡片'));
+      await tester.pumpAndSettle();
+
+      expect(saved, isNotNull);
+      expect(
+        saved!.back,
+        contains(
+          '> I will never abandon my plan to learn English.\n> 我永远不会放弃学习英语的计划。',
+        ),
+      );
+      expect(
+        saved!.back,
+        contains(
+          '> She abandoned the old house and moved to the city.\n> 她放弃了那栋老房子，搬到了城里。',
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
