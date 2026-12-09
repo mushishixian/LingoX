@@ -99,6 +99,7 @@
 - **Windows installer AppId** in `windows/installer/lingox.iss` must never change.
 
 ## 5. Testing: test what you changed
+- **Pure UI / layout / styling changes: skip tests.** If a change only adjusts page UI, layout, spacing, colors, or copy without touching core functionality (storage, sync, SRS/FSRS, AI/TTS services, Anki/MaiMemo, capture), do NOT run `flutter test` or add/update widget tests; only run `flutter analyze` on the edited files when needed.
 Running the whole project's checks is slow here (the repo sits on the Windows drive; a full `flutter analyze` takes ~2 min and the full `flutter test` ~45 s), so **verify only the code you modified**. Subagents follow the same rule.
 - **Analyze** only the files or folders you changed: `flutter analyze lib/features/practice/phrases test/phrases`, not a bare `flutter analyze`.
 - **Test** only the tests that cover your change: your feature's test folder or files, plus tests of shared code you touched directly (e.g. changing `lib/core/storage/` also runs the persistence and sync tests). Example: `flutter test test/phrases test/english_practice_page_test.dart`.

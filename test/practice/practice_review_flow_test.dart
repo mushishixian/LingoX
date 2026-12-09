@@ -193,7 +193,7 @@ void main() {
     await _press(tester, LogicalKeyboardKey.enter);
     expect(find.textContaining('回答'), findsNothing);
     expect(find.text('这个意思对应哪个词？'), findsNothing);
-    expect(find.text('Enter 下一题'), findsNothing);
+    expect(find.text('Enter'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -212,16 +212,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('desktop: the next-question hint shows after an answer', (
+  testWidgets('desktop: the next-question button is fixed with an inline Enter hint', (
     tester,
   ) async {
     final c = await _controller();
     await _pump(tester, c, [_noQuizGroup], size: _desktop);
     await _settle(tester);
-    expect(find.text('Enter 下一题'), findsNothing);
+    expect(find.text('Enter'), findsNothing);
     await tester.tap(find.text('lend'));
     await _settle(tester);
-    expect(find.text('Enter 下一题'), findsOneWidget);
+    final nextFinder = find.text('下一题');
+    expect(nextFinder, findsOneWidget);
+    expect(find.text('Enter'), findsOneWidget);
+    expect(
+      find.ancestor(of: nextFinder, matching: find.byType(SingleChildScrollView)),
+      findsNothing,
+    );
   });
 
   testWidgets('true/false: tap 错, feedback, Enter goes to the next question', (

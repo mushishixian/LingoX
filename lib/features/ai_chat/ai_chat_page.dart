@@ -35,6 +35,9 @@ class _AiChatPageState extends State<AiChatPage> {
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
 
+  /// Bumped on every session/message load so a stale load is dropped.
+  int _loadToken = 0;
+
   String _selectedScenario = _scenarios.first;
   String _selectedGroup = '全部';
   List<ChatSession> _sessions = [];
@@ -241,12 +244,18 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   Future<void> _loadMessages(int sessionId) async {
+    final token = ++_loadToken;
     final msgs = await widget.controller.repository.getChatMessages(sessionId);
-    if (!mounted) return;
+    if (!mounted || token != _loadToken) return;
     setState(() => _messages = msgs);
+    _jumpToBottom();
+  }
+
+  /// The message list is reversed, so offset 0 is the newest message.
+  void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+        _scrollController.jumpTo(0);
       }
     });
   }
@@ -1316,13 +1325,19 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  void _selectSession(ChatSession s) {
+  Future<void> _selectSession(ChatSession s) async {
+    if (s.id == _activeSession?.id) return;
+    final token = ++_loadToken;
+    // Fetch first, so the header and messages switch together.
+    final msgs = await widget.controller.repository.getChatMessages(s.id);
+    if (!mounted || token != _loadToken) return;
     setState(() {
       _activeSession = s;
       _selectedScenario = s.scenario;
       _clearAssistantPanel();
+      _messages = msgs;
     });
-    _loadMessages(s.id);
+    _jumpToBottom();
   }
 
   Future<void> _quickStart(String scenario) => _createSession(
@@ -1508,70 +1523,58 @@ class _AiChatPageState extends State<AiChatPage> {
             child: _centered(_buildTargetWords(context)),
           ),
         Expanded(
-          child: TweenAnimationBuilder<double>(
-            key: ValueKey(session?.id ?? -1),
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            builder: (context, value, child) => Opacity(
-              opacity: value,
-              child: Transform.translate(
-                offset: Offset(0, (1 - value) * 10),
-                child: child,
-              ),
-            ),
-            child: _messages.isEmpty
-                ? _buildEmptyConversation(context, pad: pad)
-                : ListView.separated(
-                    controller: _scrollController,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: pad,
-                      vertical: 16,
-                    ),
-                    itemCount: _messages.length + (_sending ? 1 : 0),
-                    separatorBuilder: (_, _) =>
-                        SizedBox(height: compact ? 16 : 20),
-                    itemBuilder: (context, index) {
-                      if (index >= _messages.length) {
-                        return _centered(
-                          _buildLiveAiBubble(
-                            context,
-                            maxBubbleWidth: bubbleMaxWidth,
-                          ),
-                        );
-                      }
-                      String? prevUser;
-                      for (var k = index - 1; k >= 0; k--) {
-                        if (_messages[k].role == 'user') {
-                          prevUser = _messages[k].content;
-                          break;
-                        }
-                      }
-                      final msg = _messages[index];
-                      // No token streaming here: the reply is appended once
-                      // complete. While it is pending, the newest message's
-                      // speaker is held back.
-                      final canSpeak =
-                          !(_sending && index == _messages.length - 1);
+          child: _messages.isEmpty
+              ? _buildEmptyConversation(context, pad: pad)
+              : ListView.separated(
+                  // Reversed: index 0 is the bottom (newest) item.
+                  reverse: true,
+                  controller: _scrollController,
+                  padding: EdgeInsets.symmetric(horizontal: pad, vertical: 16),
+                  itemCount: _messages.length + (_sending ? 1 : 0),
+                  separatorBuilder: (_, _) =>
+                      SizedBox(height: compact ? 16 : 20),
+                  itemBuilder: (context, index) {
+                    if (_sending && index == 0) {
                       return _centered(
-                        msg.role == 'user'
-                            ? _buildUserMessage(
-                                context,
-                                msg,
-                                maxBubbleWidth: bubbleMaxWidth,
-                                canSpeak: canSpeak,
-                              )
-                            : _buildAiMessage(
-                                context,
-                                msg,
-                                maxBubbleWidth: bubbleMaxWidth,
-                                precedingUserText: prevUser,
-                                canSpeak: canSpeak,
-                              ),
+                        _buildLiveAiBubble(
+                          context,
+                          maxBubbleWidth: bubbleMaxWidth,
+                        ),
                       );
-                    },
-                  ),
-          ),
+                    }
+                    final msgIndex =
+                        _messages.length - 1 - (index - (_sending ? 1 : 0));
+                    String? prevUser;
+                    for (var k = msgIndex - 1; k >= 0; k--) {
+                      if (_messages[k].role == 'user') {
+                        prevUser = _messages[k].content;
+                        break;
+                      }
+                    }
+                    final msg = _messages[msgIndex];
+                    // No token streaming here: the reply is appended once
+                    // complete. While it is pending, the newest message's
+                    // speaker is held back.
+                    final canSpeak =
+                        !(_sending && msgIndex == _messages.length - 1);
+                    return _centered(
+                      msg.role == 'user'
+                          ? _buildUserMessage(
+                              context,
+                              msg,
+                              maxBubbleWidth: bubbleMaxWidth,
+                              canSpeak: canSpeak,
+                            )
+                          : _buildAiMessage(
+                              context,
+                              msg,
+                              maxBubbleWidth: bubbleMaxWidth,
+                              precedingUserText: prevUser,
+                              canSpeak: canSpeak,
+                            ),
+                    );
+                  },
+                ),
         ),
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
@@ -1830,13 +1833,7 @@ class _AiChatPageState extends State<AiChatPage> {
       children: [
         field,
         SizedBox(height: compact ? 8 : 10),
-        Row(
-          children: [
-            assist,
-            const Spacer(),
-            send,
-          ],
-        ),
+        Row(children: [assist, const Spacer(), send]),
       ],
     );
 
@@ -2017,10 +2014,7 @@ class _AiChatPageState extends State<AiChatPage> {
         child: translated != null
             ? Text(
                 translated,
-                style: typography.sm.copyWith(
-                  color: lx.textMuted,
-                  height: 1.5,
-                ),
+                style: typography.sm.copyWith(color: lx.textMuted, height: 1.5),
               )
             : _buildLiveTranslation(lx, typography, _translateLive[msg.id]!),
       );
@@ -2084,8 +2078,9 @@ class _AiChatPageState extends State<AiChatPage> {
                   _PillAction(
                     icon: FIcons.bookPlus,
                     label: '收词',
-                    onTap: () =>
-                        _showQuickAddWordDialog(chatReplyPlainText(msg.content)),
+                    onTap: () => _showQuickAddWordDialog(
+                      chatReplyPlainText(msg.content),
+                    ),
                   ),
                   if (lastPart >= 0)
                     _speakerForText(
@@ -3114,11 +3109,7 @@ class _SendButton extends StatelessWidget {
   final bool compact;
   final VoidCallback? onTap;
 
-  const _SendButton({
-    required this.busy,
-    this.compact = false,
-    this.onTap,
-  });
+  const _SendButton({required this.busy, this.compact = false, this.onTap});
 
   @override
   Widget build(BuildContext context) {

@@ -679,6 +679,7 @@ class _PracticeReviewViewState<
     // A phone keeps the answer controls in a bottom bar, in thumb reach: the
     // question scrolls above it. The bar lifts above the keyboard.
     final bottomBar = compact && item != null;
+    final showDesktopFooter = !compact && item != null && _answered;
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -716,7 +717,7 @@ class _PracticeReviewViewState<
         pad,
         4,
         pad,
-        bottomBar ? LxSpace.md : pad + LxSpace.lg,
+        (bottomBar || showDesktopFooter) ? LxSpace.md : pad + LxSpace.lg,
       ),
       child: Align(
         alignment: Alignment.topCenter,
@@ -727,9 +728,8 @@ class _PracticeReviewViewState<
       ),
     );
 
-    final Widget body = !bottomBar
-        ? scroll
-        : Column(
+    final Widget body = bottomBar
+        ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(child: scroll),
@@ -749,14 +749,36 @@ class _PracticeReviewViewState<
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         ..._answerControls(context, item, compact: true),
-                        if (_answered) _nextButton(),
+                        if (_answered)
+                          Padding(
+                            padding: const EdgeInsets.only(top: LxSpace.sm),
+                            child: _nextButton(context, compact: true),
+                          ),
                       ],
                     ),
                   ),
                 ),
               ),
             ],
-          );
+          )
+        : showDesktopFooter
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: scroll),
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 10, pad, 16),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: _nextButton(context, compact: false),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : scroll;
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -769,10 +791,41 @@ class _PracticeReviewViewState<
     );
   }
 
-  Widget _nextButton() => Padding(
-    padding: const EdgeInsets.only(top: LxSpace.sm),
-    child: FButton(onPress: _next, child: const Text('下一题')),
-  );
+  Widget _nextButton(BuildContext context, {required bool compact}) {
+    if (compact) {
+      return FButton(onPress: _next, child: const Text('下一题'));
+    }
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return FButton(
+      onPress: _next,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Text('下一题'),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: lx.onAccent.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Text(
+              'Enter',
+              style: typography.xs.copyWith(
+                fontSize: 11,
+                height: 1.0,
+                leadingDistribution: TextLeadingDistribution.even,
+                color: lx.onAccent.withValues(alpha: 0.9),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildProgress(BuildContext context) {
     if (_practice) {
@@ -885,14 +938,6 @@ class _PracticeReviewViewState<
         if (answered) ...[
           const SizedBox(height: LxSpace.md),
           _buildFeedback(context, item, question, compact: compact),
-          const SizedBox(height: LxSpace.md),
-          FButton(onPress: _next, child: const Text('下一题')),
-          const SizedBox(height: LxSpace.xs),
-          Text(
-            'Enter 下一题',
-            textAlign: TextAlign.center,
-            style: typography.xs.copyWith(color: lx.textSubtle),
-          ),
         ],
       ],
     );
@@ -1065,30 +1110,60 @@ class _PracticeReviewViewState<
     final bodyPad = compact ? 16.0 : 24.0;
     final id = item.item.id;
     final progress = _saved ?? widget.progress[id];
+    final cardAdded = _cardIds?.contains(id) ?? false;
     return LxCard(
       padding: EdgeInsets.fromLTRB(bodyPad, 14, bodyPad, bodyPad),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                right ? FIcons.circleCheck : FIcons.circleX,
-                size: 18,
-                color: right ? lx.success : lx.danger,
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Icon(
+                  right ? FIcons.circleCheck : FIcons.circleX,
+                  size: 18,
+                  color: right ? lx.success : lx.danger,
+                ),
               ),
               const SizedBox(width: LxSpace.sm),
               Expanded(
-                child: Text(
-                  right
-                      ? '回答正确'
-                      : '回答错误，正确答案是 ${_answerText(question)}',
-                  style: typography.sm.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: right ? lx.success : lx.danger,
-                  ),
+                child: Wrap(
+                  spacing: LxSpace.sm,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      right
+                          ? '回答正确'
+                          : '回答错误，正确答案是 ${_answerText(question)}',
+                      style: typography.sm.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: right ? lx.success : lx.danger,
+                      ),
+                    ),
+                    if (!item.practice)
+                      PracticeFamiliarityChange(
+                        levelBefore: _levelBefore,
+                        levelAfter: familiarityLevel(progress),
+                      ),
+                  ],
                 ),
               ),
+              if (!item.practice) ...[
+                const SizedBox(width: LxSpace.sm),
+                FButton(
+                  variant: cardAdded
+                      ? FButtonVariant.outline
+                      : FButtonVariant.secondary,
+                  size: FButtonSizeVariant.xs,
+                  mainAxisSize: MainAxisSize.min,
+                  prefix: Icon(cardAdded ? FIcons.check : FIcons.plus, size: 13),
+                  onPress: cardAdded ? null : () => _addCard(item.item),
+                  child: Text(cardAdded ? '已加入' : '加入卡片'),
+                ),
+              ],
             ],
           ),
           if (question.explanation.isNotEmpty) ...[
@@ -1103,9 +1178,6 @@ class _PracticeReviewViewState<
             PracticeRecordPanel(
               itemId: id,
               progress: progress,
-              levelBefore: _levelBefore,
-              cardAdded: _cardIds?.contains(id) ?? false,
-              onAddCard: () => _addCard(item.item),
               save: widget.save,
               onSaved: _onManualSaved,
             ),

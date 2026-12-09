@@ -180,7 +180,7 @@ void main() {
     await tester.tap(find.text('went'));
     await _settle(tester);
     expect(find.text('回答正确'), findsOneWidget);
-    expect(find.textContaining('熟悉度：未学 →'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('熟悉度：未学 →')), findsOneWidget);
     expect(find.text('ABC 型：fly-flew-flown, get-got-got'), findsWidgets);
 
     await tester.tap(find.text('下一题'));

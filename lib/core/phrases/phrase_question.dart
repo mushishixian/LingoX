@@ -131,8 +131,8 @@ List<PhraseItem> _otherMeanings(PhraseItem item, List<PhraseItem> catalog) => [
 ];
 
 PracticeTrueFalse _trueFalse(PhraseItem item, int n, List<PhraseItem> catalog) {
-  // Truth and the kind use different bits of n: a learning item gets odd n.
-  final isTrue = (n ~/ 4).isEven;
+  // Truth is a stable hash of the item id and attempt.
+  final isTrue = practiceStatementIsTrue(item.id, n);
   // Only meaning statements: a sentence with a swapped particle is often
   // still good English with another phrasal verb ("get out early"), so
   // marking it 错 would teach something wrong. The wrong meaning is that of

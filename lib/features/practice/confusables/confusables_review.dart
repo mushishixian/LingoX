@@ -127,29 +127,7 @@ class _StudyPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const LxSectionTitle('辨析'),
-        for (var i = 0; i < group.words.length; i++) ...[
-          if (i > 0)
-            Container(
-              height: 1,
-              margin: const EdgeInsets.symmetric(vertical: LxSpace.md),
-              color: lx.border,
-            ),
-          _WordBlock(word: group.words[i]),
-        ],
-        if (group.note.isNotEmpty) ...[
-          const SizedBox(height: LxSpace.md),
-          for (final n in group.note)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Text(
-                '· $n',
-                style: typography.sm.copyWith(color: lx.textMuted, height: 1.5),
-              ),
-            ),
-        ],
         if (group.tip != null) ...[
-          const SizedBox(height: LxSpace.sm),
           Container(
             padding: const EdgeInsets.all(LxSpace.md),
             decoration: BoxDecoration(
@@ -170,6 +148,28 @@ class _StudyPanel extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: LxSpace.md),
+        ],
+        const LxSectionTitle('辨析'),
+        for (var i = 0; i < group.words.length; i++) ...[
+          if (i > 0)
+            Container(
+              height: 1,
+              margin: const EdgeInsets.symmetric(vertical: LxSpace.md),
+              color: lx.border,
+            ),
+          _WordBlock(word: group.words[i]),
+        ],
+        if (group.note.isNotEmpty) ...[
+          const SizedBox(height: LxSpace.md),
+          for (final n in group.note)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '· $n',
+                style: typography.sm.copyWith(color: lx.textMuted, height: 1.5),
+              ),
+            ),
         ],
       ],
     );

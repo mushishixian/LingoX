@@ -124,8 +124,8 @@ PracticeTrueFalse _trueFalse(
   String context,
   String explanation,
 ) {
-  // Truth and the kind use different bits of n (see practiceKindFor).
-  final truth = (n ~/ 2).isEven;
+  // Truth is a stable hash of the item id and attempt.
+  final truth = practiceStatementIsTrue(item.id, n);
   return PracticeTrueFalse(
     context: context,
     quizType: 'judge',

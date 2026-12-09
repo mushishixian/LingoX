@@ -58,16 +58,10 @@ cat > /tmp/notes-0.1.14.md <<'NOTES'
 - 修复：……
 NOTES
 
-# 4. Publish. Takes ~10 min: give the command a 10-minute timeout, or run it in the
-#    background and log to a file. Use --dry-run first when the build setup changed.
-tools/release.sh 0.1.14 /tmp/notes-0.1.14.md > /tmp/release-0.1.14.log 2>&1; echo "exit $?"
-tail -12 /tmp/release-0.1.14.log      # the "release summary" block must be there
-
-# 5. Commit the version bump and the update-log entry the script left behind.
-git add pubspec.yaml docs/changelog.json
-git commit -m "chore: release 0.1.14+15"
-
-# 6. Rebuild the Windows dev app so it matches the release (see "Rebuilding the dev app").
+# 4. Publish (one-command mode: omitting version auto-bumps patch, stops/restarts dev app, and commits pubspec/changelog).
+#    Takes ~10 min: give the command a 10-minute timeout, or run it in the background and log to a file.
+tools/release.sh /tmp/notes-0.1.14.md > /tmp/release.log 2>&1; echo "exit $?"
+tail -12 /tmp/release.log      # the "release summary" block must be there
 ```
 
 - **Version**: the next patch version unless the user says otherwise. Read `version:` in `pubspec.yaml` (`0.1.13+14` → release `0.1.14`). `<version>` is semver `X.Y.Z` and must be greater than the current one. The **build number** (after `+`) is incremented by the script. The app compares **build numbers**, never version strings.

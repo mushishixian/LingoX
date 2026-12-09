@@ -145,7 +145,7 @@ void main() {
   });
 
   group('true or false', () {
-    test('the truth alternates in pairs and matches the statement', () {
+    test('the truth is the hash of id and attempt and matches the statement', () {
       final truths = <bool>[];
       for (var n = 0; n < 12; n++) {
         final q = grammarQuestionFor(
@@ -156,7 +156,11 @@ void main() {
         );
         expect(q, isA<PracticeTrueFalseQuestion>(), reason: 'n=$n');
         final tf = q as PracticeTrueFalseQuestion;
-        expect(tf.isTrue, (n ~/ 2).isEven, reason: 'n=$n');
+        expect(
+          tf.isTrue,
+          practiceStatementIsTrue(_blankItem.id, n),
+          reason: 'n=$n',
+        );
         expect(
           tf.statement,
           tf.isTrue ? _blankItem.right : _blankItem.wrong,
@@ -166,7 +170,6 @@ void main() {
         expect(tf.label, '这句话语法正确吗？');
         truths.add(tf.isTrue);
       }
-      expect(truths.take(4).toList(), [true, true, false, false]);
       expect(truths, contains(true));
       expect(truths, contains(false));
     });

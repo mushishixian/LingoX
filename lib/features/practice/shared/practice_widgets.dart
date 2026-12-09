@@ -39,6 +39,49 @@ class PracticeLevelBadge extends StatelessWidget {
   }
 }
 
+/// Colored familiarity badge(s): `before → after` when changed, else `after`.
+class PracticeFamiliarityChange extends StatelessWidget {
+  const PracticeFamiliarityChange({
+    super.key,
+    required this.levelBefore,
+    required this.levelAfter,
+  });
+
+  final FamiliarityLevel? levelBefore;
+  final FamiliarityLevel levelAfter;
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final before = levelBefore ?? levelAfter;
+    final label = before == levelAfter
+        ? '熟悉度：${levelAfter.label}'
+        : '熟悉度：${before.label} → ${levelAfter.label}';
+    return Semantics(
+      label: label,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (before != levelAfter) ...[
+            PracticeLevelBadge(level: before),
+            const SizedBox(width: 4),
+            Text(
+              '→',
+              style: typography.xs.copyWith(
+                color: lx.textMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+          PracticeLevelBadge(level: levelAfter),
+        ],
+      ),
+    );
+  }
+}
+
 /// One dot per answer, oldest first (green right, red wrong).
 class PracticeHistoryDots extends StatelessWidget {
   const PracticeHistoryDots({super.key, required this.history});
@@ -140,67 +183,28 @@ class _PracticeManualActionsState extends State<PracticeManualActions> {
   }
 }
 
-/// After a non-practice answer: the familiarity change, the manual overrides
-/// and the add-card button.
+/// After a non-practice answer: the manual overrides.
 class PracticeRecordPanel extends StatelessWidget {
   const PracticeRecordPanel({
     super.key,
     required this.itemId,
     required this.progress,
-    required this.levelBefore,
-    required this.cardAdded,
-    required this.onAddCard,
     required this.save,
     required this.onSaved,
   });
 
   final String itemId;
   final PracticeProgress? progress;
-
-  /// The level before the answer (null when not known: no change shown).
-  final FamiliarityLevel? levelBefore;
-  final bool cardAdded;
-  final VoidCallback onAddCard;
   final Future<PracticeProgress> Function(PracticeProgress) save;
   final ValueChanged<PracticeProgress> onSaved;
 
   @override
   Widget build(BuildContext context) {
-    final lx = LxColors.of(context);
-    final typography = context.theme.typography;
-    final after = familiarityLevel(progress);
-    final before = levelBefore ?? after;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          before == after
-              ? '熟悉度：${after.label}'
-              : '熟悉度：${before.label} → ${after.label}',
-          style: typography.sm.copyWith(
-            color: lx.textMuted,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: LxSpace.sm),
-        PracticeManualActions(
-          itemId: itemId,
-          progress: progress,
-          save: save,
-          onSaved: onSaved,
-        ),
-        const SizedBox(height: LxSpace.sm),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: FButton(
-            variant: FButtonVariant.outline,
-            size: FButtonSizeVariant.xs,
-            mainAxisSize: MainAxisSize.min,
-            onPress: cardAdded ? null : onAddCard,
-            child: Text(cardAdded ? '已加入卡片' : '加入卡片'),
-          ),
-        ),
-      ],
+    return PracticeManualActions(
+      itemId: itemId,
+      progress: progress,
+      save: save,
+      onSaved: onSaved,
     );
   }
 }

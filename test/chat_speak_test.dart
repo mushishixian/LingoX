@@ -73,7 +73,9 @@ void main() {
       expect(speakers, findsNWidgets(2));
       expect(tester.takeException(), isNull);
 
-      await tester.tap(speakers.last);
+      // The list is reversed (newest at the bottom), so the first speaker
+      // in tree order is the assistant's English reply.
+      await tester.tap(speakers.first);
       await tester.pumpAndSettle();
       expect(tts.spoken.map((e) => e.$1), ['The plane took off on time.']);
       expect(tts.spoken.single.$2, startsWith('chat:'));

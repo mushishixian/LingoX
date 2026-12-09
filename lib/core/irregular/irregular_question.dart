@@ -184,7 +184,7 @@ PracticeTrueFalse? _trueFalse(IrregularVerb verb, int n, String tip) {
     verb.primaryOf(other),
   ].where((w) => !correct.contains(normalizeAnswer(w))).toList();
   if (wrong.isEmpty) return null;
-  final isTrue = (n ~/ 4).isEven;
+  final isTrue = practiceStatementIsTrue(verb.id, n);
   final shown = isTrue ? verb.primaryOf(form) : wrong.first;
   return PracticeTrueFalse(
     context: irregularContext(verb),

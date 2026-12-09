@@ -3,15 +3,21 @@
 # latest.json, then publish everything to the update server. The public download
 # page (tools/download_page/: index.html + logo) is published with every release.
 #
-# Usage: tools/release.sh <version> [notes-file] [--dry-run] [--skip-windows] [--skip-android]
+# Usage: tools/release.sh [version] [notes-file] [-m "notes"] [--dry-run] [--skip-windows] [--skip-android] [--no-commit] [--no-restart]
 #        tools/release.sh --page-only [--dry-run]
-#   e.g. tools/release.sh 0.2.0 notes.md
+#   e.g. tools/release.sh                          # auto-bump patch, stop/restart dev app, commit version
+#        tools/release.sh -m "- 优化：……"          # same, with inline release notes
+#        tools/release.sh 0.2.0 notes.md
 #
+# Omitting [version] increments the patch version (X.Y.Z -> X.Y.(Z+1)).
 # Build number = build number in pubspec.yaml + 1. Artifacts go to dist/ (gitignored).
 #   --dry-run                 build, sign and self-check everything, but do not upload.
 #                             pubspec.yaml is restored to its original version at the end.
 #   --skip-windows            skip the Windows installer (its latest.json entry is omitted).
 #   --skip-android            skip the APK (its latest.json entry is omitted).
+#   --no-commit               skip auto-committing pubspec.yaml and docs/changelog.json.
+#   --no-restart              do not auto-restart the Windows dev app after release.
+#   -m, --notes <text>        inline release notes (alternative to [notes-file]).
 #   --page-only               no build, no version: upload only the download page and check
 #                             its public URLs (for page tweaks). Combine with --dry-run to check only.
 #
@@ -58,6 +64,13 @@ semver_gt() {
 # Print "<version> <build>" from pubspec.yaml ("version: 0.1.0+1").
 read_pubspec_version() {
   sed -n 's/^version: *\([0-9.]*\)+\([0-9]*\).*/\1 \2/p' pubspec.yaml | tr -d '\r'
+}
+
+# Increment patch version: X.Y.Z -> X.Y.(Z+1).
+next_patch_version() {
+  local IFS=.
+  read -r maj min pat <<<"$1"
+  echo "${maj}.${min}.$((pat + 1))"
 }
 
 # Rewrite the version line, keeping the file's CRLF line endings.
@@ -163,6 +176,7 @@ page_only() {
 # Restore pubspec.yaml after a dry run or a failed run. Set by the bump step.
 PUBSPEC_BACKUP=""
 CHANGELOG_BACKUP=""
+NOTES_TMP=""
 BUMPED=0
 SUCCESS=0
 cleanup() {
@@ -176,6 +190,7 @@ cleanup() {
   fi
   [[ -n "$PUBSPEC_BACKUP" ]] && rm -f "$PUBSPEC_BACKUP"
   [[ -n "$CHANGELOG_BACKUP" ]] && rm -f "$CHANGELOG_BACKUP"
+  [[ -n "$NOTES_TMP" ]] && rm -f "$NOTES_TMP"
   return 0
 }
 trap cleanup EXIT
@@ -184,36 +199,67 @@ trap cleanup EXIT
 DRY_RUN=0
 SKIP_WINDOWS=0
 SKIP_ANDROID=0
+NO_COMMIT=0
+NO_RESTART=0
 PAGE_ONLY=0
+INLINE_NOTES=""
 POSITIONAL=()
-for arg in "$@"; do
+while [[ $# -gt 0 ]]; do
+  arg="$1"
   case "$arg" in
     --dry-run)       DRY_RUN=1 ;;
     --skip-windows)  SKIP_WINDOWS=1 ;;
     --skip-android)  SKIP_ANDROID=1 ;;
+    --no-commit)     NO_COMMIT=1 ;;
+    --no-restart)    NO_RESTART=1 ;;
     --page-only)     PAGE_ONLY=1 ;;
+    -m|--notes)
+      shift
+      [[ $# -gt 0 ]] || die "$arg requires a text argument"
+      INLINE_NOTES="$1"
+      ;;
     -h|--help)       sed -n '2,/^set -euo/{/^set -euo/d;p}' "${BASH_SOURCE[0]}"; exit 0 ;;
     --*)             die "unknown flag: $arg" ;;
     *)               POSITIONAL+=("$arg") ;;
   esac
+  shift
 done
 if [[ $PAGE_ONLY == 1 ]]; then
   [[ ${#POSITIONAL[@]} -eq 0 ]] || die "--page-only takes no version or notes file"
   page_only
 fi
-[[ ${#POSITIONAL[@]} -ge 1 && ${#POSITIONAL[@]} -le 2 ]] || die "usage: tools/release.sh <version> [notes-file] [--dry-run] [--skip-windows] [--skip-android] | tools/release.sh --page-only [--dry-run]"
-VERSION="${POSITIONAL[0]}"
-NOTES_FILE="${POSITIONAL[1]:-}"
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must be X.Y.Z, got '$VERSION'"
+[[ ${#POSITIONAL[@]} -le 2 ]] || die "usage: tools/release.sh [version] [notes-file] [-m \"notes\"] [--dry-run] [--skip-windows] [--skip-android] [--no-commit] [--no-restart] | tools/release.sh --page-only [--dry-run]"
+VERSION=""
+NOTES_FILE=""
+if [[ ${#POSITIONAL[@]} -eq 1 ]]; then
+  if [[ "${POSITIONAL[0]}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    VERSION="${POSITIONAL[0]}"
+  elif [[ -f "${POSITIONAL[0]}" ]]; then
+    NOTES_FILE="${POSITIONAL[0]}"
+  else
+    die "expected version X.Y.Z or existing notes file, got '${POSITIONAL[0]}'"
+  fi
+elif [[ ${#POSITIONAL[@]} -eq 2 ]]; then
+  VERSION="${POSITIONAL[0]}"
+  NOTES_FILE="${POSITIONAL[1]}"
+  [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must be X.Y.Z, got '$VERSION'"
+fi
 if [[ -n "$NOTES_FILE" ]]; then
   [[ -f "$NOTES_FILE" ]] || die "notes file not found: $NOTES_FILE"
   NOTES_FILE="$(readlink -f "$NOTES_FILE")"
+elif [[ -n "$INLINE_NOTES" ]]; then
+  NOTES_TMP="$(mktemp)"
+  printf '%s\n' "$INLINE_NOTES" > "$NOTES_TMP"
+  NOTES_FILE="$NOTES_TMP"
 fi
 
 # --- 1. preflight ------------------------------------------------------------
 log "preflight"
 read -r CUR_VERSION CUR_BUILD < <(read_pubspec_version)
 [[ -n "$CUR_VERSION" && -n "$CUR_BUILD" ]] || die "could not read version from pubspec.yaml"
+if [[ -z "$VERSION" ]]; then
+  VERSION="$(next_patch_version "$CUR_VERSION")"
+fi
 BUILD=$((CUR_BUILD + 1))
 TAG="${VERSION}+${BUILD}"
 log "current ${CUR_VERSION}+${CUR_BUILD} -> release ${TAG}$([[ $DRY_RUN == 1 ]] && echo ' (dry run)')"
@@ -277,7 +323,20 @@ else
 fi
 
 # --- 4. Windows --------------------------------------------------------------
+DEV_WAS_RUNNING=0
 if [[ $SKIP_WINDOWS == 0 ]]; then
+  if tmux has-session -t lingox 2>/dev/null; then
+    DEV_WAS_RUNNING=1
+    log "stopping Windows dev app"
+    "$ROOT/tools/dev_windows.sh" stop || true
+  fi
+  if windows_app_running; then
+    DEV_WAS_RUNNING=1
+    log "closing running lingox.exe"
+    taskkill.exe /F /IM lingox.exe >/dev/null 2>&1 || true
+    sleep 1
+  fi
+
   # Same one-way mirror as tools/dev_windows.sh (same excludes).
   log "syncing tree to Windows mirror $MIRROR_WSL"
   rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
@@ -405,6 +464,22 @@ fi
 
 SUCCESS=1
 
+COMMITTED=0
+if [[ $DRY_RUN == 0 && $NO_COMMIT == 0 ]]; then
+  log "committing pubspec.yaml and docs/changelog.json"
+  if git commit --only pubspec.yaml "$CHANGELOG_FILE" -m "chore: release ${TAG}"; then
+    COMMITTED=1
+  else
+    warn "git commit failed; commit pubspec.yaml and docs/changelog.json manually"
+  fi
+fi
+
+if [[ $DRY_RUN == 0 && $NO_RESTART == 0 && $DEV_WAS_RUNNING == 1 && $SKIP_WINDOWS == 0 ]]; then
+  log "restarting Windows dev app"
+  : > /tmp/lingox_flutter_win.log
+  "$ROOT/tools/dev_windows.sh" start || warn "failed to restart Windows dev app"
+fi
+
 # --- summary -----------------------------------------------------------------
 echo
 echo "=== LingoX ${TAG} release summary$([[ $DRY_RUN == 1 ]] && echo ' (DRY RUN, nothing uploaded)') ==="
@@ -415,6 +490,6 @@ echo "  changelog dist/changelog.json  (docs/changelog.json, ${TAG} entry)"
 if [[ $DRY_RUN == 1 ]]; then
   echo "  pubspec.yaml restored to ${CUR_VERSION}+${CUR_BUILD}; docs/changelog.json restored"
 else
-  echo "  pubspec.yaml is now ${TAG} (not committed)"
+  echo "  pubspec.yaml is now ${TAG} ($([[ $COMMITTED == 1 ]] && echo 'committed' || echo 'not committed'))"
   echo "  published to $PUBLIC_BASE/latest.json (download page: $PUBLIC_BASE/)"
 fi

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// The labels of a true/false question's two options, in this order.
 const kTrueLabel = '对';
 const kFalseLabel = '错';
@@ -7,6 +9,18 @@ const kTrueFalseOptions = [kTrueLabel, kFalseLabel];
 /// not count.
 String normalizePracticeAnswer(String s) =>
     s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// Whether the true/false statement of the [n]-th attempt on the item
+/// [itemId] is the true one. A stable hash of both, so about half of a
+/// session's statements are false whatever the attempt counts, and one
+/// attempt always gets the same statement.
+bool practiceStatementIsTrue(String itemId, int n) {
+  var h = 17;
+  for (final c in itemId.codeUnits) {
+    h = (h * 31 + c) & 0x7fffffff;
+  }
+  return math.Random((h ^ (n * 0x9e3779b1)) & 0x7fffffff).nextBool();
+}
 
 /// One quiz question as the shared review sees it. A module's question type
 /// implements this (易混词: ConfusableQuestion; 短语: PhraseQuestion).

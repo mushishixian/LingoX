@@ -111,8 +111,8 @@ List<ConfusableWord> _others(ConfusableGroup group, String word) => [
 ];
 
 PracticeTrueFalse _trueFalse(ConfusableGroup group, int n) {
-  // Truth and the kind use different bits of n: a learning item gets odd n.
-  final isTrue = (n ~/ 4).isEven;
+  // Truth is a stable hash of the item id and attempt.
+  final isTrue = practiceStatementIsTrue(group.id, n);
   if (group.quizzes.isNotEmpty && (n ~/ 2).isEven) {
     final quiz = group.quizzes[n % group.quizzes.length];
     final others = _others(group, quiz.answer);

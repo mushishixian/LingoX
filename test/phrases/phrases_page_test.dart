@@ -178,7 +178,7 @@ void main() {
     await _settle(tester);
     expect(find.text('回答正确'), findsOneWidget);
     expect(find.text('放弃'), findsWidgets, reason: 'the detail panel and the similar list');
-    expect(find.textContaining('熟悉度：未学 →'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('熟悉度：未学 →')), findsOneWidget);
 
     await tester.tap(find.text('下一题'));
     await _settle(tester);
