@@ -14,7 +14,9 @@ import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/card_familiarity.dart';
 import 'package:lingox/features/cards/card_badges.dart';
+import 'package:lingox/features/cards/card_details.dart';
 import 'package:lingox/features/cards/card_editor_page.dart';
+import 'package:lingox/features/cards/card_preview_page.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 const _sourceOptions = <(String, String)>[
@@ -33,6 +35,56 @@ const _syncOptions = <(String, String)>[
   ('dirty', '待更新'),
 ];
 
+const _sortOptions = <(String, String)>[
+  ('created', '创建时间'),
+  ('updated', '修改时间'),
+  ('kind', '类型'),
+];
+
+/// Returns a copy of [cards] sorted by [sort], without mutating the input.
+///
+/// Ties keep the input order. Unparsable or empty times go last; times are
+/// newest first. Unknown [sort] values fall back to created time.
+@visibleForTesting
+List<StudyCard> sortCards(List<StudyCard> cards, String sort) {
+  int compareTimeDesc(String a, String b) {
+    final da = DateTime.tryParse(a);
+    final db = DateTime.tryParse(b);
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    return db.compareTo(da);
+  }
+
+  int kindIndex(String kind) {
+    final index = kCardKinds.indexOf(kind);
+    return index == -1 ? kCardKinds.length : index;
+  }
+
+  final decorated = [
+    for (var i = 0; i < cards.length; i++) (i, cards[i]),
+  ];
+  decorated.sort((x, y) {
+    final int cmp;
+    if (sort == 'kind') {
+      cmp = kindIndex(x.$2.effectiveKind).compareTo(
+        kindIndex(y.$2.effectiveKind),
+      );
+      if (cmp != 0) return cmp;
+      final byCreated = compareTimeDesc(x.$2.createdAt, y.$2.createdAt);
+      if (byCreated != 0) return byCreated;
+    } else if (sort == 'updated') {
+      cmp = compareTimeDesc(x.$2.updatedAt, y.$2.updatedAt);
+      if (cmp != 0) return cmp;
+    } else {
+      cmp = compareTimeDesc(x.$2.createdAt, y.$2.createdAt);
+      if (cmp != 0) return cmp;
+    }
+    return x.$1.compareTo(y.$1);
+  });
+  return [for (final entry in decorated) entry.$2];
+}
+
 class CardsPage extends StatefulWidget {
   final AppController controller;
 
@@ -50,6 +102,7 @@ class _CardsPageState extends State<CardsPage> {
       'all'; // 'all' | 'chat' | 'translation' | 'query' | 'capture' | 'manual'
   String _syncFilter = 'all'; // 'all' | 'pending' | 'synced' | 'dirty'
   String _kindFilter = 'all'; // 'all' | a kind from kCardKinds
+  String _sort = 'created';
   CardFamiliarity? _familiarityFilter; // null = all (总卡片 tile)
   bool _loading = true;
 
@@ -64,6 +117,7 @@ class _CardsPageState extends State<CardsPage> {
   int _syncTotal = 0;
   int _lastDataVersion = 0;
   int _lastCardsVersion = 0;
+  int _lastTab = 0;
   bool _lastAnkiOn = false;
 
   @override
@@ -71,12 +125,17 @@ class _CardsPageState extends State<CardsPage> {
     super.initState();
     _lastDataVersion = widget.controller.dataVersion;
     _lastCardsVersion = widget.controller.cardsVersion;
+    _lastTab = widget.controller.currentTab;
     _lastAnkiOn = widget.controller.settings.ankiEnabled;
     widget.controller.addListener(_onControllerChanged);
     _loadCards();
   }
 
   void _onControllerChanged() {
+    final tab = widget.controller.currentTab;
+    final becameCards = tab == LxTabs.cards && _lastTab != LxTabs.cards;
+    _lastTab = tab;
+    if (becameCards) _loadCards();
     // Turning Anki on or off in settings changes what this page shows.
     final ankiOn = widget.controller.settings.ankiEnabled;
     if (ankiOn != _lastAnkiOn) {
@@ -435,7 +494,7 @@ class _CardsPageState extends State<CardsPage> {
 
   List<StudyCard> get _filteredCards {
     final q = _searchCtrl.text.trim().toLowerCase();
-    return _cards.where((c) {
+    return sortCards(_cards.where((c) {
       if (_sourceFilter != 'all' && c.source != _sourceFilter) return false;
       if (_ankiOn && _syncFilter != 'all' && c.ankiSyncStatus != _syncFilter) {
         return false;
@@ -451,7 +510,7 @@ class _CardsPageState extends State<CardsPage> {
           c.originalText.toLowerCase().contains(q) ||
           c.suggestionText.toLowerCase().contains(q) ||
           (_ankiOn && (c.ankiNoteId?.toString().contains(q) ?? false));
-    }).toList();
+    }).toList(), _sort);
   }
 
   Future<void> _copyAnkiTsv() async {
@@ -482,6 +541,10 @@ class _CardsPageState extends State<CardsPage> {
       controller: widget.controller,
       existing: existing,
     );
+  }
+
+  Future<void> _previewCard(StudyCard card) {
+    return openCardPreview(context, controller: widget.controller, card: card);
   }
 
   String _sourceText(String source) => switch (source) {
@@ -655,6 +718,20 @@ class _CardsPageState extends State<CardsPage> {
                   ),
                 ),
               ],
+              const SizedBox(height: 16),
+              const LxSectionTitle('排序'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (value, label) in _sortOptions)
+                    LxChip(
+                      label: label,
+                      selected: _sort == value,
+                      onTap: () => update(() => _sort = value),
+                    ),
+                ],
+              ),
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerRight,
@@ -1063,6 +1140,20 @@ class _CardsPageState extends State<CardsPage> {
                 onPick: (v) => setState(() => _sourceFilter = v),
               ),
             ),
+            Text(
+              '排序',
+              style: context.theme.typography.xs.copyWith(color: lx.textSubtle),
+            ),
+            LxChipBar(
+              children: [
+                for (final (value, label) in _sortOptions)
+                  LxChip(
+                    label: label,
+                    selected: _sort == value,
+                    onTap: () => setState(() => _sort = value),
+                  ),
+              ],
+            ),
             if (_ankiOn) ...[
               Container(width: 1, height: 20, color: lx.border),
               LxChipBar(
@@ -1087,6 +1178,7 @@ class _CardsPageState extends State<CardsPage> {
   }) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
+    final createdLabel = formatCardDetailTime(card.createdAt);
 
     final (
       String syncLabel,
@@ -1172,6 +1264,15 @@ class _CardsPageState extends State<CardsPage> {
                     border: lx.border,
                   ),
                 ],
+                if (createdLabel.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '创建 $createdLabel',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: typography.xs.copyWith(color: lx.textSubtle),
+                  ),
+                ],
               ],
             ),
           ),
@@ -1186,6 +1287,16 @@ class _CardsPageState extends State<CardsPage> {
                       fg: lx.textMuted,
                       bg: lx.surfaceMuted,
                     ),
+                    if (card.tags.contains(kAiSupplementTag)) ...[
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: _Tag(
+                          label: 'AI补充',
+                          fg: lx.accent,
+                          bg: lx.accentSoft,
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: 6),
                     _buildSrsTag(context, card),
                     if (card.suspended) ...[
@@ -1204,6 +1315,11 @@ class _CardsPageState extends State<CardsPage> {
               LxSpeakButton(
                 text: _listSpeech(card),
                 id: 'card-list:${card.id}',
+              ),
+              LxIconAction(
+                icon: FIcons.eye,
+                tooltip: '预览',
+                onPress: () => _previewCard(card),
               ),
               LxIconAction(
                 icon: FIcons.pencil,

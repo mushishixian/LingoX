@@ -1,5 +1,8 @@
 import 'package:lingox/core/models/models.dart';
 
+/// Tag added to a card when text from the AI 补充 sheet is added to its back.
+const kAiSupplementTag = 'AI补充';
+
 /// Card kinds, in the order the UI lists them. Stored on `StudyCard.kind`.
 const List<String> kCardKinds = [
   'word',

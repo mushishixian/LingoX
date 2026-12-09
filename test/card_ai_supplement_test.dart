@@ -334,6 +334,7 @@ void main() {
 
       final updated = (await controller.repository.listStudyCards()).single;
       expect(updated.back, 'vt. 放弃\n\n助记：a + band + on');
+      expect(updated.tags, contains('AI补充'));
       expect(find.textContaining('助记：a + band + on'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

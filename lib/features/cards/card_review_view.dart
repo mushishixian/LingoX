@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -32,7 +33,16 @@ class CardReviewView extends StatefulWidget {
   /// Opens the card editor for [card]; the view reloads afterwards.
   final Future<void> Function(StudyCard card)? onEdit;
 
-  const CardReviewView({super.key, required this.controller, this.onEdit});
+  /// When set, shows only this card as a preview: no queue, ratings, undo
+  /// or timers; the review schedule is never changed.
+  final int? previewCardId;
+
+  const CardReviewView({
+    super.key,
+    required this.controller,
+    this.onEdit,
+    this.previewCardId,
+  });
 
   @override
   State<CardReviewView> createState() => _CardReviewViewState();
@@ -88,6 +98,8 @@ class _CardReviewViewState extends State<CardReviewView>
   String _seenSettings = '';
 
   AppController get _controller => widget.controller;
+
+  bool get _preview => widget.previewCardId != null;
 
   /// Settings used for the queue: the stored ones plus this session's extra
   /// new-card allowance.
@@ -202,6 +214,13 @@ class _CardReviewViewState extends State<CardReviewView>
   /// (reload, settings change) keeps the current card; [advance] picks the
   /// next one after an answer or an undo.
   void _rebuild({bool advance = false}) {
+    if (_preview) {
+      final pick = _byId(_cards, widget.previewCardId!);
+      _queue = null;
+      _setCurrent(pick, DateTime.now(), force: advance);
+      _syncTicker();
+      return;
+    }
     final now = DateTime.now();
     final queue = ReviewQueue.build(
       _cards,
@@ -304,6 +323,12 @@ class _CardReviewViewState extends State<CardReviewView>
     if (_controller.settings.ttsAutoPlayReview) {
       _speakSide(card, revealed: true);
     }
+  }
+
+  void _coverAnswer() {
+    if (_current == null || !_revealed) return;
+    setState(() => _setCurrent(_current, DateTime.now(), force: true));
+    _keyFocus.requestFocus();
   }
 
   /// Gives the spelling field focus once it is built, if this view is the
@@ -457,6 +482,11 @@ class _CardReviewViewState extends State<CardReviewView>
   /// Starts the once-a-second tick when the elapsed label or auto advance
   /// needs it; stops it otherwise (so idle views keep no timers).
   void _syncTicker() {
+    if (_preview) {
+      _ticker?.cancel();
+      _ticker = null;
+      return;
+    }
     final s = _controller.settings;
     final autoOn = _revealed
         ? s.srsAutoAnswerSeconds > 0
@@ -535,7 +565,12 @@ class _CardReviewViewState extends State<CardReviewView>
         : '$existing\n\n${added.trim()}';
     _pinnedId = card.id;
     final saved = await _controller.repository.updateStudyCard(
-      card.copyWith(back: updatedBack),
+      card.copyWith(
+        back: updatedBack,
+        tags: card.tags.contains(kAiSupplementTag)
+            ? card.tags
+            : [...card.tags, kAiSupplementTag],
+      ),
     );
     if (!mounted) return;
     _replaceCard(card.id, saved);
@@ -563,6 +598,7 @@ class _CardReviewViewState extends State<CardReviewView>
       if ((keys.isControlPressed || keys.isMetaPressed) &&
           !keys.isShiftPressed &&
           key == LogicalKeyboardKey.keyZ) {
+        if (_preview) return KeyEventResult.ignored;
         _undo();
         return KeyEventResult.handled;
       }
@@ -579,6 +615,15 @@ class _CardReviewViewState extends State<CardReviewView>
           key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.numpadEnter) {
         _reveal();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (_preview) {
+      if (key == LogicalKeyboardKey.space ||
+          key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter) {
+        _coverAnswer();
         return KeyEventResult.handled;
       }
       return KeyEventResult.ignored;
@@ -610,6 +655,32 @@ class _CardReviewViewState extends State<CardReviewView>
     Widget? actionBar;
     if (!_loaded) {
       content = const SizedBox.shrink();
+    } else if (_preview) {
+      final card = _current;
+      if (card == null) {
+        content = const LxEmptyState(
+          icon: FIcons.layers,
+          title: '卡片已删除',
+          message: '这张卡片已不存在。',
+        );
+      } else {
+        final settings = _settings;
+        if (compact) {
+          actionBar = _buildActionBar(
+            context,
+            AnswerFxStage(
+              controller: _fx,
+              child: _buildAction(context, card, settings, compact: true),
+            ),
+          );
+        }
+        content = _buildReview(
+          context,
+          card,
+          compact: compact,
+          showAction: actionBar == null,
+        );
+      }
     } else if (_cards.isEmpty) {
       content = _buildNoCards(context);
     } else if (_queue == null || _queue!.isEmpty) {
@@ -704,6 +775,9 @@ class _CardReviewViewState extends State<CardReviewView>
   }) {
     if (!_revealed) {
       return _buildRevealButton(compact: compact);
+    }
+    if (_preview) {
+      return _buildCoverButton(compact: compact);
     }
     return _buildRatingRow(context, card, settings, compact: compact);
   }
@@ -934,7 +1008,7 @@ class _CardReviewViewState extends State<CardReviewView>
             ],
           ),
         ),
-        if (_controller.settings.srsShowTimer)
+        if (!_preview && _controller.settings.srsShowTimer)
           ValueListenableBuilder<int>(
             valueListenable: _tick,
             builder: (context, _, _) => Padding(
@@ -948,11 +1022,12 @@ class _CardReviewViewState extends State<CardReviewView>
               ),
             ),
           ),
-        LxIconAction(
-          icon: FIcons.undo2,
-          tooltip: '撤销',
-          onPress: canUndo ? _undo : null,
-        ),
+        if (!_preview)
+          LxIconAction(
+            icon: FIcons.undo2,
+            tooltip: '撤销',
+            onPress: canUndo ? _undo : null,
+          ),
         LxSpeakButton(
           text: _speechFor(card, revealed: _revealed) ?? '',
           id: _speakId(card, revealed: _revealed),
@@ -1039,6 +1114,20 @@ class _CardReviewViewState extends State<CardReviewView>
     final button = FButton(
       onPress: () => _reveal(source: ReviewInput.tap),
       child: Text(compact ? '显示答案' : '显示答案（空格）'),
+    );
+    if (compact) {
+      return SizedBox(height: 48, child: button);
+    }
+    return Center(
+      child: SizedBox(width: _desktopRevealWidth, height: 44, child: button),
+    );
+  }
+
+  Widget _buildCoverButton({required bool compact}) {
+    final button = FButton(
+      variant: FButtonVariant.outline,
+      onPress: _coverAnswer,
+      child: Text(compact ? '再看一遍' : '再看一遍（空格）'),
     );
     if (compact) {
       return SizedBox(height: 48, child: button);

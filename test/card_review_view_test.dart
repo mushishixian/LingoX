@@ -60,6 +60,7 @@ Future<void> _pump(
   WidgetTester tester,
   AppController controller, {
   Size size = _desktop,
+  int? previewCardId,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -68,7 +69,7 @@ Future<void> _pump(
   final view = SizedBox(
     width: size.width,
     height: size.height,
-    child: CardReviewView(controller: controller),
+    child: CardReviewView(controller: controller, previewCardId: previewCardId),
   );
   await tester.pumpWidget(
     Localizations(
@@ -548,5 +549,28 @@ void main() {
       expect(find.byType(EditableText), findsNothing);
       expect(tester.takeException(), isNull);
     });
+  });
+
+  testWidgets('preview mode never rates the card', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'preview front', 'back': 'preview back'},
+    ]);
+    final cardId = (await controller.repository.listStudyCards()).single.id;
+    await _pump(tester, controller, previewCardId: cardId);
+
+    // FTooltip is not matched by find.byTooltip, so check the undo icon.
+    expect(find.byIcon(FIcons.undo2), findsNothing);
+    expect(find.textContaining('今日已答'), findsNothing);
+
+    await _reveal(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.pumpAndSettle();
+
+    final cards = await controller.repository.listStudyCards();
+    expect(cards.single.srs, isNull);
+    expect(cards.single.reviewLogs, isEmpty);
+    expect(find.byIcon(FIcons.undo2), findsNothing);
+    expect(find.textContaining('今日已答'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
