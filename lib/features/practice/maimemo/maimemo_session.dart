@@ -14,11 +14,21 @@ class MaiMemoWordEntry {
     this.vocId = '',
     this.studyCount = 0,
     this.nextStudyDate,
+    this.isNew = false,
+    this.isFinished = true,
   });
 
   final String spelling;
   final String? response;
   final String meta;
+
+  /// Whether 墨墨 still counts this word as new today (today source only).
+  final bool isNew;
+
+  /// Whether the word already has today's 墨墨 feedback. Today's unfinished
+  /// queue words are false; sticking entries carry prior feedback, so they
+  /// stay true (the default) and keep response-based session ordering.
+  final bool isFinished;
 
   /// 墨墨 vocabulary id (sticking-words triage key); '' when unknown.
   final String vocId;
@@ -47,7 +57,8 @@ enum MaiMemoRating {
   final String label;
   final String responseCode;
 
-  bool get isWeak => this == MaiMemoRating.forget || this == MaiMemoRating.vague;
+  bool get isWeak =>
+      this == MaiMemoRating.forget || this == MaiMemoRating.vague;
 
   /// Cards to show before this word reappears when it is requeued.
   int get requeueAfter => switch (this) {
@@ -75,8 +86,7 @@ enum MaiMemoRating {
 
   /// Session ordering rank for a pulled 墨墨 response: forgotten words
   /// first, then vague, familiar, well-familiar, unknown last.
-  static int responseRank(String? code) =>
-      (fromResponseCode(code)?.index ?? 4);
+  static int responseRank(String? code) => (fromResponseCode(code)?.index ?? 4);
 }
 
 /// A review round over [MaiMemoWordEntry]s with spaced requeueing of weak
@@ -102,17 +112,20 @@ class MaiMemoReviewSession {
 
   static String _key(String spelling) => spelling.trim().toLowerCase();
 
-  /// Forget-first ordering, shuffled within each response group so the
-  /// round is not in 墨墨 order but weakest words still come first.
+  /// Session rank: today's unfinished due words first (bucket 0), then
+  /// forget-first by the pulled 墨墨 response, unknown responses last.
+  static int _rank(MaiMemoWordEntry w) =>
+      w.isFinished ? MaiMemoRating.responseRank(w.response) + 1 : 0;
+
+  /// Rank-ordered, shuffled within each rank group so the round is not in
+  /// 墨墨 order but due/weakest words still come first.
   static List<MaiMemoWordEntry> _grouped(
     List<MaiMemoWordEntry> words,
     Random random,
   ) {
     final buckets = <int, List<MaiMemoWordEntry>>{};
     for (final w in words) {
-      buckets
-          .putIfAbsent(MaiMemoRating.responseRank(w.response), () => [])
-          .add(w);
+      buckets.putIfAbsent(_rank(w), () => []).add(w);
     }
     final out = <MaiMemoWordEntry>[];
     final ranks = buckets.keys.toList()..sort();

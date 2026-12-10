@@ -1,9 +1,11 @@
+import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import 'dict_example_store.dart';
+import 'word_resources.dart';
 
 const String _entriesAsset = 'assets/dict/ecdict_lite.tsv';
 const String _formsAsset = 'assets/dict/ecdict_forms.tsv';
@@ -136,6 +138,7 @@ class DictEntry {
     required this.rank,
     required this.forms,
     this.extras,
+    this.resources = const DictWordResources(),
   });
 
   final String word;
@@ -158,17 +161,23 @@ class DictEntry {
   /// Optional supplementary metadata (countability, CEFR, confusables, etc.).
   final DictExtras? extras;
 
-  DictEntry copyWith({DictExtras? extras}) => DictEntry(
-    word: word,
-    phonetic: phonetic,
-    senses: senses,
-    tags: tags,
-    collins: collins,
-    oxford3000: oxford3000,
-    rank: rank,
-    forms: forms,
-    extras: extras ?? this.extras,
-  );
+  /// Practice-module resources for this word (易混词 groups, phrases,
+  /// irregular forms), attached by the dictionary when indexed.
+  final DictWordResources resources;
+
+  DictEntry copyWith({DictExtras? extras, DictWordResources? resources}) =>
+      DictEntry(
+        word: word,
+        phonetic: phonetic,
+        senses: senses,
+        tags: tags,
+        collins: collins,
+        oxford3000: oxford3000,
+        rank: rank,
+        forms: forms,
+        extras: extras ?? this.extras,
+        resources: resources ?? this.resources,
+      );
 }
 
 /// Result of a lookup.
@@ -199,6 +208,7 @@ class OfflineDictionary {
     this._extras,
     this._phrasalForms,
     this._exampleStore,
+    this._resources,
   ]);
 
   static Future<OfflineDictionary>? _instanceFuture;
@@ -208,6 +218,11 @@ class OfflineDictionary {
   final _LineIndex? _extras;
   final _LineIndex? _phrasalForms;
   final DictExampleStore? _exampleStore;
+
+  /// Practice resources, loaded in the background after the TSV indexes so
+  /// lookups are never blocked on the (compute-parsed) practice sets; set
+  /// once loading finishes, after which lookups carry resources.
+  WordResourcesIndex? _resources;
 
   /// Shared dictionary for this isolate/engine, loaded from [rootBundle] once.
   static Future<OfflineDictionary> instance() {
@@ -233,13 +248,31 @@ class OfflineDictionary {
     final formsData = await bundle.load(_formsAsset);
     final extrasIndex = await _tryLoadIndex(bundle, _extrasAsset);
     final phrasalFormsIndex = await _tryLoadIndex(bundle, _phrasalFormsAsset);
-    return OfflineDictionary._(
+    final dictionary = OfflineDictionary._(
       _LineIndex(_bytesOf(entriesData)),
       _LineIndex(_bytesOf(formsData)),
       extrasIndex,
       phrasalFormsIndex,
       DictExampleStore.instance,
     );
+    // Resources load in the background (the phrase/irregular sets parse via
+    // compute); lookups start carrying them once this completes.
+    unawaited(
+      _tryLoadResources(bundle).then((resources) {
+        if (resources != null) dictionary._resources = resources;
+      }),
+    );
+    return dictionary;
+  }
+
+  static Future<WordResourcesIndex?> _tryLoadResources(
+    AssetBundle bundle,
+  ) async {
+    try {
+      return await loadWordResourcesIndex(bundle: bundle);
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<_LineIndex?> _tryLoadIndex(
@@ -263,6 +296,7 @@ class OfflineDictionary {
     String extrasTsv = '',
     String phrasalFormsTsv = '',
     DictExampleStore? exampleStore,
+    WordResourcesIndex? resources,
   }) {
     return OfflineDictionary._(
       _LineIndex(Uint8List.fromList(utf8.encode(entriesTsv))),
@@ -274,6 +308,7 @@ class OfflineDictionary {
           ? null
           : _LineIndex(Uint8List.fromList(utf8.encode(phrasalFormsTsv))),
       exampleStore ?? DictExampleStore.instance,
+      resources,
     );
   }
 
@@ -363,45 +398,55 @@ class OfflineDictionary {
     final extras = _extrasOf(key);
     final stored =
         _exampleStore?.examplesFor(entry.word) ?? const <DictExample>[];
+    String dedupeKey(DictExample e) => e.en.trim().toLowerCase();
+    final DictEntry result;
     if (stored.isEmpty) {
-      return (extras == null || extras.isEmpty)
+      result = (extras == null || extras.isEmpty)
           ? entry
           : entry.copyWith(extras: extras);
-    }
-    String dedupeKey(DictExample e) => e.en.trim().toLowerCase();
-    if (extras != null && !extras.isEmpty) {
+    } else if (extras != null && !extras.isEmpty) {
       final seen = <String>{for (final e in extras.examples) dedupeKey(e)};
       final merged = <DictExample>[...extras.examples];
       for (final e in stored) {
         if (seen.add(dedupeKey(e))) merged.add(e);
       }
-      if (merged.length == extras.examples.length) {
-        return entry.copyWith(extras: extras);
-      }
-      return entry.copyWith(extras: extras.copyWith(examples: merged));
+      result = merged.length == extras.examples.length
+          ? entry.copyWith(extras: extras)
+          : entry.copyWith(extras: extras.copyWith(examples: merged));
+    } else {
+      final seen = <String>{};
+      final deduped = <DictExample>[
+        for (final e in stored)
+          if (seen.add(dedupeKey(e))) e,
+      ];
+      result = entry.copyWith(
+        extras: (extras ?? const DictExtras()).copyWith(examples: deduped),
+      );
     }
-    final seen = <String>{};
-    final deduped = <DictExample>[
-      for (final e in stored)
-        if (seen.add(dedupeKey(e))) e,
-    ];
-    return entry.copyWith(
-      extras: (extras ?? const DictExtras()).copyWith(examples: deduped),
-    );
+    return _withResources(result);
+  }
+
+  /// Attaches the practice-module resources for [entry]'s headword.
+  DictEntry _withResources(DictEntry entry) {
+    final resources = _resources?.forWord(entry.word);
+    if (resources == null || resources.isEmpty) return entry;
+    return entry.copyWith(resources: resources);
   }
 
   DictEntry? _syntheticPhrasalEntry(String lemma, DictExtras? extras) {
     if (extras == null || extras.phrasalMeaning.isEmpty) return null;
-    return DictEntry(
-      word: lemma,
-      phonetic: '',
-      senses: [DictSense(pos: 'phr. v.', meaning: extras.phrasalMeaning)],
-      tags: const [],
-      collins: 0,
-      oxford3000: false,
-      rank: 0,
-      forms: const {},
-      extras: extras,
+    return _withResources(
+      DictEntry(
+        word: lemma,
+        phonetic: '',
+        senses: [DictSense(pos: 'phr. v.', meaning: extras.phrasalMeaning)],
+        tags: const [],
+        collins: 0,
+        oxford3000: false,
+        rank: 0,
+        forms: const {},
+        extras: extras,
+      ),
     );
   }
 

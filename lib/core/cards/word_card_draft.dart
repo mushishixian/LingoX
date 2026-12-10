@@ -1,4 +1,5 @@
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/dictionary/word_resources.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -123,7 +124,9 @@ Future<WordCardAddResult> addWordCard(
 /// phonetic (+ inflection note, + countability for nouns) → senses
 /// (dictionary bullets preferred, then AI senses, then [fallbackMeaning]
 /// unless [preferFallbackMeaning] puts the caller's meaning first) →
-/// confusables line → [headerBackLines] → examples (context, then AI,
+/// confusables line (+ the 易混词 group's tip/note, irregular forms and an
+/// exact-phrase meaning from the word's practice resources) →
+/// [headerBackLines] → examples (context, then AI,
 /// then caller [examples], then dictionary examples incl. the phrasal
 /// fallback; de-duplicated by English text, at most [maxExamples]) →
 /// mnemonics → note → [extraBackLines].
@@ -172,6 +175,35 @@ WordCardDraft buildWordCardDraft({
   final confusablesLine = extras == null || extras.confusables.isEmpty
       ? null
       : '易混淆：${extras.confusables.take(3).map((c) => c.displayHint.isEmpty ? c.word : '${c.word} (${c.displayHint})').join(' · ')}';
+  // Practice resources attached to the entry (see WordResourcesIndex).
+  final resources = entry?.resources;
+  final confusableGroup =
+      (resources == null || resources.confusableGroups.isEmpty)
+      ? null
+      : resources.confusableGroups.first;
+  final confusableGroupLine = confusableGroup == null
+      ? null
+      : confusableGroup.tip.isNotEmpty
+      ? '易混辨析（${confusableGroup.title}）：${confusableGroup.tip}'
+      : confusableGroup.note.isEmpty
+      ? null
+      : '易混辨析（${confusableGroup.title}）：${confusableGroup.note.first}';
+  final irregular = resources?.irregular;
+  final irregularLine =
+      irregular == null ||
+          (irregular.pastForms.isEmpty && irregular.participleForms.isEmpty)
+      ? null
+      : '过去式 ${irregular.pastForms.join('/')}；过去分词 ${irregular.participleForms.join('/')}';
+  String? phraseLine;
+  if (resources != null && entry != null) {
+    for (final p in resources.phrases) {
+      if (wordResourceKey(p.phrase) == wordResourceKey(entry.word)) {
+        final meaning = p.meaningZh.isNotEmpty ? p.meaningZh : p.meaningEn;
+        if (meaning.isNotEmpty) phraseLine = '短语义：${p.phrase} = $meaning';
+        break;
+      }
+    }
+  }
 
   final meaning = fallbackMeaning?.trim();
   final meaningBlock = (meaning == null || meaning.isEmpty) ? null : meaning;
@@ -228,6 +260,9 @@ WordCardDraft buildWordCardDraft({
     // already went in above; only the structured senses follow it.
     meaningFirst ? structuredSenses : sensesBlock,
     confusablesLine,
+    confusableGroupLine,
+    irregularLine,
+    phraseLine,
     headerBlock,
     ...exampleBlocks,
     mnemonicsBlock,

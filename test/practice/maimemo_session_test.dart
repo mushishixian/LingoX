@@ -6,6 +6,10 @@ import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 MaiMemoWordEntry _w(String spelling, [String? response]) =>
     MaiMemoWordEntry(spelling: spelling, response: response);
 
+/// A today-queue word 墨墨 has not finished yet.
+MaiMemoWordEntry _due(String spelling, [String? response]) =>
+    MaiMemoWordEntry(spelling: spelling, response: response, isFinished: false);
+
 List<String> _spellings(MaiMemoReviewSession s) {
   final out = <String>[];
   while (true) {
@@ -37,6 +41,20 @@ void main() {
       expect(order[5], 'unknown1');
       expect(session.isFinished, isTrue);
       expect(session.completedDistinct, 6);
+    });
+
+    test('today unfinished words come before finished weak words', () {
+      final session = MaiMemoReviewSession([
+        _w('familiar1', 'FAMILIAR'),
+        _w('forget1', 'FORGET'),
+        _due('due1'),
+        _due('due2', 'FORGET'),
+      ], random: Random(7));
+
+      final order = _spellings(session);
+      expect(order.sublist(0, 2).toSet(), {'due1', 'due2'});
+      expect(order[2], 'forget1');
+      expect(order[3], 'familiar1');
     });
 
     test('familiar rating leaves the round immediately', () {

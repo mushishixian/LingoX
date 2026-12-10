@@ -180,18 +180,62 @@ def _parse_confusion_file(
     return mapping
 
 
-def load_confusables(oxford5k_words: set[str]) -> dict[str, str]:
+def _load_homophone_pairs(
+    dict_keys: set[str],
+) -> dict[str, list[str]]:
+    """Homophone pairs/groups (Wiktionary-derived sts10 list + the curated
+    pimentel list), kept only when both words are dictionary headwords."""
+    mapping: dict[str, list[str]] = {}
+
+    def add(a: str, b: str) -> None:
+        if not a or not b or a == b:
+            return
+        if a not in dict_keys or b not in dict_keys:
+            return
+        lst = mapping.setdefault(a, [])
+        if b not in lst:
+            lst.append(b)
+
+    def clean(w: str) -> str:
+        w = w.strip().lower()
+        return w if w.replace("'", "").isalpha() else ""
+
+    pairs_path = WORDLISTS / "01_confusing_words/homophones_sts10_pairs.txt"
+    if pairs_path.exists():
+        with pairs_path.open("r", encoding="utf-8") as f:
+            for raw in f:
+                parts = [clean(p) for p in raw.strip().split(",")]
+                if len(parts) >= 2 and parts[0] and parts[1]:
+                    add(parts[0], parts[1])
+                    add(parts[1], parts[0])
+
+    groups_path = WORDLISTS / "01_confusing_words/homophones_pimentel.csv"
+    if groups_path.exists():
+        with groups_path.open("r", encoding="utf-8") as f:
+            for raw in f:
+                words = [clean(p) for p in raw.strip().split(",")]
+                words = [w for w in words if w]
+                for a in words:
+                    for b in words:
+                        add(a, b)
+    return mapping
+
+
+def load_confusables(
+    ext_filter_words: set[str], dict_keys: set[str]
+) -> dict[str, str]:
     defs = load_word_definitions()
     core = _parse_confusion_file(WORDLISTS / "01_confusing_words/confusion_sets.txt")
+    homo = _load_homophone_pairs(dict_keys)
     ext = _parse_confusion_file(
         WORDLISTS / "01_confusing_words/confusion_sets_extended.txt",
-        filter_set=oxford5k_words,
+        filter_set=ext_filter_words,
     )
     out: dict[str, str] = {}
-    all_keys = set(core.keys()) | set(ext.keys())
+    all_keys = set(core.keys()) | set(homo.keys()) | set(ext.keys())
     for k in all_keys:
         merged: list[str] = []
-        for candidate in core.get(k, []) + ext.get(k, []):
+        for candidate in core.get(k, []) + homo.get(k, []) + ext.get(k, []):
             if candidate not in merged:
                 merged.append(candidate)
             if len(merged) >= 3:
@@ -419,7 +463,7 @@ def main() -> None:
     oxford5k_words: set[str] = set()
     cefr = load_cefr(oxford5k_words)
     variants = load_variants()
-    confusables = load_confusables(oxford5k_words)
+    confusables = load_confusables(top_20k | oxford5k_words, ecdict_keys)
     collocations, synonyms, antonyms = load_oxford3000_extras()
     families = load_word_families(ecdict_keys, inflection_pairs)
     forms = load_example_forms()

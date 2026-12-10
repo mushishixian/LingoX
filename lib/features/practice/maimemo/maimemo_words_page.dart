@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
@@ -56,6 +59,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool _spellChecked = false;
   bool _spellCorrect = false;
   OfflineDictionary? _dict;
+  bool _dictFailed = false;
+
+  /// AI meanings for words the offline dictionary misses (e.g. loanwords like
+  /// cheongsam), generated on demand and cached for this page session.
+  final Map<String, CaptureTranslation> _aiFallbacks = {};
+  final Map<String, Future<CaptureTranslation?>> _aiPending = {};
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
 
@@ -66,14 +75,25 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   int _triage = 0;
   int _sortMode = 0;
 
+  // 今日词筛选 (today source only): 0 = 全部今日 (incl. finished),
+  // 1 = 待复习 (unfinished in 墨墨 today), 2 = 今日错词 (忘记/模糊).
+  int _todayFilter = 0;
+
   bool _isParked(MaiMemoWordEntry w) => _parked.contains(w.parkKey);
 
   bool _isWeakWord(MaiMemoWordEntry w) =>
       w.response == 'FORGET' || w.response == 'VAGUE';
 
-  /// Words the current triage filter shows (today source: everything).
+  /// Words the current filter shows (today: _todayFilter, sticking: triage).
   List<MaiMemoWordEntry> get _visibleWords {
-    if (_isToday) return _words;
+    if (_isToday) {
+      return [
+        for (final w in _words)
+          if (_todayFilter == 0 ||
+              (_todayFilter == 1 ? !w.isFinished : _isWeakWord(w)))
+            w,
+      ];
+    }
     return [
       for (final w in _words)
         if (_triage == 2
@@ -92,6 +112,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     for (final w in _words)
       if (_isParked(w)) w,
   ].length;
+
+  int get _todayUnfinishedCount => _words.where((w) => !w.isFinished).length;
+
+  int get _todayMistakeCount => _words.where(_isWeakWord).length;
 
   /// List-tab ordering of the visible words.
   List<MaiMemoWordEntry> get _sortedVisible {
@@ -113,10 +137,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     visible.sort((a, b) {
       final primary = switch (_sortMode) {
         1 => b.studyCount.compareTo(a.studyCount),
-        2 =>
-          MaiMemoRating.responseRank(a.response).compareTo(
-            MaiMemoRating.responseRank(b.response),
-          ),
+        2 => MaiMemoRating.responseRank(
+          a.response,
+        ).compareTo(MaiMemoRating.responseRank(b.response)),
         _ => byNextDate(a, b),
       };
       if (primary != 0) return primary;
@@ -130,6 +153,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (value == _triage) return;
     setState(() {
       _triage = value;
+      _startSession(_visibleWords);
+    });
+  }
+
+  void _setTodayFilter(int value) {
+    if (value == _todayFilter) return;
+    setState(() {
+      _todayFilter = value;
       _startSession(_visibleWords);
     });
   }
@@ -159,6 +190,24 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         chip('全部', unparked, 0),
         chip('只练弱词', _weakCount, 1),
         chip('停车场', _parkedCount, 2),
+      ],
+    );
+  }
+
+  /// 全部今日 / 待复习 / 今日错词 chips (today source only).
+  Widget _todayFilterBar() {
+    Widget chip(String label, int count, int value) => LxChip(
+      label: label,
+      count: count,
+      selected: _todayFilter == value,
+      onTap: () => _setTodayFilter(value),
+    );
+    return LxChipBar(
+      padding: EdgeInsets.zero,
+      children: [
+        chip('全部今日', _words.length, 0),
+        chip('待复习', _todayUnfinishedCount, 1),
+        chip('今日错词', _todayMistakeCount, 2),
       ],
     );
   }
@@ -196,7 +245,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!mounted) return;
       setState(() => _dict = dict);
     } catch (_) {
-      // No dictionary: lookups simply miss.
+      // No dictionary: lookups miss and the AI fallback takes over.
+      if (!mounted) return;
+      setState(() => _dictFailed = true);
     }
   }
 
@@ -207,6 +258,47 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (mounted) setState(() => _dict = dict);
     return dict;
   }
+
+  String _aiKey(String word) => word.trim().toLowerCase();
+
+  /// AI meaning for a word the offline dictionary misses, generated once per
+  /// page session via the capture-translate request and cached. Returns null
+  /// when AI is unconfigured or generation fails.
+  Future<CaptureTranslation?> _ensureAiMeaning(String word) {
+    final key = _aiKey(word);
+    final cached = _aiFallbacks[key];
+    if (cached != null) return Future.value(cached);
+    final pending = _aiPending[key];
+    if (pending != null) return pending;
+    final future = () async {
+      try {
+        final result = await widget.controller.aiClient.captureTranslate(
+          settings: widget.controller.settings,
+          text: word,
+          target: 'zh',
+        );
+        if (result != null &&
+            (result.senses.isNotEmpty ||
+                result.translation.trim().isNotEmpty)) {
+          _aiFallbacks[key] = result;
+          return result;
+        }
+      } catch (_) {
+        // Falls through to null.
+      }
+      return null;
+    }();
+    _aiPending[key] = future;
+    unawaited(future.whenComplete(() => _aiPending.remove(key)));
+    return future;
+  }
+
+  /// The 词典未收录 fallback shown in review and in the word sheet.
+  Widget _aiFallbackFor(String spelling) => _AiMeaningFallback(
+    spelling: spelling,
+    load: _ensureAiMeaning,
+    cached: _aiFallbacks[_aiKey(spelling)],
+  );
 
   Future<void> _load({bool refresh = false}) async {
     if (!mounted) return;
@@ -242,22 +334,49 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
+  /// Today's planned 墨墨 queue (finished and unfinished), in 墨墨 order,
+  /// de-duplicated by spelling. The due pool can exceed today's plan (the
+  /// daily cap in 墨墨 settings, reported as progress `total`); only the
+  /// first `total` words are today's plan and the overflow rolls to later
+  /// days, so the list is sliced to `total` (falling back to the whole due
+  /// pool when progress is unavailable or zero). The filter chips narrow
+  /// the plan; 顽固词 live on the separate sticking source.
   Future<List<MaiMemoWordEntry>> _loadToday() async {
+    var planTotal = 0;
+    try {
+      planTotal = (await widget.controller.maimemoClient.getStudyProgress(
+        widget.controller.settings,
+      )).total;
+    } catch (_) {
+      // No progress: fall back to the whole due pool below.
+    }
     final items = await widget.controller.maimemoClient.getTodayItems(
       widget.controller.settings,
       limit: 1000,
       onlyUnfinished: false,
     );
-    return [
-      for (final item in maimemoMistakes(items))
-        MaiMemoWordEntry(
-          spelling: item.spelling,
-          response: item.firstResponse,
-          meta: '',
-          vocId: item.vocId,
-        ),
+    final sorted = [...items]..sort((a, b) => a.order.compareTo(b.order));
+    final seen = <String>{};
+    final entries = [
+      for (final item in sorted)
+        if (seen.add(item.spelling.trim().toLowerCase()))
+          MaiMemoWordEntry(
+            spelling: item.spelling,
+            response: item.firstResponse,
+            meta: _todayMeta(item),
+            vocId: item.vocId,
+            isNew: item.isNew,
+            isFinished: item.isFinished,
+          ),
     ];
+    return (planTotal > 0 && entries.length > planTotal)
+        ? entries.sublist(0, planTotal)
+        : entries;
   }
+
+  /// Muted status suffix for a today word: 新词 and/or 未完成.
+  String _todayMeta(MaiMemoTodayItem item) =>
+      [if (item.isNew) '新词', if (!item.isFinished) '未完成'].join(' · ');
 
   Future<List<MaiMemoWordEntry>> _loadSticking() async {
     final records = await widget.controller.repository
@@ -305,17 +424,34 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   /// Adds [word] as a card and returns the toast title for the outcome.
+  /// When the offline dictionary misses the word, an AI-generated meaning
+  /// (cached for the session) is used to build the card instead.
   Future<String> _addWordCard(String word) async {
     final dict = await _ensureDict();
-    final result = await addMaiMemoMistakeCards(
-      widget.controller.repository,
-      dict,
-      [word],
+    if (dict.lookup(word) != null) {
+      final result = await addMaiMemoMistakeCards(
+        widget.controller.repository,
+        dict,
+        [word],
+      );
+      widget.controller.notifyCardsChanged();
+      if (result.added > 0) return '已加入卡片';
+      if (result.skipped > 0) return '卡片已存在';
+      return '词典未收录';
+    }
+    final ai = await _ensureAiMeaning(word);
+    if (ai == null) return '词典未收录';
+    final draft = buildWordCardDraft(
+      front: word,
+      ai: ai,
+      fallbackMeaning: ai.senses.isEmpty ? ai.translation : null,
+      source: 'maimemo',
+      sourceLabel: '墨墨错词',
+      tags: const [kMaiMemoMistakeTag],
     );
+    final added = await addWordCard(widget.controller.repository, draft);
     widget.controller.notifyCardsChanged();
-    if (result.added > 0) return '已加入卡片';
-    if (result.skipped > 0) return '卡片已存在';
-    return '词典未收录';
+    return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
   }
 
   Future<void> _addCardFromReview(String word) async {
@@ -419,10 +555,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   Widget _buildEmpty(BuildContext context) {
     if (_isToday) {
-      return const LxEmptyState(
-        icon: FIcons.bookOpenCheck,
-        title: '今天还没有忘记或模糊的单词',
-      );
+      return const LxEmptyState(icon: FIcons.bookOpenCheck, title: '今天没有要复习的词');
     }
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
@@ -553,8 +686,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                                     ? '听发音，拼出这个词'
                                     : word.spelling,
                                 style: typography.sm.copyWith(
-                                  fontSize:
-                                      _dictation && !_spellChecked ? 18 : 30,
+                                  fontSize: _dictation && !_spellChecked
+                                      ? 18
+                                      : 30,
                                   fontWeight: FontWeight.w700,
                                   color: _dictation && !_spellChecked
                                       ? lx.textMuted
@@ -626,7 +760,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     ),
                     const SizedBox(height: LxSpace.md),
                   ],
-                  if (_dict == null)
+                  if (_dict == null && !_dictFailed)
                     Text(
                       '正在加载词典…',
                       style: typography.sm.copyWith(
@@ -635,13 +769,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     )
                   else if (lookup == null)
-                    Text(
-                      '词典未收录',
-                      style: typography.sm.copyWith(
-                        fontSize: 13,
-                        color: lx.textMuted,
-                      ),
-                    )
+                    _aiFallbackFor(word.spelling)
                   else
                     DictEntryView(lookup),
                 ],
@@ -699,6 +827,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (!finished && _isToday) ...[
+                    _todayFilterBar(),
+                    const SizedBox(height: LxSpace.md),
+                  ],
                   if (!finished && !_isToday) ...[
                     _triageBar(),
                     const SizedBox(height: LxSpace.md),
@@ -767,10 +899,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             SizedBox(
               height: 48,
               width: double.infinity,
-              child: FButton(
-                onPress: _retryWeak,
-                child: Text('重练没掌握的（$weak）'),
-              ),
+              child: FButton(onPress: _retryWeak, child: Text('重练没掌握的（$weak）')),
             ),
             const SizedBox(height: LxSpace.md),
           ],
@@ -824,6 +953,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 ],
               ),
             ),
+            if (_isToday)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: _todayFilterBar(),
+              ),
             if (!_isToday) ...[
               Padding(
                 padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
@@ -856,9 +990,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               Padding(
                 padding: EdgeInsets.fromLTRB(pad, 24, pad, pad),
                 child: Text(
-                  _triage == 2
-                      ? '停车场是空的。在列表里打开单词可以停放。'
-                      : '没有符合筛选的单词。',
+                  _triage == 2 ? '停车场是空的。在列表里打开单词可以停放。' : '没有符合筛选的单词。',
                   textAlign: TextAlign.center,
                   style: typography.sm.copyWith(
                     fontSize: 13,
@@ -873,90 +1005,90 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   itemCount: visible.length,
                   itemBuilder: (context, i) {
                     final word = visible[i];
-                  final lookup = _dict?.lookup(word.spelling);
-                  final senses = lookup == null
-                      ? ''
-                      : dictSensesText(lookup.entry, max: 2);
-                  final pill = _pillFor(context, word);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: LxSpace.sm),
-                    child: LxCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      onTap: () => unawaited(_openWord(word)),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              word.spelling,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.sm.copyWith(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: _isParked(word)
-                                    ? lx.textMuted
-                                    : lx.text,
+                    final lookup = _dict?.lookup(word.spelling);
+                    final senses = lookup == null
+                        ? ''
+                        : dictSensesText(lookup.entry, max: 2);
+                    final pill = _pillFor(context, word);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: LxSpace.sm),
+                      child: LxCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        onTap: () => unawaited(_openWord(word)),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 160),
+                              child: Text(
+                                word.spelling,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: typography.sm.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: _isParked(word)
+                                      ? lx.textMuted
+                                      : lx.text,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: LxSpace.xs),
-                          LxSpeakButton(
-                            text: word.spelling,
-                            id: 'maimemo:${word.spelling}',
-                          ),
-                          const SizedBox(width: LxSpace.sm),
-                          Expanded(
-                            child: Text(
-                              senses,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.sm.copyWith(
-                                fontSize: 13,
-                                color: lx.textMuted,
+                            const SizedBox(width: LxSpace.xs),
+                            LxSpeakButton(
+                              text: word.spelling,
+                              id: 'maimemo:${word.spelling}',
+                            ),
+                            const SizedBox(width: LxSpace.sm),
+                            Expanded(
+                              child: Text(
+                                senses,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: typography.sm.copyWith(
+                                  fontSize: 13,
+                                  color: lx.textMuted,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: LxSpace.sm),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (_isParked(word)) ...[
-                                Text(
-                                  '停车场',
-                                  style: typography.xs.copyWith(
-                                    fontSize: 12,
-                                    color: lx.textMuted,
+                            const SizedBox(width: LxSpace.sm),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                if (_isParked(word)) ...[
+                                  Text(
+                                    '停车场',
+                                    style: typography.xs.copyWith(
+                                      fontSize: 12,
+                                      color: lx.textMuted,
+                                    ),
                                   ),
-                                ),
-                                if (pill != null || word.meta.isNotEmpty)
-                                  const SizedBox(height: 2),
-                              ],
-                              if (pill case final p?) p,
-                              if (word.meta.isNotEmpty) ...[
-                                if (pill != null) const SizedBox(height: 2),
-                                Text(
-                                  word.meta,
-                                  style: typography.sm.copyWith(
-                                    fontSize: 12,
-                                    color: lx.textMuted,
+                                  if (pill != null || word.meta.isNotEmpty)
+                                    const SizedBox(height: 2),
+                                ],
+                                if (pill case final p?) p,
+                                if (word.meta.isNotEmpty) ...[
+                                  if (pill != null) const SizedBox(height: 2),
+                                  Text(
+                                    word.meta,
+                                    style: typography.sm.copyWith(
+                                      fontSize: 12,
+                                      color: lx.textMuted,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
-            ),
           ],
         ),
       ),
@@ -979,21 +1111,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         var parking = false;
         return StatefulBuilder(
           builder: (ctx, setSheet) {
-            final lx = LxColors.of(ctx);
-            final typography = ctx.theme.typography;
             final lookup = _dict?.lookup(word.spelling);
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (lookup == null)
-                  Text(
-                    '词典未收录',
-                    style: typography.sm.copyWith(
-                      fontSize: 13,
-                      color: lx.textMuted,
-                    ),
-                  )
+                  _aiFallbackFor(word.spelling)
                 else
                   DictEntryView(lookup),
                 const SizedBox(height: LxSpace.lg),
@@ -1051,9 +1175,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                               Navigator.of(sheetContext).pop();
                               showFToast(
                                 context: context,
-                                title: Text(
-                                  parked ? '已停放这个词' : '已取消停放',
-                                ),
+                                title: Text(parked ? '已停放这个词' : '已取消停放'),
                                 description: Text(
                                   parked ? '已移入停车场，不再参与练习' : '已恢复参与练习',
                                 ),
@@ -1102,6 +1224,151 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           color: fg,
         ),
       ),
+    );
+  }
+}
+
+/// Shown in place of the dictionary entry when the offline dictionary misses
+/// a word: a manual "AI 补释义" request (never automatic, so a stray queue
+/// word costs nothing), then the generated senses/example. State is local so
+/// it refreshes inside sheets as well as in the review card.
+class _AiMeaningFallback extends StatefulWidget {
+  const _AiMeaningFallback({
+    required this.spelling,
+    required this.load,
+    this.cached,
+  });
+
+  final String spelling;
+  final Future<CaptureTranslation?> Function(String spelling) load;
+  final CaptureTranslation? cached;
+
+  @override
+  State<_AiMeaningFallback> createState() => _AiMeaningFallbackState();
+}
+
+class _AiMeaningFallbackState extends State<_AiMeaningFallback> {
+  CaptureTranslation? _result;
+  bool _loading = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _result = widget.cached;
+  }
+
+  void _generate() {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    unawaited(
+      widget.load(widget.spelling).then((result) {
+        if (!mounted) return;
+        setState(() {
+          _loading = false;
+          _result = result;
+          _failed = result == null;
+        });
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final muted = typography.sm.copyWith(fontSize: 13, color: lx.textMuted);
+
+    final result = _result;
+    if (result != null) {
+      final phonetic = result.phonetic.trim();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'AI 释义',
+            style: typography.sm.copyWith(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: lx.textMuted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (phonetic.isNotEmpty)
+            Text(
+              phonetic.startsWith('/') ? phonetic : '/$phonetic/',
+              style: muted,
+            ),
+          for (final sense in result.senses)
+            Text(
+              [sense.pos, sense.meaning].where((s) => s.isNotEmpty).join(' '),
+              style: typography.sm.copyWith(
+                fontSize: 14,
+                color: lx.text,
+                height: 1.5,
+              ),
+            ),
+          if (result.senses.isEmpty && result.translation.trim().isNotEmpty)
+            Text(
+              result.translation.trim(),
+              style: typography.sm.copyWith(
+                fontSize: 14,
+                color: lx.text,
+                height: 1.5,
+              ),
+            ),
+          if (result.exampleEn.trim().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              result.exampleEn.trim(),
+              style: typography.sm.copyWith(
+                fontSize: 13,
+                color: lx.text,
+                height: 1.45,
+              ),
+            ),
+            if (result.exampleZh.trim().isNotEmpty)
+              Text(result.exampleZh.trim(), style: muted),
+          ],
+          if (result.note.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(result.note.trim(), style: muted),
+          ],
+        ],
+      );
+    }
+
+    if (_loading) {
+      return Row(
+        children: [
+          const FCircularProgress(size: FCircularProgressSizeVariant.sm),
+          const SizedBox(width: LxSpace.sm),
+          Text('AI 正在补这个词的释义…', style: muted),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('词典未收录', style: muted),
+        const SizedBox(height: LxSpace.sm),
+        SizedBox(
+          height: 40,
+          child: FButton(
+            variant: FButtonVariant.outline,
+            onPress: _generate,
+            child: const Text('AI 补释义'),
+          ),
+        ),
+        if (_failed) ...[
+          const SizedBox(height: LxSpace.sm),
+          Text('这次没生成出来，检查 AI 设置后可以再试。', style: muted),
+        ],
+      ],
     );
   }
 }

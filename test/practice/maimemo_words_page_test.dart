@@ -13,6 +13,7 @@ import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -29,10 +30,38 @@ class _MissingBundle extends AssetBundle {
       throw Exception('missing: $key');
 }
 
+/// Canned AI meanings for the dictionary-miss fallback.
+class _FakeAiClient extends AiClient {
+  @override
+  Future<CaptureTranslation?> captureTranslate({
+    required AppSettings settings,
+    required String text,
+    String target = 'auto',
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
+  }) async => CaptureTranslation(
+    source: text,
+    sourceLang: 'en',
+    translation: '旗袍',
+    isTerm: true,
+    phonetic: 'tʃɒŋˈsɑːm',
+    senses: const [CaptureSense(pos: 'n.', meaning: '旗袍')],
+    exampleEn: 'She wore a cheongsam.',
+    exampleZh: '她穿着旗袍。',
+  );
+}
+
 class _FakeMaiMemoClient extends MaiMemoClient {
-  _FakeMaiMemoClient(this._items);
+  _FakeMaiMemoClient(this._items, {this.planTotal = 1 << 30});
 
   final List<MaiMemoTodayItem> _items;
+
+  /// Today's planned quota; defaults to "no cap" (whole due pool).
+  final int planTotal;
+
+  @override
+  Future<MaiMemoStudyProgress> getStudyProgress(AppSettings settings) async =>
+      MaiMemoStudyProgress(finished: 0, total: planTotal, studyTimeMs: 0);
 
   @override
   Future<List<MaiMemoTodayItem>> getTodayItems(
@@ -42,15 +71,20 @@ class _FakeMaiMemoClient extends MaiMemoClient {
   }) async => _items;
 }
 
-MaiMemoTodayItem _item(String spelling, String response, int order) =>
-    MaiMemoTodayItem(
-      vocId: 'voc-$spelling',
-      spelling: spelling,
-      order: order,
-      isNew: false,
-      isFinished: true,
-      firstResponse: response,
-    );
+MaiMemoTodayItem _item(
+  String spelling,
+  String? response,
+  int order, {
+  bool isNew = false,
+  bool isFinished = true,
+}) => MaiMemoTodayItem(
+  vocId: 'voc-$spelling',
+  spelling: spelling,
+  order: order,
+  isNew: isNew,
+  isFinished: isFinished,
+  firstResponse: response,
+);
 
 MaiMemoStudyRecord _record(
   String vocId,
@@ -72,6 +106,7 @@ Future<void> _pumpPage(
   required List<MaiMemoTodayItem> items,
   LocalFallbackRepository? repository,
   MaiMemoWordSource source = MaiMemoWordSource.today,
+  int? todayPlanTotal,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -79,7 +114,11 @@ Future<void> _pumpPage(
 
   final controller = AppController(
     repository: repository ?? LocalFallbackRepository.inMemory(),
-    maimemoClient: _FakeMaiMemoClient(items),
+    aiClient: _FakeAiClient(),
+    maimemoClient: _FakeMaiMemoClient(
+      items,
+      planTotal: todayPlanTotal ?? (1 << 30),
+    ),
   );
   await controller.initialize();
   await tester.pumpWidget(
@@ -249,9 +288,27 @@ void main() {
     final repo = LocalFallbackRepository.inMemory();
     await repo.init();
     await repo.replaceMaiMemoStickingWords([
-      _record('v1', 'abandon', studyCount: 30, lastResponse: 'FORGET', nextStudyDate: '2026-12-11T04:00:00+08:00'),
-      _record('v2', 'banana', studyCount: 5, lastResponse: 'FAMILIAR', nextStudyDate: '2026-12-10T04:00:00+08:00'),
-      _record('v3', 'cherry', studyCount: 40, lastResponse: 'VAGUE', nextStudyDate: '2026-12-12T04:00:00+08:00'),
+      _record(
+        'v1',
+        'abandon',
+        studyCount: 30,
+        lastResponse: 'FORGET',
+        nextStudyDate: '2026-12-11T04:00:00+08:00',
+      ),
+      _record(
+        'v2',
+        'banana',
+        studyCount: 5,
+        lastResponse: 'FAMILIAR',
+        nextStudyDate: '2026-12-10T04:00:00+08:00',
+      ),
+      _record(
+        'v3',
+        'cherry',
+        studyCount: 40,
+        lastResponse: 'VAGUE',
+        nextStudyDate: '2026-12-12T04:00:00+08:00',
+      ),
     ], fetchedAt: DateTime.utc(2026, 12, 9));
 
     await _pumpPage(
@@ -299,6 +356,94 @@ void main() {
     await _tapButton(tester, '取消停放');
     expect(find.text('停车场是空的。在列表里打开单词可以停放。'), findsOneWidget);
     expect(await repo.listMaiMemoParkedVocIds(), isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('today source: all daily words, filters narrow the round', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      items: [
+        _item('banana', 'FAMILIAR', 0),
+        _item('apple', null, 1, isNew: true, isFinished: false),
+        _item('cherry', 'FORGET', 2),
+      ],
+    );
+
+    // Default 全部今日： the unfinished due word leads the round even
+    // though a finished forgotten word is also in the queue.
+    expect(find.text('apple'), findsOneWidget);
+    expect(find.text('全部今日'), findsOneWidget);
+    expect(find.text('待复习'), findsOneWidget);
+    expect(find.text('今日错词'), findsOneWidget);
+
+    await _tapText(tester, '列表');
+    expect(find.text('apple'), findsOneWidget);
+    expect(find.text('banana'), findsOneWidget);
+    expect(find.text('cherry'), findsOneWidget);
+    expect(find.textContaining('新词 · 未完成'), findsOneWidget);
+
+    // 待复习 keeps only the unfinished word.
+    await _tapText(tester, '待复习');
+    expect(find.text('apple'), findsOneWidget);
+    expect(find.text('banana'), findsNothing);
+    expect(find.text('cherry'), findsNothing);
+
+    // 今日错词 keeps only today's forgotten word.
+    await _tapText(tester, '今日错词');
+    expect(find.text('cherry'), findsOneWidget);
+    expect(find.text('apple'), findsNothing);
+    expect(find.text('banana'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('today source slices the due pool to the daily plan total', (
+    tester,
+  ) async {
+    // 墨墨 reports a 2-word plan today; the due pool has a third word
+    // (cherry) that rolls to a later day and must not show up.
+    await _pumpPage(
+      tester,
+      items: [
+        _item('abandon', 'FAMILIAR', 0),
+        _item('banana', null, 1, isFinished: false),
+        _item('cherry', 'FORGET', 2),
+      ],
+      todayPlanTotal: 2,
+    );
+
+    expect(find.text('banana'), findsOneWidget);
+
+    await _tapText(tester, '列表');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.text('banana'), findsOneWidget);
+    expect(find.text('cherry'), findsNothing);
+    expect(find.textContaining('共 2 个'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dictionary miss: AI fallback fills in the meaning', (
+    tester,
+  ) async {
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+    );
+
+    await _tapText(tester, '显示释义');
+    // Wait for the offline dictionary load to settle on a miss.
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.text('词典未收录').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('词典未收录'), findsOneWidget);
+    expect(find.text('AI 补释义'), findsOneWidget);
+
+    await _tapText(tester, 'AI 补释义');
+    expect(find.text('AI 释义'), findsOneWidget);
+    expect(find.text('n. 旗袍'), findsOneWidget);
+    expect(find.text('She wore a cheongsam.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

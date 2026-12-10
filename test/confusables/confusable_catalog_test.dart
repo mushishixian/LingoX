@@ -51,6 +51,7 @@ void main() {
     expect(kConfusableSetAssets, [
       'assets/confusables/starter.json',
       'assets/confusables/languagetool.json',
+      'assets/confusables/lexkite.json',
     ]);
   });
 

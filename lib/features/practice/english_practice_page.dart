@@ -87,7 +87,7 @@ final _modules = <_PracticeModule>[
   _PracticeModule(
     id: 'maimemo-today',
     title: '墨墨单词',
-    description: '复习墨墨今天忘记或模糊的单词',
+    description: '练习墨墨每天要复习的单词',
     icon: FIcons.bookOpenCheck,
     visible: (c) => c.settings.maimemoConfigured,
     page: (c, onBack) => MaiMemoWordsPage(
@@ -236,17 +236,17 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
                   children: [
                     for (final module in _modules)
                       if (module.visible?.call(controller) ?? true)
-                      SizedBox(
-                        width: width,
-                        child: IntrinsicHeight(
-                          child: _ModuleCard(
-                            key: ValueKey('practice-module-${module.id}'),
-                            module: module,
-                            controller: controller,
-                            onTap: () => _open(module.id),
+                        SizedBox(
+                          width: width,
+                          child: IntrinsicHeight(
+                            child: _ModuleCard(
+                              key: ValueKey('practice-module-${module.id}'),
+                              module: module,
+                              controller: controller,
+                              onTap: () => _open(module.id),
+                            ),
                           ),
                         ),
-                      ),
                   ],
                 );
               },

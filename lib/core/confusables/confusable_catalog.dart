@@ -10,6 +10,7 @@ import 'package:lingox/core/models/confusable_models.dart';
 const kConfusableSetAssets = <String>[
   'assets/confusables/starter.json',
   'assets/confusables/languagetool.json',
+  'assets/confusables/lexkite.json',
 ];
 
 /// Parses one set (the JSON format is documented in

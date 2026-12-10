@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/dictionary/word_resources.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -295,6 +296,131 @@ class DictEntryView extends StatelessWidget {
                 ),
               ),
             ],
+          ],
+          if (!compact && entry.resources.confusableGroups.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '易混词',
+              style: style(12.5, lx.textMuted, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            for (
+              var i = 0;
+              i < entry.resources.confusableGroups.length && i < 2;
+              i++
+            ) ...[
+              if (i > 0) const SizedBox(height: 6),
+              _ConfusableGroupCard(
+                info: entry.resources.confusableGroups[i],
+              ),
+            ],
+          ],
+          if (!compact && entry.resources.phrases.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              '短语',
+              style: style(12.5, lx.textMuted, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            for (
+              var i = 0;
+              i < entry.resources.phrases.length && i < 3;
+              i++
+            ) ...[
+              if (i > 0) const SizedBox(height: 6),
+              Text(
+                [
+                  entry.resources.phrases[i].phrase,
+                  if (entry.resources.phrases[i].meaningZh.isNotEmpty)
+                    entry.resources.phrases[i].meaningZh
+                  else if (entry.resources.phrases[i].meaningEn.isNotEmpty)
+                    entry.resources.phrases[i].meaningEn,
+                ].join(' — '),
+                style: style(14, lx.text, height: 1.5),
+              ),
+              if (entry.resources.phrases[i].exampleEn.isNotEmpty)
+                Text(
+                  entry.resources.phrases[i].exampleEn,
+                  style: style(13, lx.textMuted, height: 1.45),
+                ),
+            ],
+          ],
+          if (!compact && entry.resources.irregular != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              '不规则动词',
+              style: style(12.5, lx.textMuted, weight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '过去式 ${entry.resources.irregular!.pastForms.join('/')} · '
+              '过去分词 ${entry.resources.irregular!.participleForms.join('/')}'
+              '${entry.resources.irregular!.pattern.isEmpty ? '' : '（${entry.resources.irregular!.pattern} 型）'}',
+              style: style(14, lx.text, height: 1.5),
+            ),
+            for (final ex in entry.resources.irregular!.examples.take(2)) ...[
+              const SizedBox(height: 2),
+              Text(
+                '${ex.formLabel}：${ex.en}',
+                style: style(13, lx.textMuted, height: 1.45),
+              ),
+              if (ex.zh.isNotEmpty)
+                Text(ex.zh, style: style(13, lx.textMuted, height: 1.45)),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One 易混词 group (from the practice sets) as a soft card: the group title,
+/// this word's meaning and example, the 辨析 notes and the memory tip.
+class _ConfusableGroupCard extends StatelessWidget {
+  final DictConfusableGroupInfo info;
+
+  const _ConfusableGroupCard({required this.info});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typo = context.theme.typography;
+
+    TextStyle t(double size, Color color, {FontWeight? weight}) =>
+        typo.sm.copyWith(fontSize: size, color: color, fontWeight: weight);
+
+    final meaningLine = [
+      if (info.pos.isNotEmpty) info.pos,
+      if (info.meaningZh.isNotEmpty) info.meaningZh,
+    ].join(' ');
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.sm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(info.title, style: t(14, lx.text, weight: FontWeight.w600)),
+          if (meaningLine.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(meaningLine, style: t(13, lx.text)),
+          ],
+          if (info.exampleEn.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(info.exampleEn, style: t(13, lx.textMuted)),
+            if (info.exampleZh.isNotEmpty)
+              Text(info.exampleZh, style: t(13, lx.textMuted)),
+          ],
+          for (final n in info.note) ...[
+            const SizedBox(height: 2),
+            Text('· $n', style: t(13, lx.text)),
+          ],
+          if (info.tip.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('助记：${info.tip}', style: t(13, lx.warning)),
           ],
         ],
       ),
