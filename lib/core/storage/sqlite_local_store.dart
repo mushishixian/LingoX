@@ -7,7 +7,7 @@ import 'local_store.dart';
 
 /// Schema version, kept in `PRAGMA user_version`. Each schema change appends
 /// one step to [_schemaSteps]; a database is brought up to date step by step.
-const kLocalDbSchemaVersion = 7;
+const kLocalDbSchemaVersion = 8;
 
 const _schemaSteps = <List<String>>[
   [
@@ -75,6 +75,11 @@ const _schemaSteps = <List<String>>[
         'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
         'json TEXT NOT NULL)',
   ],
+  [
+    'CREATE TABLE IF NOT EXISTS word_ai_info ('
+        'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
+        'json TEXT NOT NULL)',
+  ],
 ];
 
 /// Meta key holding the SHA-256 of the JSON file this database was migrated
@@ -139,6 +144,7 @@ const _rowTables = <String, _RowTable>{
   LocalCollection.grammarProgress: _RowTable('grammar_progress'),
   LocalCollection.maimemoSticking: _RowTable('maimemo_sticking'),
   LocalCollection.maimemoParked: _RowTable('maimemo_parked'),
+  LocalCollection.wordAiInfo: _RowTable('word_ai_info'),
 };
 
 String _afterBar(String composite) {

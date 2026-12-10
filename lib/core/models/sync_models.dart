@@ -16,6 +16,10 @@ abstract final class SyncEntityType {
   /// spelling fallback key), payload {'vocId': syncKey}.
   static const maimemoParked = 'maimemo_parked';
 
+  /// AI-generated word info (AI完善 categories + AI助记 mnemonics);
+  /// syncKey = normalized word, payload = AiWordInfo.toJson().
+  static const wordAiInfo = 'word_ai_info';
+
   static const ordered = <String>[
     settings,
     chatSession,
@@ -29,6 +33,7 @@ abstract final class SyncEntityType {
     grammarProgress,
     maimemoSticking,
     maimemoParked,
+    wordAiInfo,
   ];
 }
 

@@ -30,22 +30,32 @@ class _MissingBundle extends AssetBundle {
       throw Exception('missing: $key');
 }
 
-/// Canned AI meanings for the dictionary-miss fallback.
+/// Canned AI replies for the AI完善/AI助记 actions.
 class _FakeAiClient extends AiClient {
   @override
-  Future<CaptureTranslation?> captureTranslate({
+  Future<Map<String, dynamic>?> enrichWord({
     required AppSettings settings,
-    required String text,
-    String target = 'auto',
+    required String word,
+    String? meaningZhHint,
+  }) async => {
+    'phonetic': 'tʃɒŋˈsɑːm',
+    'senses': [
+      {'pos': 'n.', 'meaning': '旗袍'},
+    ],
+    'examples': [
+      {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
+    ],
+  };
+
+  @override
+  Future<AiMnemonicResult> generateMnemonic({
+    required AppSettings settings,
+    required String word,
+    required String meaningZh,
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
-  }) async => CaptureTranslation(
-    source: text,
-    sourceLang: 'en',
-    translation: '旗袍',
-    isTerm: true,
-    phonetic: 'tʃɒŋˈsɑːm',
-    senses: const [CaptureSense(pos: 'n.', meaning: '旗袍')],
+  }) async => const AiMnemonicResult(
+    mnemonic: '【场景故事】穿着旗袍的女士走过老街，记住 cheongsam。',
     exampleEn: 'She wore a cheongsam.',
     exampleZh: '她穿着旗袍。',
   );
@@ -121,6 +131,9 @@ Future<void> _pumpPage(
     ),
   );
   await controller.initialize();
+  await controller.updateSettings(
+    controller.settings.copyWith(aiApiKey: 'test-key'),
+  );
   await tester.pumpWidget(
     Localizations(
       locale: const Locale('zh'),
@@ -423,7 +436,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dictionary miss: AI fallback fills in the meaning', (
+  testWidgets('dictionary miss: AI enrich and mnemonic fill in the word', (
     tester,
   ) async {
     await _pumpPage(
@@ -438,12 +451,18 @@ void main() {
       if (find.text('词典未收录').evaluate().isNotEmpty) break;
     }
     expect(find.text('词典未收录'), findsOneWidget);
-    expect(find.text('AI 补释义'), findsOneWidget);
+    expect(find.text('AI 完善'), findsOneWidget);
+    expect(find.text('AI 助记'), findsWidgets);
 
-    await _tapText(tester, 'AI 补释义');
-    expect(find.text('AI 释义'), findsOneWidget);
+    // AI完善 generates the categories, badged as AI-sourced.
+    await _tapText(tester, 'AI 完善');
+    expect(find.text('AI 生成'), findsWidgets);
     expect(find.text('n. 旗袍'), findsOneWidget);
     expect(find.text('She wore a cheongsam.'), findsOneWidget);
+
+    // AI助记 is a separate action with its own stored list.
+    await _tapText(tester, 'AI 助记');
+    expect(find.textContaining('穿着旗袍的女士走过老街'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

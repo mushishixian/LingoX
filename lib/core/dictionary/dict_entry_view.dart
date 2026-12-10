@@ -1,8 +1,11 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/dictionary/word_resources.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -58,11 +61,32 @@ String dictCardBack(DictLookup lookup) => buildWordCardDraft(
 
 /// Dictionary entry: headword, phonetic, exam and frequency tags, inflection
 /// note, one row per sense and (when not [compact]) the inflected forms.
+///
+/// [aiInfo] is the stored AI-generated info for the word (AI完善 + AI助记),
+/// rendered with an AI badge so it stays distinct from dictionary data.
+/// [onAiEnrich]/[onAiMnemonic] show the AI完善/AI助记 buttons when given
+/// (callers that own an AI client and the repository); [aiBusyKind] marks
+/// which one is running ('enrich' or 'mnemonic'). [isSticking] marks a
+/// 墨墨顽固词 with a pill.
 class DictEntryView extends StatelessWidget {
   final DictLookup lookup;
   final bool compact;
+  final AiWordInfo? aiInfo;
+  final Future<void> Function()? onAiEnrich;
+  final Future<void> Function()? onAiMnemonic;
+  final String? aiBusyKind;
+  final bool isSticking;
 
-  const DictEntryView(this.lookup, {super.key, this.compact = false});
+  const DictEntryView(
+    this.lookup, {
+    super.key,
+    this.compact = false,
+    this.aiInfo,
+    this.onAiEnrich,
+    this.onAiMnemonic,
+    this.aiBusyKind,
+    this.isSticking = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +112,8 @@ class DictEntryView extends StatelessWidget {
     final isNoun = _hasNounSense(entry);
 
     final pills = <Widget>[
+      if (isSticking)
+        _DictPill(label: '墨墨顽固词', fg: lx.danger, bg: lx.dangerSoft),
       if (isNoun && extras?.countability == 'U')
         _DictPill(label: 'n. 不可数 [U]', fg: lx.danger, bg: lx.dangerSoft),
       if (isNoun && extras?.countability == 'CU')
@@ -368,8 +394,305 @@ class DictEntryView extends StatelessWidget {
                 Text(ex.zh, style: style(13, lx.textMuted, height: 1.45)),
             ],
           ],
+          if (!compact && aiInfo != null && !aiInfo!.isEmpty) ...[
+            const SizedBox(height: 12),
+            AiWordInfoSections(info: aiInfo!),
+          ],
+          if (!compact && (onAiEnrich != null || onAiMnemonic != null)) ...[
+            const SizedBox(height: 12),
+            AiWordActionRow(
+              onEnrich: onAiEnrich,
+              onMnemonic: onAiMnemonic,
+              busyKind: aiBusyKind,
+            ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// Stored AI-generated info (AI完善 categories + AI助记） rendered with an
+/// "AI 生成" badge on every block, so it stays visually distinct from the
+/// dictionary data above it.
+class AiWordInfoSections extends StatelessWidget {
+  final AiWordInfo info;
+
+  const AiWordInfoSections({super.key, required this.info});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typo = context.theme.typography;
+    final enrich = info.enrich;
+
+    TextStyle t(double size, Color color, {FontWeight? weight, double? h}) =>
+        typo.sm.copyWith(
+          fontSize: size,
+          color: color,
+          fontWeight: weight,
+          height: h,
+        );
+
+    List<String> strings(String key) {
+      final v = enrich[key];
+      if (v is! List) return const [];
+      return [
+        for (final e in v)
+          if (e.toString().trim().isNotEmpty) e.toString().trim(),
+      ];
+    }
+
+    List<Map<String, dynamic>> maps(String key) {
+      final v = enrich[key];
+      if (v is! List) return const [];
+      return [
+        for (final e in v)
+          if (e is Map) Map<String, dynamic>.from(e),
+      ];
+    }
+
+    String field(Map<String, dynamic> m, String k) =>
+        m[k]?.toString().trim() ?? '';
+
+    Widget header(String title) => Row(
+      children: [
+        Text(
+          title,
+          style: t(12.5, lx.textMuted, weight: FontWeight.w600),
+        ),
+        const SizedBox(width: 6),
+        _DictPill(label: 'AI 生成', fg: lx.accent, bg: lx.accentSoft),
+      ],
+    );
+
+    final blocks = <Widget>[];
+    void addBlock(Widget w) {
+      if (blocks.isNotEmpty) blocks.add(const SizedBox(height: 12));
+      blocks.add(w);
+    }
+
+    final phonetic = enrich['phonetic']?.toString().trim() ?? '';
+    final senses = maps('senses').where((m) => field(m, 'meaning').isNotEmpty);
+    if (phonetic.isNotEmpty || senses.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('释义'),
+            const SizedBox(height: 4),
+            if (phonetic.isNotEmpty)
+              Text(
+                phonetic.startsWith('/') ? phonetic : '/$phonetic/',
+                style: t(13, lx.textMuted),
+              ),
+            for (final s in senses)
+              Text(
+                [field(s, 'pos'), field(s, 'meaning')]
+                    .where((x) => x.isNotEmpty)
+                    .join(' '),
+                style: t(14, lx.text, h: 1.5),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final examples = maps('examples').where((m) => field(m, 'en').isNotEmpty);
+    if (examples.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('例句'),
+            const SizedBox(height: 4),
+            for (final ex in examples) ...[
+              Text(field(ex, 'en'), style: t(13, lx.text, h: 1.45)),
+              if (field(ex, 'zh').isNotEmpty)
+                Text(field(ex, 'zh'), style: t(13, lx.textMuted, h: 1.45)),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final relatedRows = <_ExtraRow>[
+      if (strings('collocations').isNotEmpty)
+        _ExtraRow('搭配', [
+          for (final w in strings('collocations'))
+            TextSpan(text: w, style: t(14, lx.text, h: 1.5)),
+        ]),
+      if (strings('synonyms').isNotEmpty)
+        _ExtraRow('近义', [
+          for (final w in strings('synonyms'))
+            TextSpan(text: w, style: t(14, lx.text, h: 1.5)),
+        ]),
+      if (strings('antonyms').isNotEmpty)
+        _ExtraRow('反义', [
+          for (final w in strings('antonyms'))
+            TextSpan(text: w, style: t(14, lx.text, h: 1.5)),
+        ]),
+      if (strings('family').isNotEmpty)
+        _ExtraRow('词族', [
+          for (final w in strings('family'))
+            TextSpan(text: w, style: t(14, lx.text, h: 1.5)),
+        ]),
+    ];
+    if (relatedRows.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('关联词'),
+            const SizedBox(height: 6),
+            _ExtraPanel(
+              labelStyle: t(12.5, lx.textMuted, weight: FontWeight.w600),
+              rows: relatedRows,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final confusables = maps('confusables').where(
+      (m) => field(m, 'word').isNotEmpty,
+    );
+    if (confusables.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('易混词'),
+            const SizedBox(height: 4),
+            Text(
+              confusables
+                  .map(
+                    (m) => field(m, 'meaningZh').isEmpty
+                        ? field(m, 'word')
+                        : '${field(m, 'word')}（${field(m, 'meaningZh')}）',
+                  )
+                  .join(' · '),
+              style: t(13, lx.warning, h: 1.45),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final phrases = maps('phrases').where((m) => field(m, 'phrase').isNotEmpty);
+    if (phrases.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('短语'),
+            const SizedBox(height: 4),
+            for (final p in phrases) ...[
+              Text(
+                [
+                  field(p, 'phrase'),
+                  if (field(p, 'meaningZh').isNotEmpty) field(p, 'meaningZh'),
+                ].join(' — '),
+                style: t(14, lx.text, h: 1.5),
+              ),
+              if (field(p, 'exampleEn').isNotEmpty)
+                Text(field(p, 'exampleEn'), style: t(13, lx.textMuted, h: 1.45)),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final irregularRaw = enrich['irregular'];
+    if (irregularRaw is Map) {
+      final past = [
+        for (final e in (irregularRaw['past'] as List? ?? const []))
+          if (e.toString().trim().isNotEmpty) e.toString().trim(),
+      ];
+      final participle = [
+        for (final e in (irregularRaw['participle'] as List? ?? const []))
+          if (e.toString().trim().isNotEmpty) e.toString().trim(),
+      ];
+      if (past.isNotEmpty && participle.isNotEmpty) {
+        addBlock(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              header('不规则动词'),
+              const SizedBox(height: 4),
+              Text(
+                '过去式 ${past.join('/')} · 过去分词 ${participle.join('/')}',
+                style: t(14, lx.text, h: 1.5),
+              ),
+            ],
+          ),
+        );
+      }
+    }
+
+    if (info.mnemonics.isNotEmpty) {
+      addBlock(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('AI 助记'),
+            const SizedBox(height: 4),
+            for (final m in info.mnemonics)
+              Text('· $m', style: t(14, lx.text, h: 1.5)),
+          ],
+        ),
+      );
+    }
+
+    if (blocks.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks,
+    );
+  }
+}
+
+/// The AI完善 / AI助记 buttons under the word detail. [busyKind] ('enrich'
+/// or 'mnemonic') disables both and spins the running one.
+class AiWordActionRow extends StatelessWidget {
+  final Future<void> Function()? onEnrich;
+  final Future<void> Function()? onMnemonic;
+  final String? busyKind;
+
+  const AiWordActionRow({
+    super.key,
+    this.onEnrich,
+    this.onMnemonic,
+    this.busyKind,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    Widget button(String label, String kind, Future<void> Function()? cb) =>
+        Expanded(
+          child: SizedBox(
+            height: 40,
+            child: FButton(
+              variant: FButtonVariant.outline,
+              onPress: (busyKind == null && cb != null)
+                  ? () => unawaited(cb())
+                  : null,
+              prefix: busyKind == kind
+                  ? const FCircularProgress(
+                      size: FCircularProgressSizeVariant.sm,
+                    )
+                  : null,
+              child: Text(label),
+            ),
+          ),
+        );
+
+    return Row(
+      children: [
+        if (onEnrich != null) button('AI 完善', 'enrich', onEnrich),
+        if (onEnrich != null && onMnemonic != null) const SizedBox(width: 8),
+        if (onMnemonic != null) button('AI 助记', 'mnemonic', onMnemonic),
+      ],
     );
   }
 }

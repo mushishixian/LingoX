@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
@@ -92,6 +93,17 @@ abstract class LingoRepository {
   /// cloud-synced via PocketBase (maimemo_parked) like the sticking list.
   Future<Set<String>> listMaiMemoParkedVocIds();
   Future<void> setMaiMemoParked(String vocId, bool parked);
+
+  // AI word info (AI完善 categories + AI助记 mnemonics) — cloud-synced via
+  // PocketBase (word_ai_info), keyed by the normalized word.
+  Future<AiWordInfo?> getAiWordInfo(String word);
+  Future<List<AiWordInfo>> listAiWordInfos();
+
+  /// Saves (replaces) the AI info for its word and syncs it.
+  Future<void> saveAiWordInfo(AiWordInfo info);
+
+  /// Deletes a word's AI info locally and syncs the deletion (tombstone).
+  Future<void> deleteAiWordInfo(String word);
 
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
@@ -238,6 +250,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<PracticeProgress> _grammarProgress = [];
   final List<MaiMemoStudyRecord> _maimemoSticking = [];
   final Set<String> _maimemoParked = {};
+  final Map<String, AiWordInfo> _aiWordInfo = {};
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -341,6 +354,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.maimemoParked: [
         for (final vocId in _maimemoParked) {'id': vocId},
       ],
+      LocalCollection.wordAiInfo: [
+        for (final info in _aiWordInfo.values) info.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -376,6 +392,7 @@ class LocalFallbackRepository implements LingoRepository {
     _grammarProgress.clear();
     _maimemoSticking.clear();
     _maimemoParked.clear();
+    _aiWordInfo.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -470,6 +487,21 @@ class LocalFallbackRepository implements LingoRepository {
             .map((r) => r['id']?.toString() ?? '')
             .where((id) => id.isNotEmpty),
       );
+    if (snap.collections.containsKey(LocalCollection.wordAiInfo)) {
+      try {
+        final parsed = [
+          for (final r in snap.rows(LocalCollection.wordAiInfo))
+            AiWordInfo.fromJson(r),
+        ];
+        _aiWordInfo
+          ..clear()
+          ..addEntries(
+            parsed
+                .where((i) => i.word.isNotEmpty)
+                .map((i) => MapEntry(i.word, i)),
+          );
+      } catch (_) {}
+    }
 
     _ankiDeletions
       ..clear()
@@ -931,6 +963,48 @@ class LocalFallbackRepository implements LingoRepository {
       _entityUpdatedAt.remove(comp);
       _tombstones[comp] = _nowIso();
     }
+    _saveAll();
+    _notifyMutation();
+  }
+
+  @override
+  Future<AiWordInfo?> getAiWordInfo(String word) async =>
+      _aiWordInfo[normalizeAiWordKey(word)];
+
+  @override
+  Future<List<AiWordInfo>> listAiWordInfos() async =>
+      List.unmodifiable(_aiWordInfo.values);
+
+  @override
+  Future<void> saveAiWordInfo(AiWordInfo info) async {
+    final key = normalizeAiWordKey(info.word);
+    if (key.isEmpty) return;
+    final stored = info.word == key
+        ? info
+        : AiWordInfo(
+            word: key,
+            enrich: info.enrich,
+            mnemonics: info.mnemonics,
+            updatedAt: info.updatedAt,
+          );
+    _aiWordInfo[key] = stored;
+    final comp = _composite(SyncEntityType.wordAiInfo, key);
+    _entityUpdatedAt[comp] = stored.updatedAt.isNotEmpty
+        ? stored.updatedAt
+        : _nowIso();
+    _tombstones.remove(comp);
+    _saveAll();
+    _notifyMutation();
+  }
+
+  @override
+  Future<void> deleteAiWordInfo(String word) async {
+    final key = normalizeAiWordKey(word);
+    if (key.isEmpty || !_aiWordInfo.containsKey(key)) return;
+    _aiWordInfo.remove(key);
+    final comp = _composite(SyncEntityType.wordAiInfo, key);
+    _entityUpdatedAt.remove(comp);
+    _tombstones[comp] = _nowIso();
     _saveAll();
     _notifyMutation();
   }
@@ -1602,6 +1676,25 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
+    for (final info in _aiWordInfo.values) {
+      final comp = _composite(SyncEntityType.wordAiInfo, info.word);
+      final ts =
+          _entityUpdatedAt[comp] ??=
+              info.updatedAt.isNotEmpty
+                  ? info.updatedAt
+                  : '1970-01-01T00:00:00.000Z';
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.wordAiInfo,
+          syncKey: info.word,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: info.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final entry in _tombstones.entries) {
       final sep = entry.key.indexOf('|');
       if (sep <= 0) continue;
@@ -1916,6 +2009,19 @@ class LocalFallbackRepository implements LingoRepository {
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
             pulled++;
+          case SyncEntityType.wordAiInfo:
+            final payload = {...item.payload};
+            if ((payload['word']?.toString() ?? '').isEmpty) {
+              payload['word'] = item.syncKey;
+            }
+            payload['id'] = item.syncKey;
+            final remote = AiWordInfo.fromJson(payload);
+            if (remote.word.isNotEmpty) {
+              _aiWordInfo[remote.word] = remote;
+              _entityUpdatedAt[comp] = item.clientUpdatedAt;
+              _tombstones.remove(comp);
+              pulled++;
+            }
         }
         _syncedVersions[comp] = item.clientUpdatedAt;
       }
@@ -1971,6 +2077,9 @@ class LocalFallbackRepository implements LingoRepository {
     }
     if (type == SyncEntityType.maimemoParked) {
       return _maimemoParked.remove(syncKey);
+    }
+    if (type == SyncEntityType.wordAiInfo) {
+      return _aiWordInfo.remove(normalizeAiWordKey(syncKey)) != null;
     }
     final localId = _findLocalIdBySyncKey(type, syncKey);
     if (localId == null) return false;

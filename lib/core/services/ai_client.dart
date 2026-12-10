@@ -1093,6 +1093,150 @@ class AiClient {
     );
   }
 
+  /// Generates the dictionary-detail categories for one word (AI完善):
+  /// phonetic, senses, examples, collocations, synonyms, antonyms, family,
+  /// confusables, phrases and irregular forms — deliberately no mnemonics
+  /// (those are the separate AI助记 action). Returns null when AI is not
+  /// configured or the reply cannot be used.
+  Future<Map<String, dynamic>?> enrichWord({
+    required AppSettings settings,
+    required String word,
+    String? meaningZhHint,
+  }) async {
+    if (!_canCallRemote(settings) || word.trim().isEmpty) return null;
+    final emitter = AiUpdateEmitter(null, textKey: 'wordInfo');
+    final hint = (meaningZhHint ?? '').trim();
+    final raw = await _chatCompletion(
+      settings: settings,
+      emitter: emitter,
+      temperature: 0.4,
+      maxTokens: 1600,
+      timeout: const Duration(seconds: 45),
+      messages: [
+        {
+          'role': 'system',
+          'content':
+              '你是一名面向中文母语者的英语词典编辑。根据给定英文单词补全词典信息，'
+              '只返回一个 JSON 对象，不要 Markdown 代码块，不要任何额外文字。'
+              '键固定为：phonetic（string 音标）、senses（array of {"pos":string,"meaning":string}，'
+              '义项用中文，最多5条）、examples（array of {"en":string,"zh":string}，最多2条）、'
+              'collocations（string 数组，最多5个）、synonyms（string 数组，最多5个）、'
+              'antonyms（string 数组，最多3个）、family（string 数组，最多5个派生/同族词）、'
+              'confusables（array of {"word":string,"meaningZh":string}，最多4个易混词）、'
+              'phrases（array of {"phrase":string,"meaningZh":string,"exampleEn":string,"exampleZh":string}，'
+              '最多3个含该词的短语或短语动词）、irregular（object 或 null，仅不规则动词时填 '
+              '{"past":[...],"participle":[...]}，否则 null）。不要生成助记口诀。'
+              '不确定的类别留空数组，宁缺毋滥，不要编造明显错误的信息。',
+        },
+        {
+          'role': 'user',
+          'content':
+              'Word: ${word.trim()}'
+              '${hint.isEmpty ? '' : '\n已知中文义项参考：$hint'}',
+        },
+      ],
+    );
+    if (raw == null) return null;
+    final normalized = normalizeAiEnrichment(_tryParseJson(raw));
+    return normalized.isEmpty ? null : normalized;
+  }
+
+  /// Normalizes a decoded AI完善 reply into the stored enrich map: only the
+  /// known categories, trimmed/deduped/capped, empty categories omitted.
+  static Map<String, dynamic> normalizeAiEnrichment(Object? decoded) {
+    if (decoded is! Map) return const {};
+
+    String str(Object? v) => v?.toString().trim() ?? '';
+
+    List<String> strings(Object? v, int cap) {
+      if (v is! List) return const [];
+      final out = <String>[];
+      for (final e in v) {
+        final s = str(e);
+        if (s.isNotEmpty && !out.contains(s)) out.add(s);
+        if (out.length >= cap) break;
+      }
+      return out;
+    }
+
+    List<Map<String, dynamic>> maps(
+      Object? v,
+      int cap,
+      String requiredKey,
+      List<String> keys,
+    ) {
+      if (v is! List) return const [];
+      final out = <Map<String, dynamic>>[];
+      for (final e in v) {
+        if (e is! Map) continue;
+        final item = <String, dynamic>{};
+        for (final k in keys) {
+          final s = str(e[k]);
+          if (s.isNotEmpty) item[k] = s;
+          // Accept snake_case aliases for the example fields.
+          if (k == 'exampleEn') {
+            final alias = str(e['example_en']);
+            if (alias.isNotEmpty) item[k] = alias;
+          }
+          if (k == 'exampleZh') {
+            final alias = str(e['example_zh']);
+            if (alias.isNotEmpty) item[k] = alias;
+          }
+          if (k == 'meaningZh') {
+            final alias = str(e['meaning']) + str(e['zh']);
+            if (!item.containsKey(k) && alias.isNotEmpty) item[k] = alias;
+          }
+        }
+        if ((item[requiredKey] as String?)?.isNotEmpty ?? false) {
+          out.add(item);
+        }
+        if (out.length >= cap) break;
+      }
+      return out;
+    }
+
+    final out = <String, dynamic>{};
+    final phonetic = str(decoded['phonetic']);
+    if (phonetic.isNotEmpty) out['phonetic'] = phonetic;
+    final senses = maps(decoded['senses'], 5, 'meaning', ['pos', 'meaning']);
+    if (senses.isNotEmpty) out['senses'] = senses;
+    final examples = maps(decoded['examples'], 2, 'en', ['en', 'zh']);
+    if (examples.isNotEmpty) out['examples'] = examples;
+    void putStrings(String key, Object? v, int cap) {
+      final list = strings(v, cap);
+      if (list.isNotEmpty) out[key] = list;
+    }
+
+    putStrings('collocations', decoded['collocations'], 5);
+    putStrings('synonyms', decoded['synonyms'], 5);
+    putStrings('antonyms', decoded['antonyms'], 3);
+    putStrings('family', decoded['family'], 5);
+    final confusables = maps(decoded['confusables'], 4, 'word', [
+      'word',
+      'meaningZh',
+    ]);
+    if (confusables.isNotEmpty) out['confusables'] = confusables;
+    final phrases = maps(decoded['phrases'], 3, 'phrase', [
+      'phrase',
+      'meaningZh',
+      'exampleEn',
+      'exampleZh',
+    ]);
+    if (phrases.isNotEmpty) out['phrases'] = phrases;
+    final irregularRaw = decoded['irregular'];
+    if (irregularRaw is Map) {
+      final past = strings(irregularRaw['past'], 3);
+      final participle = strings(
+        irregularRaw['participle'] ?? irregularRaw['pastParticiple'],
+        3,
+      );
+      if (past.isNotEmpty && participle.isNotEmpty) {
+        out['irregular'] = {'past': past, 'participle': participle};
+      }
+    }
+    return out;
+  }
+
   Future<List<DictExample>> generateExamples({
     required AppSettings settings,
     required String word,

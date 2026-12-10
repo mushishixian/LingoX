@@ -5,8 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
-import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
@@ -61,10 +61,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   OfflineDictionary? _dict;
   bool _dictFailed = false;
 
-  /// AI meanings for words the offline dictionary misses (e.g. loanwords like
-  /// cheongsam), generated on demand and cached for this page session.
-  final Map<String, CaptureTranslation> _aiFallbacks = {};
-  final Map<String, Future<CaptureTranslation?>> _aiPending = {};
+  /// Stored AI info (AI完善 + AI助记） by normalized word, loaded with the
+  /// page and kept in sync with the repository after each generation.
+  Map<String, AiWordInfo> _aiInfoByWord = {};
+
+  /// Sticking keys (vocIds + a spelling key) for the 墨墨顽固词 badge on
+  /// today's words; the sticking source needs no lookup (always true).
+  Set<String> _stickingKeys = {};
+
+  /// The word/key currently generating AI info, and which kind.
+  String? _aiBusyWord;
+  String? _aiBusyKind;
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
 
@@ -259,46 +266,197 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     return dict;
   }
 
-  String _aiKey(String word) => word.trim().toLowerCase();
+  AiWordInfo? _aiInfoFor(String word) =>
+      _aiInfoByWord[normalizeAiWordKey(word)];
 
-  /// AI meaning for a word the offline dictionary misses, generated once per
-  /// page session via the capture-translate request and cached. Returns null
-  /// when AI is unconfigured or generation fails.
-  Future<CaptureTranslation?> _ensureAiMeaning(String word) {
-    final key = _aiKey(word);
-    final cached = _aiFallbacks[key];
-    if (cached != null) return Future.value(cached);
-    final pending = _aiPending[key];
-    if (pending != null) return pending;
-    final future = () async {
-      try {
-        final result = await widget.controller.aiClient.captureTranslate(
-          settings: widget.controller.settings,
-          text: word,
-          target: 'zh',
-        );
-        if (result != null &&
-            (result.senses.isNotEmpty ||
-                result.translation.trim().isNotEmpty)) {
-          _aiFallbacks[key] = result;
-          return result;
-        }
-      } catch (_) {
-        // Falls through to null.
-      }
-      return null;
-    }();
-    _aiPending[key] = future;
-    unawaited(future.whenComplete(() => _aiPending.remove(key)));
-    return future;
+  bool _isStickingWord(MaiMemoWordEntry word) =>
+      !_isToday ||
+      _stickingKeys.contains(word.vocId) ||
+      _stickingKeys.contains('spelling:${word.spelling.trim().toLowerCase()}');
+
+  String? _busyKindFor(String spelling) =>
+      _aiBusyWord == normalizeAiWordKey(spelling) ? _aiBusyKind : null;
+
+  void _toastAi(String title, [String? description]) {
+    showFToast(
+      context: context,
+      title: Text(title),
+      description: description == null ? null : Text(description),
+    );
   }
 
-  /// The 词典未收录 fallback shown in review and in the word sheet.
-  Widget _aiFallbackFor(String spelling) => _AiMeaningFallback(
-    spelling: spelling,
-    load: _ensureAiMeaning,
-    cached: _aiFallbacks[_aiKey(spelling)],
-  );
+  /// The word's first known Chinese meaning (dictionary, else AI senses),
+  /// used as the hint/meaning for AI generation.
+  String _firstMeaning(String word, DictLookup? lookup) {
+    if (lookup != null && lookup.entry.senses.isNotEmpty) {
+      return lookup.entry.senses.first.meaning;
+    }
+    final senses = _aiInfoFor(word)?.enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          return s['meaning'].toString().trim();
+        }
+      }
+    }
+    return '';
+  }
+
+  /// AI完善： generates the detail categories for [word] in one request and
+  /// persists them (cloud-synced) merged over any existing AI info.
+  Future<void> _runAiEnrich(
+    String word,
+    DictLookup? lookup, {
+    bool silent = false,
+  }) async {
+    if (_aiBusyWord != null) return;
+    final settings = widget.controller.settings;
+    if (!widget.controller.aiClient.isConfigured(settings)) {
+      if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'enrich';
+    });
+    try {
+      final enrich = await widget.controller.aiClient.enrichWord(
+        settings: settings,
+        word: word,
+        meaningZhHint: _firstMeaning(word, lookup),
+      );
+      if (!mounted) return;
+      if (enrich == null || enrich.isEmpty) {
+        if (!silent) _toastAi('AI 完善失败', '检查 AI 设置后重试');
+        return;
+      }
+      final existing = _aiInfoByWord[key];
+      final info = AiWordInfo(
+        word: key,
+        enrich: enrich,
+        mnemonics: existing?.mnemonics ?? const [],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await widget.controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      if (!silent) _toastAi('AI 完善已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (!mounted || silent) return;
+      _toastAi('AI 完善失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// AI助记： generates one memory hook for [word] and appends it to the
+  /// stored mnemonics (synced), keeping at most the latest five.
+  Future<void> _runAiMnemonic(String word, DictLookup? lookup) async {
+    if (_aiBusyWord != null) return;
+    final settings = widget.controller.settings;
+    if (!widget.controller.aiClient.isConfigured(settings)) {
+      _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'mnemonic';
+    });
+    try {
+      final result = await widget.controller.aiClient.generateMnemonic(
+        settings: settings,
+        word: word,
+        meaningZh: _firstMeaning(word, lookup),
+      );
+      if (!mounted) return;
+      final mnemonic = result.mnemonic.trim();
+      if (mnemonic.isEmpty) {
+        _toastAi('AI 助记失败', '检查 AI 设置后重试');
+        return;
+      }
+      final existing = _aiInfoByWord[key];
+      final next = [...(existing?.mnemonics ?? const <String>[])];
+      if (!next.contains(mnemonic)) next.add(mnemonic);
+      final info = AiWordInfo(
+        word: key,
+        enrich: existing?.enrich ?? const {},
+        mnemonics: next.length > 5 ? next.sublist(next.length - 5) : next,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await widget.controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      _toastAi('AI 助记已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (!mounted) return;
+      _toastAi('AI 助记失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// Shown when the dictionary misses a word (review and word sheet): any
+  /// stored AI info, plus the AI完善/AI助记 actions that can create it.
+  Widget _dictMissPanel(
+    BuildContext context,
+    MaiMemoWordEntry word, {
+    Future<void> Function()? onEnrich,
+    Future<void> Function()? onMnemonic,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final spelling = word.spelling;
+    final info = _aiInfoFor(spelling);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_isStickingWord(word)) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: lx.dangerSoft,
+              borderRadius: BorderRadius.circular(LxRadius.pill),
+            ),
+            child: Text(
+              '墨墨顽固词',
+              style: typography.sm.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: lx.danger,
+              ),
+            ),
+          ),
+          const SizedBox(height: LxSpace.sm),
+        ],
+        Text(
+          '词典未收录',
+          style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+        ),
+        if (info != null && !info.isEmpty) ...[
+          const SizedBox(height: LxSpace.md),
+          AiWordInfoSections(info: info),
+        ],
+        const SizedBox(height: LxSpace.md),
+        AiWordActionRow(
+          onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
+          onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
+          busyKind: _busyKindFor(spelling),
+        ),
+      ],
+    );
+  }
 
   Future<void> _load({bool refresh = false}) async {
     if (!mounted) return;
@@ -315,9 +473,28 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final parked = _isToday
           ? const <String>{}
           : await widget.controller.repository.listMaiMemoParkedVocIds();
+      var aiInfos = const <AiWordInfo>[];
+      try {
+        aiInfos = await widget.controller.repository.listAiWordInfos();
+      } catch (_) {}
+      var stickingKeys = const <String>{};
+      if (_isToday) {
+        try {
+          final records = await widget.controller.repository
+              .listMaiMemoStickingWords();
+          stickingKeys = {
+            for (final r in records) ...[
+              if (r.vocId.isNotEmpty) r.vocId,
+              'spelling:${r.spelling.trim().toLowerCase()}',
+            ],
+          };
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _words = words;
+        _aiInfoByWord = {for (final i in aiInfos) i.word: i};
+        if (_isToday) _stickingKeys = stickingKeys;
         if (!_isToday) _parked = Set.of(parked);
         _startSession(_visibleWords);
         _loading = false;
@@ -424,8 +601,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   /// Adds [word] as a card and returns the toast title for the outcome.
-  /// When the offline dictionary misses the word, an AI-generated meaning
-  /// (cached for the session) is used to build the card instead.
+  /// When the offline dictionary misses the word, the stored AI完善 info
+  /// (generated on the spot when absent) provides the meaning and example.
   Future<String> _addWordCard(String word) async {
     final dict = await _ensureDict();
     if (dict.lookup(word) != null) {
@@ -439,12 +616,39 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (result.skipped > 0) return '卡片已存在';
       return '词典未收录';
     }
-    final ai = await _ensureAiMeaning(word);
-    if (ai == null) return '词典未收录';
+    if ((_aiInfoFor(word)?.enrich.isEmpty ?? true)) {
+      await _runAiEnrich(word, null, silent: true);
+    }
+    final enrich = _aiInfoFor(word)?.enrich ?? const {};
+    if (enrich.isEmpty) return '词典未收录';
+    String? firstMeaning;
+    final senses = enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          firstMeaning = s['meaning'].toString().trim();
+          break;
+        }
+      }
+    }
+    final examples = <WordCardExample>[];
+    final rawExamples = enrich['examples'];
+    if (rawExamples is List) {
+      for (final e in rawExamples) {
+        if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
+          examples.add(
+            WordCardExample(
+              en: e['en'].toString().trim(),
+              zh: e['zh']?.toString().trim() ?? '',
+            ),
+          );
+        }
+      }
+    }
     final draft = buildWordCardDraft(
       front: word,
-      ai: ai,
-      fallbackMeaning: ai.senses.isEmpty ? ai.translation : null,
+      fallbackMeaning: firstMeaning,
+      examples: examples,
       source: 'maimemo',
       sourceLabel: '墨墨错词',
       tags: const [kMaiMemoMistakeTag],
@@ -769,9 +973,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     )
                   else if (lookup == null)
-                    _aiFallbackFor(word.spelling)
+                    _dictMissPanel(context, word)
                   else
-                    DictEntryView(lookup),
+                    DictEntryView(
+                      lookup,
+                      aiInfo: _aiInfoFor(word.spelling),
+                      isSticking: _isStickingWord(word),
+                      aiBusyKind: _busyKindFor(word.spelling),
+                      onAiEnrich: () => _runAiEnrich(word.spelling, lookup),
+                      onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                    ),
                 ],
               ],
             ),
@@ -1117,9 +1328,33 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (lookup == null)
-                  _aiFallbackFor(word.spelling)
+                  _dictMissPanel(
+                    ctx,
+                    word,
+                    onEnrich: () async {
+                      await _runAiEnrich(word.spelling, null);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onMnemonic: () async {
+                      await _runAiMnemonic(word.spelling, null);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                  )
                 else
-                  DictEntryView(lookup),
+                  DictEntryView(
+                    lookup,
+                    aiInfo: _aiInfoFor(word.spelling),
+                    isSticking: _isStickingWord(word),
+                    aiBusyKind: _busyKindFor(word.spelling),
+                    onAiEnrich: () async {
+                      await _runAiEnrich(word.spelling, lookup);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onAiMnemonic: () async {
+                      await _runAiMnemonic(word.spelling, lookup);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                  ),
                 const SizedBox(height: LxSpace.lg),
                 SizedBox(
                   height: 48,
@@ -1224,151 +1459,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           color: fg,
         ),
       ),
-    );
-  }
-}
-
-/// Shown in place of the dictionary entry when the offline dictionary misses
-/// a word: a manual "AI 补释义" request (never automatic, so a stray queue
-/// word costs nothing), then the generated senses/example. State is local so
-/// it refreshes inside sheets as well as in the review card.
-class _AiMeaningFallback extends StatefulWidget {
-  const _AiMeaningFallback({
-    required this.spelling,
-    required this.load,
-    this.cached,
-  });
-
-  final String spelling;
-  final Future<CaptureTranslation?> Function(String spelling) load;
-  final CaptureTranslation? cached;
-
-  @override
-  State<_AiMeaningFallback> createState() => _AiMeaningFallbackState();
-}
-
-class _AiMeaningFallbackState extends State<_AiMeaningFallback> {
-  CaptureTranslation? _result;
-  bool _loading = false;
-  bool _failed = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _result = widget.cached;
-  }
-
-  void _generate() {
-    if (_loading) return;
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
-    unawaited(
-      widget.load(widget.spelling).then((result) {
-        if (!mounted) return;
-        setState(() {
-          _loading = false;
-          _result = result;
-          _failed = result == null;
-        });
-      }),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final lx = LxColors.of(context);
-    final typography = context.theme.typography;
-    final muted = typography.sm.copyWith(fontSize: 13, color: lx.textMuted);
-
-    final result = _result;
-    if (result != null) {
-      final phonetic = result.phonetic.trim();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'AI 释义',
-            style: typography.sm.copyWith(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: lx.textMuted,
-            ),
-          ),
-          const SizedBox(height: 6),
-          if (phonetic.isNotEmpty)
-            Text(
-              phonetic.startsWith('/') ? phonetic : '/$phonetic/',
-              style: muted,
-            ),
-          for (final sense in result.senses)
-            Text(
-              [sense.pos, sense.meaning].where((s) => s.isNotEmpty).join(' '),
-              style: typography.sm.copyWith(
-                fontSize: 14,
-                color: lx.text,
-                height: 1.5,
-              ),
-            ),
-          if (result.senses.isEmpty && result.translation.trim().isNotEmpty)
-            Text(
-              result.translation.trim(),
-              style: typography.sm.copyWith(
-                fontSize: 14,
-                color: lx.text,
-                height: 1.5,
-              ),
-            ),
-          if (result.exampleEn.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              result.exampleEn.trim(),
-              style: typography.sm.copyWith(
-                fontSize: 13,
-                color: lx.text,
-                height: 1.45,
-              ),
-            ),
-            if (result.exampleZh.trim().isNotEmpty)
-              Text(result.exampleZh.trim(), style: muted),
-          ],
-          if (result.note.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(result.note.trim(), style: muted),
-          ],
-        ],
-      );
-    }
-
-    if (_loading) {
-      return Row(
-        children: [
-          const FCircularProgress(size: FCircularProgressSizeVariant.sm),
-          const SizedBox(width: LxSpace.sm),
-          Text('AI 正在补这个词的释义…', style: muted),
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('词典未收录', style: muted),
-        const SizedBox(height: LxSpace.sm),
-        SizedBox(
-          height: 40,
-          child: FButton(
-            variant: FButtonVariant.outline,
-            onPress: _generate,
-            child: const Text('AI 补释义'),
-          ),
-        ),
-        if (_failed) ...[
-          const SizedBox(height: LxSpace.sm),
-          Text('这次没生成出来，检查 AI 设置后可以再试。', style: muted),
-        ],
-      ],
     );
   }
 }
