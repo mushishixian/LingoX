@@ -81,7 +81,12 @@ void main() {
         expect(readyCount, 0);
 
         // First show: the popup renders the text and ready follows the frame.
-        shows.add((text: 'take off', settingsJson: _settingsJson, mode: 'translate'));
+        shows.add((
+          text: 'take off',
+          context: '',
+          settingsJson: _settingsJson,
+          mode: 'translate',
+        ));
         await tester.pump();
         await tester.pump();
         expect(find.byType(CapturePopup), findsOneWidget);
@@ -125,7 +130,12 @@ void main() {
         expect(find.byType(CapturePopup), findsNothing);
 
         // Second show: a fresh popup with the new text, ready once more.
-        shows.add((text: 'hello', settingsJson: _settingsJson, mode: 'translate'));
+        shows.add((
+          text: 'hello',
+          context: '',
+          settingsJson: _settingsJson,
+          mode: 'translate',
+        ));
         await tester.pump();
         await tester.pump();
         expect(find.byType(CapturePopup), findsOneWidget);
@@ -157,6 +167,56 @@ void main() {
     );
   });
 
+  testWidgets('a show event with context reaches CapturePopup', (
+    tester,
+  ) async {
+    tester.view.physicalSize = _window;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final shows = StreamController<CapturePopupShow>();
+    final hidden = StreamController<void>();
+    addTearDown(shows.close);
+    addTearDown(hidden.close);
+
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(
+          CaptureWindowApp(
+            shows: shows.stream,
+            hidden: hidden.stream,
+            aiClient: AiClient(),
+            onReady: () {},
+            onClose: () {},
+            onSaveCard: (_) async {},
+          ),
+        );
+        await tester.pump();
+        shows.add((
+          text: 'take off',
+          context: 'The plane took off on time.',
+          settingsJson: _settingsJson,
+          mode: 'translate',
+        ));
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.byType(CapturePopup), findsOneWidget);
+        expect(
+          tester.widget<CapturePopup>(find.byType(CapturePopup)).initialContext,
+          'The plane took off on time.',
+        );
+        expect(find.text('原句'), findsOneWidget);
+        expect(
+          find.textContaining('The plane took off on time.'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((request) async => _chatResponse()),
+    );
+  });
+
   testWidgets('input mode (empty text) shows the popup with no exception', (
     tester,
   ) async {
@@ -180,7 +240,12 @@ void main() {
         onSaveCard: (_) async {},
       ),
     );
-    shows.add((text: '', settingsJson: _settingsJson, mode: 'translate'));
+    shows.add((
+      text: '',
+      context: '',
+      settingsJson: _settingsJson,
+      mode: 'translate',
+    ));
     await tester.pump();
     await tester.pump();
     await tester.pump();

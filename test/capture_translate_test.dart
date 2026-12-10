@@ -332,6 +332,96 @@ void main() {
     });
   });
 
+  group('AiClient.contextMeaning', () {
+    late List<http.Request> requests;
+
+    T withClient<T>(
+      http.Response Function(http.Request) handler,
+      T Function() body,
+    ) {
+      return http.runWithClient(body, () {
+        return MockClient((req) async {
+          requests.add(req);
+          return handler(req);
+        });
+      });
+    }
+
+    setUp(() => requests = []);
+
+    test('parses meaning and translation', () async {
+      final content = jsonEncode({
+        'meaning': '吸引人的',
+        'translation': '这个游戏变得越来越吸引人了。',
+      });
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().contextMeaning(
+          settings: _configured(),
+          word: 'engaging',
+          sentence: 'The game is becoming more engaging.',
+        ),
+      );
+
+      expect(result, isNotNull);
+      expect(result!.meaning, '吸引人的');
+      expect(result.translation, '这个游戏变得越来越吸引人了。');
+
+      expect(requests, hasLength(1));
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['temperature'], 0.2);
+      expect(body['max_tokens'], 400);
+      final messages = body['messages'] as List;
+      expect(messages.last['content'], contains('engaging'));
+      expect(
+        messages.last['content'],
+        contains('The game is becoming more engaging.'),
+      );
+    });
+
+    test('returns null for invalid JSON', () async {
+      final result = await withClient(
+        (_) => _chatResponse('not json at all'),
+        () => AiClient().contextMeaning(
+          settings: _configured(),
+          word: 'engaging',
+          sentence: 'The game is becoming more engaging.',
+        ),
+      );
+      expect(result, isNull);
+      expect(requests, hasLength(1));
+    });
+
+    test('returns null for empty meaning', () async {
+      final content = jsonEncode({
+        'meaning': '  ',
+        'translation': '这个游戏变得越来越吸引人了。',
+      });
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().contextMeaning(
+          settings: _configured(),
+          word: 'engaging',
+          sentence: 'The game is becoming more engaging.',
+        ),
+      );
+      expect(result, isNull);
+    });
+
+    test('returns null for empty translation', () async {
+      final content = jsonEncode({'meaning': '吸引人的', 'translation': ''});
+      final result = await withClient(
+        (_) => _chatResponse(content),
+        () => AiClient().contextMeaning(
+          settings: _configured(),
+          word: 'engaging',
+          sentence: 'The game is becoming more engaging.',
+        ),
+      );
+      expect(result, isNull);
+    });
+  });
+
   group('captureCardDraft', () {
     test('English term: phonetic, senses list, example quote, vocabulary', () {
       const t = CaptureTranslation(

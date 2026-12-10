@@ -13,6 +13,7 @@ import 'package:lingox/core/platform/capture_channel.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/features/capture/capture_card.dart';
+import 'package:lingox/features/capture/cursor_word.dart';
 
 /// Popup size in logical pixels; the native side sizes and places the window
 /// (see windows/runner) from the monitor's DPI.
@@ -49,6 +50,12 @@ class CaptureService extends ChangeNotifier {
   /// Where the text in the open translate popup was taken from; saved with
   /// the card. Empty when unknown (input or clipboard).
   ({String app, String title}) _popupOrigin = (app: '', title: '');
+
+  /// Word and sentence the open popup was opened with (指针取词 path); the
+  /// sentence is saved as the card's origin context when the saved front
+  /// still is that word. Reset by every [open]/[openQuery].
+  String _popupWord = '';
+  String _popupContext = '';
   bool _capturing = false;
   Map<String, bool> _hotkeyStatus = const {};
 
@@ -65,8 +72,8 @@ class CaptureService extends ChangeNotifier {
 
   bool get isSupported => CaptureChannel.isSupported;
 
-  /// Hotkey id ('selection' | 'clipboard' | 'input') -> registered OK. Only
-  /// ids with a non-empty accelerator appear.
+  /// Hotkey id ('selection' | 'clipboard' | 'input' | 'cursor' | 'query') ->
+  /// registered OK. Only ids with a non-empty accelerator appear.
   Map<String, bool> get hotkeyStatus => Map.unmodifiable(_hotkeyStatus);
 
   /// True from [open] until the popup reports it was hidden.
@@ -127,6 +134,7 @@ class CaptureService extends ChangeNotifier {
       s.captureHotkey,
       s.captureClipboardHotkey,
       s.captureInputHotkey,
+      s.captureCursorHotkey,
       s.queryPopupHotkey,
     ].join('|');
   }
@@ -150,6 +158,9 @@ class CaptureService extends ChangeNotifier {
       }
       if (s.captureInputHotkey.trim().isNotEmpty) {
         hotkeys.add(CaptureHotkey('input', s.captureInputHotkey));
+      }
+      if (s.captureCursorHotkey.trim().isNotEmpty) {
+        hotkeys.add(CaptureHotkey('cursor', s.captureCursorHotkey));
       }
     }
     final status = await CaptureChannel.registerHotkeys(hotkeys);
@@ -182,13 +193,17 @@ class CaptureService extends ChangeNotifier {
   Future<void> open({
     String text = '',
     ({String app, String title}) origin = (app: '', title: ''),
+    String context = '',
   }) async {
     _openMode = 'translate';
     _popupOrigin = origin;
+    _popupWord = text;
+    _popupContext = context;
     _setOpen(true);
     await CaptureChannel.showPopup(
       text: text,
       settingsJson: jsonEncode(controller.settings.toJson()),
+      context: context,
       position: controller.settings.capturePosition,
       closeOnBlur: controller.settings.captureCloseOnBlur,
       mode: 'translate',
@@ -201,6 +216,8 @@ class CaptureService extends ChangeNotifier {
   Future<void> openQuery() async {
     _openMode = 'query';
     _popupOrigin = (app: '', title: '');
+    _popupWord = '';
+    _popupContext = '';
     _setOpen(true);
     await CaptureChannel.showPopup(
       text: '',
@@ -233,7 +250,17 @@ class CaptureService extends ChangeNotifier {
     // Cards from the AI查询 popup come through here too; they keep their own
     // source and origin, not the app the text was captured from.
     final fromQuery = d.source == 'query';
+    // A card saved from a 指针取词 popup keeps the sentence its word came
+    // from, when the draft has no context of its own and its front still
+    // is the word the popup was opened with.
+    final usePopupContext =
+        !fromQuery &&
+        d.originContext.isEmpty &&
+        _popupContext.isNotEmpty &&
+        _popupWord.isNotEmpty &&
+        d.front.trim().toLowerCase() == _popupWord.trim().toLowerCase();
     final draft = d.toWordCardDraft().copyWith(
+      originContext: usePopupContext ? _popupContext : null,
       sourceLabel: d.sourceLabel.isNotEmpty
           ? d.sourceLabel
           : (fromQuery ? 'AI查询' : '划词翻译'),
@@ -258,15 +285,9 @@ class CaptureService extends ChangeNotifier {
   Future<void> _saveCardFromPopup(String draftJson) async {
     final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
     try {
-      await saveCard(
-        CaptureCardDraft.fromJson(decoded),
-        origin: _popupOrigin,
-      );
+      await saveCard(CaptureCardDraft.fromJson(decoded), origin: _popupOrigin);
     } on DuplicateStudyCardException catch (error) {
-      throw PlatformException(
-        code: 'DUPLICATE',
-        message: error.existing.front,
-      );
+      throw PlatformException(code: 'DUPLICATE', message: error.existing.front);
     }
   }
 
@@ -345,6 +366,8 @@ class CaptureService extends ChangeNotifier {
       case 'input':
         // Closes a translate popup; an open query popup is switched to translate.
         unawaited(_isOpen && _openMode == 'translate' ? close() : open());
+      case 'cursor':
+        unawaited(_translateAtCursor());
       case 'query':
         unawaited(_isOpen && _openMode == 'query' ? close() : openQuery());
     }
@@ -359,10 +382,9 @@ class CaptureService extends ChangeNotifier {
     final captureMs = sw.elapsedMilliseconds;
     // LingoX itself was in front: native can't copy from it, so read the
     // selection here.
-    final text = (sel.method == 'own'
-            ? LxSelectionTracker.currentSelection()
-            : sel.text)
-        .trim();
+    final text =
+        (sel.method == 'own' ? LxSelectionTracker.currentSelection() : sel.text)
+            .trim();
     if (text.isEmpty) {
       debugPrint(
         '[capture] hotkey=selection method=${sel.method} chars=0 captureMs=$captureMs',
@@ -370,7 +392,12 @@ class CaptureService extends ChangeNotifier {
       return;
     }
     sw.reset();
-    await open(text: text, origin: _originOf(sel));
+    await open(
+      text: text,
+      origin: _originOf(sel),
+      // LingoX's own window has no surrounding paragraph to read.
+      context: sel.method == 'own' ? '' : contextSentenceFor(text, sel.context),
+    );
     debugPrint(
       '[capture] hotkey=selection method=${sel.method} chars=${text.length} captureMs=$captureMs showMs=${sw.elapsedMilliseconds}',
     );
@@ -382,10 +409,7 @@ class CaptureService extends ChangeNotifier {
     if (sel.method == 'own') {
       return (app: 'LingoX', title: _lingoxPageLabel());
     }
-    return (
-      app: captureOriginAppLabel(sel.app),
-      title: sel.title.trim(),
-    );
+    return (app: captureOriginAppLabel(sel.app), title: sel.title.trim());
   }
 
   String _lingoxPageLabel() => switch (controller.currentTab) {
@@ -396,6 +420,29 @@ class CaptureService extends ChangeNotifier {
     LxTabs.review => '卡片复习',
     _ => '设置',
   };
+
+  /// 指针取词: find the word under the mouse cursor (no selection needed)
+  /// and open the popup with it. Ignored while a capture is still running.
+  /// No popup — and never input mode — when no word is found.
+  Future<void> _translateAtCursor() async {
+    if (_capturing) return;
+    _capturing = true;
+    try {
+      final sel = await CaptureChannel.captureAtCursor();
+      final word = cleanCursorWord(sel.text);
+      debugPrint(
+        '[capture] hotkey=cursor method=${sel.method} error=${sel.error} chars=${word.length}',
+      );
+      if (word.isEmpty) return;
+      await open(
+        text: word,
+        origin: _originOf(sel),
+        context: contextSentenceFor(word, sel.context),
+      );
+    } finally {
+      _capturing = false;
+    }
+  }
 
   /// A double-click in another app: capture the word it selected and open
   /// the popup with it (replacing an open popup's text). Ignored while a
@@ -414,7 +461,11 @@ class CaptureService extends ChangeNotifier {
       );
       // Not a word (or a whole paragraph): no popup, and never input mode.
       if (text.isEmpty || text.runes.length > 60) return;
-      await open(text: text, origin: _originOf(sel));
+      await open(
+        text: text,
+        origin: _originOf(sel),
+        context: contextSentenceFor(text, sel.context),
+      );
     } finally {
       _capturing = false;
     }

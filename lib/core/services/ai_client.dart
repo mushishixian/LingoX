@@ -1424,6 +1424,46 @@ class AiClient {
     }
   }
 
+  /// What [word] means in [sentence] and a Chinese translation of the whole
+  /// sentence, for the 划词翻译 popup's 原句 block. Null when AI isn't
+  /// configured, either field comes back empty, or the request fails.
+  Future<({String meaning, String translation})?> contextMeaning({
+    required AppSettings settings,
+    required String word,
+    required String sentence,
+    AiCancelToken? cancel,
+  }) async {
+    if (word.trim().isEmpty || sentence.trim().isEmpty) return null;
+    if (!isConfigured(settings)) return null;
+    try {
+      final raw = await _chatCompletion(
+        settings: settings,
+        emitter: AiUpdateEmitter(null),
+        cancel: cancel,
+        temperature: 0.2,
+        maxTokens: 400,
+        timeout: const Duration(seconds: 30),
+        messages: [
+          {
+            'role': 'system',
+            'content':
+                '你是英语学习助手。用户给出一个词或短语以及它所在的原句。请判断它在这个句子里的具体含义。只返回 JSON：{"meaning":"该词在此句中的中文意思，简短，不超过20字","translation":"整句的自然中文翻译"}。如果该词是中文，meaning 给出对应的英文表达。不要输出 JSON 以外的任何文字。',
+          },
+          {'role': 'user', 'content': 'Word: $word\nSentence: $sentence'},
+        ],
+      );
+      if (raw == null) return null;
+      final parsed = _tryParseJson(raw);
+      if (parsed == null) return null;
+      final meaning = parsed['meaning']?.toString().trim() ?? '';
+      final translation = parsed['translation']?.toString().trim() ?? '';
+      if (meaning.isEmpty || translation.isEmpty) return null;
+      return (meaning: meaning, translation: translation);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Generates `count` fresh translation practice questions. Each question gets
   /// its own random topic (or a random angle on [topic]) and sentence pattern,
   /// plus a random nonce, so repeated calls differ. [avoid] lists sources that

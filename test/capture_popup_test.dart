@@ -76,6 +76,7 @@ Future<void> _pump(
   required AiClient aiClient,
   required List<http.Request> requests,
   String initialText = 'take off',
+  String initialContext = '',
   Future<void> Function(CaptureCardDraft)? onSaveCard,
   Future<CaptureSavedCard?> Function(String front)? onFindCard,
   VoidCallback? onClose,
@@ -95,6 +96,7 @@ Future<void> _pump(
       settings: settings,
       aiClient: aiClient,
       initialText: initialText,
+      initialContext: initialContext,
       onClose: onClose ?? () {},
       onSaveCard: onSaveCard ?? (_) async {},
       onFindCard: onFindCard,
@@ -332,6 +334,85 @@ void main() {
     expect(requests, isEmpty);
     expect(find.text('请先在 设置 → AI 中配置模型'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('context sentence shows 原句 block with the in-context meaning', (
+    tester,
+  ) async {
+    final requests = <http.Request>[];
+    await _runAi(
+      requests,
+      (req) async {
+        final body = jsonDecode(req.body) as Map<String, dynamic>;
+        final messages = body['messages'] as List;
+        final system = messages.first['content'].toString();
+        if (system.contains('原句')) {
+          return _chatResponse(
+            jsonEncode({
+              'meaning': '吸引人的',
+              'translation': '这个游戏变得越来越吸引人了。',
+            }),
+          );
+        }
+        return _chatResponse(jsonEncode(_termReply));
+      },
+      () {
+        return _pump(
+          tester,
+          size: _window,
+          settings: _configured(),
+          aiClient: AiClient(),
+          requests: requests,
+          initialText: 'engaging',
+          initialContext: 'The game is becoming more engaging.',
+        );
+      },
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('原句'), findsOneWidget);
+    expect(
+      find.textContaining('The game is becoming more engaging.'),
+      findsOneWidget,
+    );
+    expect(find.text('这里的意思：吸引人的'), findsOneWidget);
+    expect(find.text('这个游戏变得越来越吸引人了。'), findsOneWidget);
+    expect(find.text('正在分析语境…'), findsNothing);
+    // The context-aware call ran alongside the term translation.
+    expect(requests, hasLength(2));
+    expect(
+      requests.any(
+        (r) => r.body.contains('The game is becoming more engaging.'),
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('no context sentence hides the 原句 block', (tester) async {
+    final requests = <http.Request>[];
+    await _runAi(
+      requests,
+      (req) async => _chatResponse(jsonEncode(_termReply)),
+      () {
+        return _pump(
+          tester,
+          size: _window,
+          settings: _configured(),
+          aiClient: AiClient(),
+          requests: requests,
+          initialText: 'engaging',
+          initialContext: '',
+        );
+      },
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('原句'), findsNothing);
+    expect(find.textContaining('becoming more engaging'), findsNothing);
+    expect(find.textContaining('这里的意思'), findsNothing);
+    expect(requests, hasLength(1));
   });
 }
 

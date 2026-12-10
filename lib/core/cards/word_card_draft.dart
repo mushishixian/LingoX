@@ -72,6 +72,7 @@ class WordCardDraft {
     String? sourceLabel,
     String? originApp,
     String? originTitle,
+    String? originContext,
   }) => WordCardDraft(
     front: front,
     back: back,
@@ -83,7 +84,7 @@ class WordCardDraft {
     tags: tags,
     originApp: originApp ?? this.originApp,
     originTitle: originTitle ?? this.originTitle,
-        originContext: originContext,
+        originContext: originContext ?? this.originContext,
         originalText: originalText,
         suggestionText: suggestionText,
       );

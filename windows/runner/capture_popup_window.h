@@ -92,15 +92,15 @@ class CapturePopupWindow {
   // window is placed off-screen until the popup engine reports ready, or the
   // fallback timer fires.
   void ShowAt(const RECT& target, const std::string& text,
-              const std::string& settings, const std::string& mode,
-              bool close_on_blur);
+              const std::string& context, const std::string& settings,
+              const std::string& mode, bool close_on_blur);
 
   // Popup is already visible: sends new content. A different |mode| re-places
   // the window at |target| like ShowAt. The same mode keeps the position and
   // only resizes to |target|'s size.
   void UpdateContent(const RECT& target, const std::string& text,
-                     const std::string& settings, const std::string& mode,
-                     bool close_on_blur);
+                     const std::string& context, const std::string& settings,
+                     const std::string& mode, bool close_on_blur);
 
   // Hides the window, resets pinned state and tells the popup engine.
   // Does not restore focus; the caller decides that.
@@ -117,6 +117,7 @@ class CapturePopupWindow {
   // One "show" message for the popup engine.
   struct PopupShow {
     std::string text;
+    std::string context;
     std::string settings;
     std::string mode;
   };

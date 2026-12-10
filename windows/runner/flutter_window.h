@@ -16,6 +16,7 @@
 
 #include "capture_popup_window.h"
 #include "tts_windows.h"
+#include "uia_selection.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -43,6 +44,10 @@ class FlutterWindow : public Win32Window {
   // |from_double_click| selects the 'doubleClick' source (no clipboard fallback
   // in terminals or the shell).
   EncodableValue CaptureSelection(bool restore_clipboard, bool from_double_click);
+  // Word under the cursor: UIA first, OCR on a worker thread as fallback.
+  // Takes over |result|; the OCR reply arrives via kMsgCursorCaptureDone.
+  void CaptureAtCursor(
+      std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   // Double-click capture (see flutter_window.cpp). The mouse hook is a global
   // WH_MOUSE_LL hook installed on the UI thread only while enabled. The hook
@@ -65,9 +70,10 @@ class FlutterWindow : public Win32Window {
 
   // Popup helpers (see CapturePopupWindow).
   // |width| and |height| are logical px.
-  void ShowPopup(const std::string& text, const std::string& settings,
-                 const std::string& position, const std::string& mode,
-                 int width, int height, bool close_on_blur);
+  void ShowPopup(const std::string& text, const std::string& context,
+                 const std::string& settings, const std::string& position,
+                 const std::string& mode, int width, int height,
+                 bool close_on_blur);
   // Hides the popup and tells the main engine (onPopupClosed). Restores focus
   // to the previous app when |restore_focus| is set.
   void HidePopup(bool restore_focus);
@@ -104,6 +110,21 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<CapturePopupWindow> popup_;
   // Foreground app (top-level window) the popup was opened from.
   HWND previous_app_ = nullptr;
+
+  // UIA word-at-point reader (created lazily, on this thread).
+  UiaSelectionReader uia_;
+  // A captureAtCursor whose OCR is still running on a worker thread. The
+  // worker posts its result back and MessageHandler completes this.
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+      pending_cursor_result_;
+  // Takes |pending_cursor_result_| (leaving it null) so the next
+  // captureAtCursor is not refused as busy.
+  std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+  TakePendingCursorResult() { return std::move(pending_cursor_result_); }
+  int pending_cursor_x_ = 0;
+  int pending_cursor_y_ = 0;
+  std::string pending_cursor_app_;
+  std::string pending_cursor_title_;
 
   // Double-click capture state.
   HHOOK mouse_hook_ = nullptr;

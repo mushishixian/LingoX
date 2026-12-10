@@ -150,17 +150,19 @@ void CapturePopupWindow::Reposition(const RECT& target) {
 }
 
 void CapturePopupWindow::ShowAt(const RECT& target, const std::string& text,
+                                const std::string& context,
                                 const std::string& settings,
                                 const std::string& mode, bool close_on_blur) {
   if (!hwnd_) return;
   close_on_blur_ = close_on_blur;
   mode_ = mode;
   Reposition(target);
-  DeliverShow(PopupShow{text, settings, mode});
+  DeliverShow(PopupShow{text, context, settings, mode});
 }
 
 void CapturePopupWindow::UpdateContent(const RECT& target,
                                        const std::string& text,
+                                       const std::string& context,
                                        const std::string& settings,
                                        const std::string& mode,
                                        bool close_on_blur) {
@@ -183,7 +185,7 @@ void CapturePopupWindow::UpdateContent(const RECT& target,
                    SWP_NOZORDER | SWP_NOACTIVATE);
     }
   }
-  DeliverShow(PopupShow{text, settings, mode});
+  DeliverShow(PopupShow{text, context, settings, mode});
 }
 
 void CapturePopupWindow::Hide() {
@@ -214,6 +216,7 @@ void CapturePopupWindow::SendShowNow(const PopupShow& show) {
   if (!channel_) return;
   EncodableMap args;
   args[EncodableValue("text")] = EncodableValue(show.text);
+  args[EncodableValue("context")] = EncodableValue(show.context);
   args[EncodableValue("settings")] = EncodableValue(show.settings);
   args[EncodableValue("mode")] = EncodableValue(show.mode);
   channel_->InvokeMethod("show",

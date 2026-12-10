@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -289,6 +290,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
   /// Latest stored state of the card; null while creating a new one.
   StudyCard? _card;
   late WritingIssueCategory _category;
+
   /// Chosen card kind; null = not chosen (a stored card keeps its null kind).
   String? _kind;
   late final TextEditingController _frontCtrl;
@@ -305,6 +307,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
 
   bool _previewFront = false;
   bool _previewBack = false;
+  final ValueNotifier<double> _frontEditorHeight = ValueNotifier(0);
+  final ValueNotifier<double> _backEditorHeight = ValueNotifier(0);
   bool _advancedOpen = false;
   bool _saving = false;
   bool _sheetOpen = false;
@@ -348,6 +352,8 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     _backFocus.removeListener(_onFocusChanged);
     _frontFocus.dispose();
     _backFocus.dispose();
+    _frontEditorHeight.dispose();
+    _backEditorHeight.dispose();
     super.dispose();
   }
 
@@ -668,8 +674,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           minLines: 3,
           compact: true,
           preview: _previewFront,
-          onTogglePreview: () =>
-              setState(() => _previewFront = !_previewFront),
+          onTogglePreview: () => setState(() => _previewFront = !_previewFront),
         ),
         const SizedBox(height: 16),
         _editorBlock(
@@ -679,31 +684,24 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           minLines: 6,
           compact: true,
           preview: _previewBack,
-          onTogglePreview: () =>
-              setState(() => _previewBack = !_previewBack),
+          onTogglePreview: () => setState(() => _previewBack = !_previewBack),
         ),
       ] else ...[
-        _sideBySide(
-          _editorBlock(
-            label: '正面（问题）',
-            labelAction: _dictLookupButton(),
-            controller: _frontCtrl,
-            focusNode: _frontFocus,
-            minLines: 4,
-            compact: false,
-          ),
-          _previewBlock('预览', _frontCtrl),
+        _desktopFieldPair(
+          label: '正面（问题）',
+          labelAction: _dictLookupButton(),
+          controller: _frontCtrl,
+          focusNode: _frontFocus,
+          minLines: 4,
+          editorHeight: _frontEditorHeight,
         ),
         const SizedBox(height: 20),
-        _sideBySide(
-          _editorBlock(
-            label: '背面（答案与解析）',
-            controller: _backCtrl,
-            focusNode: _backFocus,
-            minLines: 8,
-            compact: false,
-          ),
-          _previewBlock('预览', _backCtrl),
+        _desktopFieldPair(
+          label: '背面（答案与解析）',
+          controller: _backCtrl,
+          focusNode: _backFocus,
+          minLines: 8,
+          editorHeight: _backEditorHeight,
         ),
       ],
       const SizedBox(height: 24),
@@ -850,11 +848,9 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     showFToast(context: context, title: const Text('已填入词典释义'));
   }
 
-  Widget _editorBlock({
+  Widget _editorHeader({
     required String label,
     required TextEditingController controller,
-    required FocusNode focusNode,
-    required int minLines,
     required bool compact,
     Widget? labelAction,
     bool preview = false,
@@ -868,27 +864,47 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         id: 'card-editor:$label',
       ),
     );
+    return _fieldLabel(
+      label,
+      hint: compact ? null : '支持 Markdown',
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (labelAction != null) ...[labelAction, const SizedBox(width: 4)],
+          speaker,
+          if (compact && onTogglePreview != null) ...[
+            const SizedBox(width: 4),
+            LxIconAction(
+              icon: preview ? FIcons.pencil : FIcons.eye,
+              tooltip: preview ? '编辑' : '预览',
+              onPress: onTogglePreview,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _editorBlock({
+    required String label,
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required int minLines,
+    required bool compact,
+    Widget? labelAction,
+    bool preview = false,
+    VoidCallback? onTogglePreview,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _fieldLabel(
-          label,
-          hint: compact ? null : '支持 Markdown',
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (labelAction != null) ...[labelAction, const SizedBox(width: 4)],
-              speaker,
-              if (compact && onTogglePreview != null) ...[
-                const SizedBox(width: 4),
-                LxIconAction(
-                  icon: preview ? FIcons.pencil : FIcons.eye,
-                  tooltip: preview ? '编辑' : '预览',
-                  onPress: onTogglePreview,
-                ),
-              ],
-            ],
-          ),
+        _editorHeader(
+          label: label,
+          controller: controller,
+          compact: compact,
+          labelAction: labelAction,
+          preview: preview,
+          onTogglePreview: onTogglePreview,
         ),
         const SizedBox(height: 6),
         if (preview)
@@ -919,12 +935,88 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     );
   }
 
-  Widget _previewBox(TextEditingController controller) {
+  Widget _desktopFieldPair({
+    required String label,
+    Widget? labelAction,
+    required TextEditingController controller,
+    required FocusNode focusNode,
+    required int minLines,
+    required ValueNotifier<double> editorHeight,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: _editorHeader(
+                label: label,
+                controller: controller,
+                compact: false,
+                labelAction: labelAction,
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(child: _fieldLabel('预览')),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: TapRegion(
+                groupId: focusNode,
+                child: _MarkdownToolbar(
+                  controller: controller,
+                  focusNode: focusNode,
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            const Expanded(child: SizedBox.shrink()),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: _MeasureHeight(
+                height: editorHeight,
+                child: FTextField.multiline(
+                  control: FTextFieldControl.managed(controller: controller),
+                  focusNode: focusNode,
+                  groupId: focusNode,
+                  minLines: minLines,
+                  maxLines: null,
+                  hint: '使用 Markdown 书写',
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: ValueListenableBuilder<double>(
+                valueListenable: editorHeight,
+                builder: (context, h, _) =>
+                    _previewBox(controller, minHeight: math.max(120, h)),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _previewBox(
+    TextEditingController controller, {
+    double minHeight = 120,
+  }) {
     final lx = LxColors.of(context);
     final typo = context.theme.typography;
     final style = typo.sm.copyWith(color: lx.text, height: 1.6, fontSize: 15);
     return Container(
-      constraints: const BoxConstraints(minHeight: 120),
+      constraints: BoxConstraints(minHeight: minHeight),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: lx.surface,
@@ -935,28 +1027,12 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         listenable: controller,
         builder: (context, _) => controller.text.trim().isEmpty
             ? Text('暂无内容', style: typo.sm.copyWith(color: lx.textSubtle))
-            : LxSelectable(
-                child: LxMarkdown(controller.text, style: style),
-              ),
+            : LxSelectable(child: LxMarkdown(controller.text, style: style)),
       ),
     );
   }
 
-  Widget _previewBlock(String label, TextEditingController controller) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _fieldLabel(label),
-        const SizedBox(height: 6),
-        _previewBox(controller),
-      ],
-    );
-  }
-
-  Widget _dockedToolbar(
-    TextEditingController controller,
-    FocusNode focusNode,
-  ) {
+  Widget _dockedToolbar(TextEditingController controller, FocusNode focusNode) {
     final lx = LxColors.of(context);
     return TapRegion(
       groupId: focusNode,
@@ -1192,5 +1268,36 @@ class _CardEditorPageState extends State<_CardEditorPage> {
     final days = dueDay.difference(today).inDays;
     if (days <= 0) return '今天';
     return '$days 天后';
+  }
+}
+
+/// Reports its child's laid-out height to [height] after layout.
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.height, super.child});
+  final ValueNotifier<double> height;
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(height);
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureHeight renderObject,
+  ) {
+    renderObject.height = height;
+  }
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.height);
+  ValueNotifier<double> height;
+  @override
+  void performLayout() {
+    super.performLayout();
+    final h = size.height;
+    if (h != height.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (attached) height.value = h;
+      });
+    }
   }
 }

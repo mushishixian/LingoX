@@ -164,9 +164,16 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _loadingMaiMemoPlan = false;
   ({String version, int build})? _appInfo;
 
+  /// Windows OCR status for the 指针取词 note; null off Windows.
+  late final Future<({bool available, bool english, String language})>?
+  _ocrStatusFuture;
+
   @override
   void initState() {
     super.initState();
+    _ocrStatusFuture = CaptureChannel.isSupported
+        ? CaptureChannel.ocrStatus()
+        : null;
     widget.controller.update
         .currentVersion()
         .then((v) {
@@ -2814,7 +2821,7 @@ class _SettingsPageState extends State<SettingsPage> {
   // 划词翻译
   // ---------------------------------------------------------------------------
 
-  static const _hotkeyIds = ['selection', 'clipboard', 'input'];
+  static const _hotkeyIds = ['selection', 'cursor', 'clipboard', 'input'];
 
   /// Every hotkey id, including the AI查询 popup's 'query' (its own card).
   /// Conflict checks run over all of them.
@@ -2822,6 +2829,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   static const _hotkeyLabels = {
     'selection': '翻译选中文本',
+    'cursor': '指针取词（无需选中）',
     'clipboard': '翻译剪贴板',
     'input': '打开输入框',
     'query': '打开 / 关闭查询窗口',
@@ -2829,6 +2837,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   String _hotkeyOf(AppSettings s, String id) => switch (id) {
     'selection' => s.captureHotkey,
+    'cursor' => s.captureCursorHotkey,
     'clipboard' => s.captureClipboardHotkey,
     'query' => s.queryPopupHotkey,
     _ => s.captureInputHotkey,
@@ -2837,6 +2846,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AppSettings _withHotkey(AppSettings s, String id, String value) =>
       switch (id) {
         'selection' => s.copyWith(captureHotkey: value),
+        'cursor' => s.copyWith(captureCursorHotkey: value),
         'clipboard' => s.copyWith(captureClipboardHotkey: value),
         'query' => s.copyWith(queryPopupHotkey: value),
         _ => s.copyWith(captureInputHotkey: value),
@@ -2972,6 +2982,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     showToast: false,
                   ),
           ),
+        if (_ocrStatusFuture != null)
+          FutureBuilder<({bool available, bool english, String language})>(
+            future: _ocrStatusFuture,
+            builder: (context, snapshot) {
+              final status = snapshot.data;
+              if (status == null || status.english) {
+                return const SizedBox.shrink();
+              }
+              return Text(
+                '指针取词在读不到文字的地方（图片、视频等）会用 Windows OCR 识别。当前没有英文 OCR，识别英文可能不准：在 Windows 设置 → 时间和语言 → 语言和区域 中添加「英语(美国)」即可。',
+                style: _ts(context, size: 13, color: lx.textMuted),
+              );
+            },
+          ),
         _help(
           context,
           '先在其他应用中选中文本，再按快捷键。LingoX 会临时复制选中内容（之后恢复剪贴板），并在鼠标旁弹出翻译窗口；按 Esc 或点击别处关闭。',
@@ -3096,6 +3120,7 @@ class _SettingsPageState extends State<SettingsPage> {
       captureHotkey: 'Alt+Q',
       captureClipboardHotkey: 'Alt+Shift+Q',
       captureInputHotkey: 'Alt+W',
+      captureCursorHotkey: 'Alt+X',
       queryPopupHotkey: 'Alt+A',
     ),
   );

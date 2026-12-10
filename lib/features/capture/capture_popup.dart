@@ -30,6 +30,7 @@ class CapturePopup extends StatefulWidget {
     required this.settings,
     required this.aiClient,
     required this.initialText,
+    this.initialContext = '',
     required this.onClose,
     required this.onSaveCard,
     this.onFindCard,
@@ -55,6 +56,9 @@ class CapturePopup extends StatefulWidget {
 
   /// '' opens input mode: no request yet and the source field is focused.
   final String initialText;
+
+  /// The sentence [initialText] came from ('' when it did not come from one).
+  final String initialContext;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
 
@@ -102,6 +106,11 @@ class _CapturePopupState extends State<CapturePopup> {
   bool _loading = false;
 
   bool _examplesLoading = false;
+
+  /// The word's meaning in [CapturePopup.initialContext] and that sentence's
+  /// Chinese translation, once the context-aware AI call returns.
+  ({String meaning, String translation})? _contextMeaning;
+  bool _contextLoading = false;
 
   /// Stored (or just-generated) AI info for the current dictionary word.
   AiWordInfo? _aiInfo;
@@ -162,6 +171,12 @@ class _CapturePopupState extends State<CapturePopup> {
     return url.contains('localhost') || url.contains('127.0.0.1');
   }
 
+  /// Whether [text] still is the text the popup was opened with
+  /// (case-insensitive, trimmed).
+  bool _isInitialText(String text) =>
+      widget.initialText.trim().isNotEmpty &&
+      text.trim().toLowerCase() == widget.initialText.trim().toLowerCase();
+
   /// Resets the result state and starts a request. Call inside setState, or
   /// before the first build.
   void _startRequest(String text) {
@@ -182,8 +197,46 @@ class _CapturePopupState extends State<CapturePopup> {
     _saved = false;
     _inCards = false;
     _existing = null;
+    _contextMeaning = null;
+    _contextLoading = false;
     _fetch(id, text);
+    if (widget.initialContext.trim().isNotEmpty &&
+        _aiReady &&
+        _isInitialText(text)) {
+      _contextLoading = true;
+      unawaited(_fetchContext(id, text));
+    }
   }
+
+  /// Asks the AI what the word means in the sentence it came from, and what
+  /// that sentence says in Chinese. Runs in parallel with [_fetch]; a reply
+  /// for an older request ([id]) is dropped, like [_fillExamples].
+  Future<void> _fetchContext(int id, String text) async {
+    if (!mounted || id != _requestId) return;
+    try {
+      final result = await widget.aiClient.contextMeaning(
+        settings: widget.settings,
+        word: text,
+        sentence: widget.initialContext.trim(),
+        cancel: _cancel,
+      );
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        _contextMeaning = result;
+        _contextLoading = false;
+      });
+    } catch (_) {
+      if (mounted && id == _requestId) {
+        setState(() => _contextLoading = false);
+      }
+    }
+  }
+
+  /// Whether the 原句 block shows: there is a context sentence and the
+  /// source still is the text the popup was opened with.
+  bool get _showsContext =>
+      widget.initialContext.trim().isNotEmpty &&
+      _isInitialText(_source.text);
 
   /// The card the popup would save for the current result, or null.
   CaptureCardDraft? get _draft {
@@ -684,6 +737,16 @@ class _CapturePopupState extends State<CapturePopup> {
                 const SizedBox(height: 8),
                 _sourceField(lx, typo),
                 const SizedBox(height: 8),
+                ListenableBuilder(
+                  listenable: _source,
+                  builder: (context, _) {
+                    if (!_showsContext) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _contextBlock(lx, typo),
+                    );
+                  },
+                ),
                 Expanded(
                   child: LxCard(
                     padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
@@ -802,6 +865,103 @@ class _CapturePopupState extends State<CapturePopup> {
           child: const Text('翻译'),
         ),
       ],
+    );
+  }
+
+  /// The sentence the word came from, with every occurrence of the word
+  /// highlighted, plus its meaning in this sentence and a Chinese
+  /// translation once the context-aware AI call returns.
+  Widget _contextBlock(LxColors lx, FTypography typo) {
+    final sentence = widget.initialContext.trim();
+    final word = widget.initialText.trim();
+    final muted = typo.xs.copyWith(
+      fontSize: 12.5,
+      height: 1.45,
+      color: lx.textMuted,
+    );
+    final spans = <TextSpan>[];
+    if (word.isEmpty) {
+      spans.add(TextSpan(text: sentence));
+    } else {
+      var start = 0;
+      for (final match in RegExp(
+        RegExp.escape(word),
+        caseSensitive: false,
+      ).allMatches(sentence)) {
+        if (match.start > start) {
+          spans.add(TextSpan(text: sentence.substring(start, match.start)));
+        }
+        spans.add(
+          TextSpan(
+            text: sentence.substring(match.start, match.end),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: lx.accent,
+            ),
+          ),
+        );
+        start = match.end;
+      }
+      if (start < sentence.length) {
+        spans.add(TextSpan(text: sentence.substring(start)));
+      }
+      if (spans.isEmpty) spans.add(TextSpan(text: sentence));
+    }
+    final meaning = _contextMeaning;
+    return LxSelectable(
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: lx.surfaceMuted.withValues(alpha: lx.isDark ? 0.85 : 0.72),
+          borderRadius: BorderRadius.circular(LxRadius.md),
+          border: Border.all(color: lx.border.withValues(alpha: 0.55)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '原句',
+              style: typo.xs.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: lx.textMuted,
+                height: 1.3,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text.rich(
+              TextSpan(children: spans),
+              style: typo.sm.copyWith(
+                fontSize: 13.5,
+                height: 1.45,
+                color: lx.text,
+              ),
+            ),
+            if (_contextLoading) ...[
+              const SizedBox(height: 4),
+              Text('正在分析语境…', style: muted),
+            ] else if (meaning != null) ...[
+              if (meaning.meaning.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '这里的意思：${meaning.meaning}',
+                  style: typo.xs.copyWith(
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: lx.text,
+                  ),
+                ),
+              ],
+              if (meaning.translation.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(meaning.translation, style: muted),
+              ],
+            ],
+          ],
+        ),
+      ),
     );
   }
 

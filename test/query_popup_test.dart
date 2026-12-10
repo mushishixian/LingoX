@@ -131,7 +131,12 @@ Future<void> _pumpWindow(
       onOpenInQuery: (text, recordId) => calls.opened.add((text, recordId)),
     ),
   );
-  shows.add((text: text, settingsJson: settingsJson, mode: mode));
+  shows.add((
+    text: text,
+    context: '',
+    settingsJson: settingsJson,
+    mode: mode,
+  ));
   await _settle(tester);
 }
 

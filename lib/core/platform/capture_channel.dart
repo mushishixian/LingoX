@@ -3,8 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-/// One global hotkey: [id] is ours ('selection', 'clipboard', 'input'),
-/// [accelerator] like 'Alt+Q'.
+/// One global hotkey: [id] is ours ('selection', 'clipboard', 'input',
+/// 'cursor', 'query'), [accelerator] like 'Alt+Q'.
 class CaptureHotkey {
   const CaptureHotkey(this.id, this.accelerator);
 
@@ -22,13 +22,24 @@ class CaptureSelection {
     this.method = 'none',
     this.app = '',
     this.title = '',
+    this.context = '',
+    this.error = '',
   });
 
   final String text;
   final int x;
   final int y;
 
-  /// How the text was got: 'uia', 'clipboard', 'own' or 'none'.
+  /// Raw surrounding text the word came from (paragraph or OCR line, for a
+  /// cursor capture; paragraph around the selection, for a selection
+  /// capture); '' when unknown.
+  final String context;
+
+  /// Why a cursor capture found nothing: '' | 'ocr-unavailable' | 'busy';
+  /// '' for other captures and on success.
+  final String error;
+
+  /// How the text was got: 'uia', 'clipboard', 'own', 'ocr' or 'none'.
   final String method;
 
   /// Source window's app (process exe name without .exe, e.g. 'msedge');
@@ -484,6 +495,41 @@ abstract final class CaptureChannel {
       method: reply['method'] as String? ?? 'none',
       app: reply['app'] as String? ?? '',
       title: reply['title'] as String? ?? '',
+      context: reply['context'] as String? ?? '',
+    );
+  }
+
+  /// Finds the word under the mouse cursor (no selection needed) via UI
+  /// Automation, falling back to Windows OCR. Returns the raw word in
+  /// [CaptureSelection.text] (may carry punctuation) plus the raw paragraph
+  /// or OCR line in [CaptureSelection.context]. Empty when unsupported or
+  /// nothing was found ([CaptureSelection.error] says why).
+  static Future<CaptureSelection> captureAtCursor() async {
+    const empty = CaptureSelection(text: '', x: 0, y: 0);
+    final reply = await _invoke<Map<Object?, Object?>>('captureAtCursor');
+    if (reply == null) return empty;
+    return CaptureSelection(
+      text: reply['text'] as String? ?? '',
+      x: reply['x'] as int? ?? 0,
+      y: reply['y'] as int? ?? 0,
+      method: reply['method'] as String? ?? 'none',
+      app: reply['app'] as String? ?? '',
+      title: reply['title'] as String? ?? '',
+      context: reply['context'] as String? ?? '',
+      error: reply['error'] as String? ?? '',
+    );
+  }
+
+  /// Whether Windows OCR is available and has an English recognizer.
+  /// (false, false, '') when unsupported or the native side is missing.
+  static Future<({bool available, bool english, String language})>
+  ocrStatus() async {
+    final reply = await _invoke<Map<Object?, Object?>>('ocrStatus');
+    if (reply == null) return (available: false, english: false, language: '');
+    return (
+      available: reply['available'] as bool? ?? false,
+      english: reply['english'] as bool? ?? false,
+      language: reply['language'] as String? ?? '',
     );
   }
 
@@ -495,6 +541,7 @@ abstract final class CaptureChannel {
   static Future<void> showPopup({
     required String text,
     required String settingsJson,
+    String context = '',
     String position = 'cursor',
     bool closeOnBlur = true,
     String mode = 'translate',
@@ -503,6 +550,7 @@ abstract final class CaptureChannel {
   }) async {
     await _invoke<void>('showPopup', {
       'text': text,
+      'context': context,
       'settings': settingsJson,
       'position': position,
       'closeOnBlur': closeOnBlur,

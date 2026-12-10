@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "capture_popup_window.cpp"
+  "cursor_ocr.cpp"
   "flutter_window.cpp"
   "tts_windows.cpp"
   "uia_selection.cpp"

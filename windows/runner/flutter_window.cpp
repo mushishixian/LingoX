@@ -6,8 +6,10 @@
 #include <cstring>
 #include <cwchar>
 #include <optional>
+#include <thread>
 #include <vector>
 
+#include "cursor_ocr.h"
 #include "flutter/generated_plugin_registrant.h"
 #include "utils.h"
 #include "win_focus.h"
@@ -36,6 +38,9 @@ constexpr int kDoubleClickKeyWaitMs = 200;
 // second click's release before onDoubleClick fires (a third click cancels).
 constexpr UINT_PTR kDoubleClickTimerId = 0x4C58;
 constexpr UINT kDoubleClickDelayMs = 250;
+// Posted (heap CursorOcrResult* in lParam) from the captureAtCursor OCR
+// worker thread back to this window.
+constexpr UINT kMsgCursorCaptureDone = WM_APP + 0x43;  // WM_APP + 'C'
 // Foreground windows where a double-click must not send Ctrl+C: terminals
 // (Ctrl+C interrupts programs), Explorer and the desktop (Ctrl+C copies files).
 const wchar_t* const kDoubleClickBlockedClasses[] = {
@@ -258,6 +263,25 @@ std::string WindowTitleUtf8(HWND hwnd) {
   return Utf8FromUtf16(title.c_str());
 }
 
+// The captureAtCursor reply map ({text, context, x, y, method, error, app,
+// title}); |x|/|y| are physical screen px.
+EncodableValue CursorReply(int x, int y, const std::string& app,
+                           const std::string& title, const std::wstring& text,
+                           const std::wstring& context, const char* method,
+                           const std::string& error) {
+  EncodableMap reply;
+  reply[EncodableValue("text")] = EncodableValue(Utf8FromUtf16(text.c_str()));
+  reply[EncodableValue("context")] =
+      EncodableValue(Utf8FromUtf16(context.c_str()));
+  reply[EncodableValue("x")] = EncodableValue(static_cast<int32_t>(x));
+  reply[EncodableValue("y")] = EncodableValue(static_cast<int32_t>(y));
+  reply[EncodableValue("method")] = EncodableValue(std::string(method));
+  reply[EncodableValue("error")] = EncodableValue(error);
+  reply[EncodableValue("app")] = EncodableValue(app);
+  reply[EncodableValue("title")] = EncodableValue(title);
+  return EncodableValue(reply);
+}
+
 }  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
@@ -369,6 +393,17 @@ bool FlutterWindow::OnCreate() {
           bool from_double_click =
               GetStringArg(args, "source") == "doubleClick";
           result->Success(CaptureSelection(restore, from_double_click));
+        } else if (method == "captureAtCursor") {
+          CaptureAtCursor(std::move(result));
+        } else if (method == "ocrStatus") {
+          const OcrStatusInfo status = GetOcrStatus();
+          EncodableMap reply;
+          reply[EncodableValue("available")] =
+              EncodableValue(status.available);
+          reply[EncodableValue("english")] = EncodableValue(status.english);
+          reply[EncodableValue("language")] =
+              EncodableValue(status.language);
+          result->Success(EncodableValue(reply));
         } else if (method == "setDoubleClick") {
           bool enabled = false;
           GetBoolArg(args, "enabled", &enabled);
@@ -389,7 +424,8 @@ bool FlutterWindow::OnCreate() {
           GetIntArg(args, "height", &height);
           width = Clamp(width, kPopupMinWidth, kPopupMaxWidth);
           height = Clamp(height, kPopupMinHeight, kPopupMaxHeight);
-          ShowPopup(GetStringArg(args, "text"), GetStringArg(args, "settings"),
+          ShowPopup(GetStringArg(args, "text"), GetStringArg(args, "context"),
+                    GetStringArg(args, "settings"),
                     GetStringArg(args, "position"), mode, width, height,
                     close_on_blur);
           result->Success();
@@ -496,6 +532,15 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   RemoveMouseHook();
   UnregisterAllHotkeys();
+  // An OCR capture may still be running on its worker thread; complete its
+  // reply now, before the channel (and engine) go away. The worker's late
+  // PostMessage then fails harmlessly and it deletes its own result.
+  if (pending_cursor_result_) {
+    TakePendingCursorResult()
+        ->Success(CursorReply(pending_cursor_x_, pending_cursor_y_,
+                              pending_cursor_app_, pending_cursor_title_,
+                              std::wstring(), std::wstring(), "none", ""));
+  }
   // Popup first: its engine must go before the main controller does.
   if (popup_) {
     popup_->Destroy();
@@ -576,11 +621,14 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
       target_is_ours ? std::string("LingoX") : ProcessNameOfWindow(target_root);
   const std::string origin_title = WindowTitleUtf8(
       target_is_ours ? (target_root ? target_root : hwnd) : target_root);
-  auto reply = [&cursor, &origin_app, &origin_title](const std::wstring& text,
-                                                     const char* method) {
+  auto reply = [&cursor, &origin_app, &origin_title](
+                   const std::wstring& text, const char* method,
+                   const std::wstring& context = std::wstring()) {
     EncodableMap reply_map;
     reply_map[EncodableValue("text")] =
         EncodableValue(Utf8FromUtf16(text.c_str()));
+    reply_map[EncodableValue("context")] =
+        EncodableValue(Utf8FromUtf16(context.c_str()));
     reply_map[EncodableValue("x")] =
         EncodableValue(static_cast<int32_t>(cursor.x));
     reply_map[EncodableValue("y")] =
@@ -698,7 +746,94 @@ EncodableValue FlutterWindow::CaptureSelection(bool restore_clipboard,
       WriteClipboardText(hwnd, saved_text);
     }
   }
-  return reply(text, IsBlank(text) ? "none" : "clipboard");
+  // Paragraph around the copied selection, for the card's origin context.
+  // Only reached on the non-own path, with text copied from another app.
+  std::wstring context;
+  if (!text.empty()) {
+    context = uia_.ReadSelectionContext();
+  }
+  return reply(text, IsBlank(text) ? "none" : "clipboard", context);
+}
+
+void FlutterWindow::CaptureAtCursor(
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+  HWND hwnd = GetHandle();
+
+  // (1) One OCR capture at a time; a second call is told off immediately.
+  // (The cursor position is still reported so Dart logs where it fired.)
+  if (pending_cursor_result_) {
+    POINT busy_pt = {0, 0};
+    GetCursorPos(&busy_pt);
+    result->Success(CursorReply(busy_pt.x, busy_pt.y, std::string(),
+                                std::string(), std::wstring(), std::wstring(),
+                                "none", "busy"));
+    return;
+  }
+
+  // (2) A visible popup would cover the text (and the screenshot); hide it
+  // and give it a moment to repaint away, as in CaptureSelection.
+  if (popup_ && popup_->IsVisible()) {
+    HidePopup(true);
+    Sleep(60);
+  }
+
+  // (3) The window under the pointer and where it came from.
+  POINT pt = {0, 0};
+  GetCursorPos(&pt);
+  HWND target = WindowFromPoint(pt);
+  HWND root = target ? GetAncestor(target, GA_ROOT) : nullptr;
+  const bool ours = root && (root == hwnd ||
+                             (popup_ && root == popup_->GetHandle()));
+  const std::string app =
+      ours ? std::string("LingoX") : ProcessNameOfWindow(root);
+  const std::string title = WindowTitleUtf8(root);
+  if (!ours && root) {
+    previous_app_ = root;
+  }
+
+  // (4) UIA first -- skipped for our own windows: a UIA client call into
+  // this same thread can deadlock.
+  if (!ours) {
+    std::wstring word;
+    std::wstring context;
+    if (uia_.ReadWordAtPoint(pt, &word, &context) && !IsBlank(word)) {
+      result->Success(
+          CursorReply(pt.x, pt.y, app, title, word, context, "uia", ""));
+      return;
+    }
+  }
+
+  // (5) OCR fallback: screenshot here (fast GDI), recognition on a worker
+  // thread, reply posted back to MessageHandler.
+  HMONITOR monitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  ScreenShot shot;
+  if (!CaptureScreenStrip(pt, dpi, &shot)) {
+    result->Success(CursorReply(pt.x, pt.y, app, title, std::wstring(),
+                                std::wstring(), "none", "ocr-failed"));
+    return;
+  }
+
+  pending_cursor_result_ = std::move(result);
+  pending_cursor_x_ = pt.x;
+  pending_cursor_y_ = pt.y;
+  pending_cursor_app_ = app;
+  pending_cursor_title_ = title;
+  try {
+    std::thread([hwnd, shot = std::move(shot)]() {
+      auto* payload = new CursorOcrResult(RecognizeWordAt(shot));
+      if (!PostMessageW(hwnd, kMsgCursorCaptureDone, 0,
+                        reinterpret_cast<LPARAM>(payload))) {
+        delete payload;
+      }
+    }).detach();
+  } catch (...) {
+    TakePendingCursorResult()
+        ->Success(CursorReply(pending_cursor_x_, pending_cursor_y_,
+                              pending_cursor_app_, pending_cursor_title_,
+                              std::wstring(), std::wstring(), "none",
+                              "ocr-failed"));
+  }
 }
 
 void FlutterWindow::SetDoubleClick(bool enabled, const std::string& modifier) {
@@ -826,6 +961,7 @@ void FlutterWindow::OnDoubleClickTimer() {
 }
 
 void FlutterWindow::ShowPopup(const std::string& text,
+                              const std::string& context,
                               const std::string& settings,
                               const std::string& position,
                               const std::string& mode, int width, int height,
@@ -834,7 +970,7 @@ void FlutterWindow::ShowPopup(const std::string& text,
     // Same mode: new content, the window keeps its position (resized if the
     // size changed). A new mode is placed like a fresh show.
     popup_->UpdateContent(PopupTargetRect(position, width, height), text,
-                          settings, mode, close_on_blur);
+                          context, settings, mode, close_on_blur);
     return;
   }
   HWND fg = GetForegroundWindow();
@@ -842,8 +978,8 @@ void FlutterWindow::ShowPopup(const std::string& text,
   if (root && root != GetHandle() && root != popup_->GetHandle()) {
     previous_app_ = root;
   }
-  popup_->ShowAt(PopupTargetRect(position, width, height), text, settings,
-                 mode, close_on_blur);
+  popup_->ShowAt(PopupTargetRect(position, width, height), text, context,
+                 settings, mode, close_on_blur);
 }
 
 RECT FlutterWindow::PopupTargetRect(const std::string& position, int width,
@@ -936,6 +1072,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
         return 0;
       }
       break;
+    case kMsgCursorCaptureDone: {
+      std::unique_ptr<CursorOcrResult> ocr_result(
+          reinterpret_cast<CursorOcrResult*>(lparam));
+      if (pending_cursor_result_) {
+        const std::wstring text = ocr_result ? ocr_result->word : std::wstring();
+        const std::wstring context =
+            ocr_result ? ocr_result->context : std::wstring();
+        const std::string error =
+            ocr_result ? ocr_result->error : std::string("ocr-failed");
+        const char* method = text.empty() ? "none" : "ocr";
+        TakePendingCursorResult()
+            ->Success(CursorReply(pending_cursor_x_, pending_cursor_y_,
+                                  pending_cursor_app_, pending_cursor_title_,
+                                  text, context, method, error));
+      }
+      return 0;
+    }
     case WM_HOTKEY: {
       auto it = hotkey_ids_.find(static_cast<int>(wparam));
       if (it != hotkey_ids_.end()) {

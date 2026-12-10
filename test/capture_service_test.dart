@@ -22,6 +22,13 @@ Future<AppController> _controller() async {
 class _FakeCapture {
   String text = '';
   String method = 'uia';
+
+  /// Paragraph around the selection for `captureSelection`. Null omits the
+  /// `context` key entirely, like an older native build.
+  String? selectionContext;
+  String cursorText = '';
+  String cursorContext = '';
+  String cursorMethod = 'uia';
   final calls = <MethodCall>[];
 
   List<MethodCall> named(String name) =>
@@ -35,7 +42,25 @@ class _FakeCapture {
         ) async {
           calls.add(call);
           if (call.method == 'captureSelection') {
-            return {'text': text, 'x': 100, 'y': 200, 'method': method};
+            return {
+              'text': text,
+              'x': 100,
+              'y': 200,
+              'method': method,
+              if (selectionContext != null) 'context': selectionContext,
+            };
+          }
+          if (call.method == 'captureAtCursor') {
+            return {
+              'text': cursorText,
+              'context': cursorContext,
+              'x': 100,
+              'y': 200,
+              'method': cursorMethod,
+              'error': '',
+              'app': 'chrome',
+              'title': 'Reddit',
+            };
           }
           return null;
         });
@@ -98,6 +123,28 @@ void _doubleClickTests() {
       expect(shows, hasLength(1));
       expect((shows.single.arguments as Map)['text'], 'abandon');
       expect(capture.isOpen, isTrue);
+      controller.dispose();
+    });
+
+    test('saveCard keeps the sentence the double-clicked word came from', () async {
+      fake.text = 'engaging';
+      fake.selectionContext =
+          'Some text. The game is becoming more engaging. More text.';
+      final controller = await start();
+
+      await doubleClick();
+
+      expect(fake.named('showPopup'), hasLength(1));
+      await controller.capture.saveCard(
+        const CaptureCardDraft(
+          front: 'engaging',
+          back: '吸引人的',
+          category: WritingIssueCategory.vocabulary,
+        ),
+      );
+
+      final cards = await controller.repository.listStudyCards();
+      expect(cards.single.originContext, 'The game is becoming more engaging.');
       controller.dispose();
     });
 
@@ -287,6 +334,192 @@ void _selectionHotkeyTests() {
       expect(shows, hasLength(1));
       expect((shows.single.arguments as Map)['text'], 'abandon');
       expect(controller.capture.isOpen, isTrue);
+    });
+
+    test('saveCard keeps the sentence the selection came from', () async {
+      fake.text = 'engaging';
+      fake.selectionContext =
+          'Some text. The game is becoming more engaging. More text.';
+      final controller = await start();
+
+      await triggerSelection();
+      expect(fake.named('showPopup'), hasLength(1));
+
+      await controller.capture.saveCard(
+        const CaptureCardDraft(
+          front: 'engaging',
+          back: '吸引人的',
+          category: WritingIssueCategory.vocabulary,
+        ),
+      );
+
+      final cards = await controller.repository.listStudyCards();
+      expect(cards.single.front, 'engaging');
+      expect(cards.single.originContext, 'The game is becoming more engaging.');
+    });
+
+    test(
+      'a reply without a context key still opens and saves with empty originContext',
+      () async {
+        fake.text = 'engaging';
+        // selectionContext stays null: the fake omits the 'context' key.
+        final controller = await start();
+
+        await triggerSelection();
+        expect(fake.named('showPopup'), hasLength(1));
+        expect(controller.capture.isOpen, isTrue);
+
+        await controller.capture.saveCard(
+          const CaptureCardDraft(
+            front: 'engaging',
+            back: '吸引人的',
+            category: WritingIssueCategory.vocabulary,
+          ),
+        );
+
+        final cards = await controller.repository.listStudyCards();
+        expect(cards.single.originContext, '');
+      },
+    );
+
+    test('a whole-sentence selection passes no context to the popup', () async {
+      fake.text = 'The game is fun.';
+      fake.selectionContext = 'Some intro text. The game is fun. Really.';
+      final controller = await start();
+
+      await triggerSelection();
+
+      final shows = fake.named('showPopup');
+      expect(shows, hasLength(1));
+      expect((shows.single.arguments as Map)['text'], 'The game is fun.');
+      expect((shows.single.arguments as Map)['context'], '');
+      expect(controller.capture.isOpen, isTrue);
+    });
+  });
+}
+
+void _cursorHotkeyTests() {
+  group('cursor hotkey (Windows channel fake)', () {
+    late _FakeCapture fake;
+
+    setUp(() {
+      fake = _FakeCapture();
+      fake.install();
+    });
+
+    tearDown(() => fake.uninstall());
+
+    Future<AppController> start() async {
+      final controller = await _controller();
+      addTearDown(controller.dispose);
+      await _settle();
+      return controller;
+    }
+
+    /// The entries of the last registerHotkeys call.
+    List<Map<Object?, Object?>> lastRegistered() {
+      final calls = fake.named('registerHotkeys');
+      return [
+        for (final entry in calls.last.arguments as List)
+          entry as Map<Object?, Object?>,
+      ];
+    }
+
+    Future<void> triggerCursor() async {
+      await CaptureChannel.handleNativeCall(
+        const MethodCall('onHotkey', 'cursor'),
+      );
+      await _settle();
+    }
+
+    test('registerHotkeys includes cursor with Alt+X when enabled', () async {
+      final controller = await start();
+
+      expect(controller.settings.captureCursorHotkey, 'Alt+X');
+      expect(
+        lastRegistered().any(
+          (e) => e['id'] == 'cursor' && e['modifiers'] == 1 && e['vk'] == 0x58,
+        ),
+        isTrue,
+      );
+    });
+
+    test('cursor hotkey opens the popup with the cleaned word', () async {
+      fake.cursorText = 'era?';
+      fake.cursorContext =
+          'Japan’s trance boom gave us gems. '
+          'What are your favourite tracks from that era?';
+      final controller = await start();
+      fake.calls.clear();
+
+      await triggerCursor();
+
+      expect(fake.named('captureAtCursor'), hasLength(1));
+      final shows = fake.named('showPopup');
+      expect(shows, hasLength(1));
+      expect((shows.single.arguments as Map)['text'], 'era');
+      expect(
+        (shows.single.arguments as Map)['context'],
+        'What are your favourite tracks from that era?',
+      );
+      expect(controller.capture.isOpen, isTrue);
+    });
+
+    test('empty cursor capture does not open the popup', () async {
+      fake.cursorText = '';
+      fake.cursorContext = 'What are your favourite tracks from that era?';
+      final controller = await start();
+
+      await triggerCursor();
+
+      expect(fake.named('captureAtCursor'), hasLength(1));
+      expect(fake.named('showPopup'), isEmpty);
+      expect(controller.capture.isOpen, isFalse);
+    });
+
+    test('saveCard keeps the sentence the cursor word came from', () async {
+      fake.cursorText = 'era?';
+      fake.cursorContext =
+          'Japan’s trance boom gave us gems. '
+          'What are your favourite tracks from that era?';
+      final controller = await start();
+
+      await triggerCursor();
+      expect(fake.named('showPopup'), hasLength(1));
+
+      await controller.capture.saveCard(
+        const CaptureCardDraft(
+          front: 'era',
+          back: '时代',
+          category: WritingIssueCategory.vocabulary,
+        ),
+      );
+
+      final cards = await controller.repository.listStudyCards();
+      expect(cards.single.front, 'era');
+      expect(
+        cards.single.originContext,
+        'What are your favourite tracks from that era?',
+      );
+    });
+
+    test('saveCard with another front does not take the popup context', () async {
+      fake.cursorText = 'era?';
+      fake.cursorContext = 'What are your favourite tracks from that era?';
+      final controller = await start();
+
+      await triggerCursor();
+
+      await controller.capture.saveCard(
+        const CaptureCardDraft(
+          front: 'other',
+          back: '其他',
+          category: WritingIssueCategory.vocabulary,
+        ),
+      );
+
+      final cards = await controller.repository.listStudyCards();
+      expect(cards.single.originContext, '');
     });
   });
 }
@@ -503,6 +736,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   _doubleClickTests();
   _selectionHotkeyTests();
+  _cursorHotkeyTests();
   _queryPopupTests();
 
   test('open/close is plain state off Windows', () async {

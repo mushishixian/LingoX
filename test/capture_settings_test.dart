@@ -149,9 +149,11 @@ void main() {
 
       expect(find.text('快捷键'), findsOneWidget);
       expect(find.text('取词与弹窗'), findsOneWidget);
+      expect(find.text('指针取词（无需选中）'), findsOneWidget);
       expect(find.text('Alt + Q'), findsOneWidget);
       expect(find.text('Alt + Shift + Q'), findsOneWidget);
       expect(find.text('Alt + W'), findsOneWidget);
+      expect(find.text('Alt + X'), findsOneWidget);
       expect(find.text('使用方式'), findsNothing);
       expect(tester.takeException(), isNull);
 
@@ -163,6 +165,7 @@ void main() {
       // Restore defaults brings it back.
       await _tapText(tester, '恢复默认快捷键');
       expect(controller.settings.captureHotkey, 'Alt+Q');
+      expect(controller.settings.captureCursorHotkey, 'Alt+X');
 
       // Recorder: Alt+E is accepted and saved.
       await _tapText(tester, '修改');
@@ -327,26 +330,35 @@ void main() {
   });
 
   group('capture hotkeys sync', () {
-    test('toSyncJson includes all four hotkeys', () {
+    test('toSyncJson includes all five hotkeys', () {
       final sync = const AppSettings().toSyncJson();
       expect(sync['captureHotkey'], 'Alt+Q');
       expect(sync['captureClipboardHotkey'], 'Alt+Shift+Q');
       expect(sync['captureInputHotkey'], 'Alt+W');
+      expect(sync['captureCursorHotkey'], 'Alt+X');
       expect(sync['queryPopupHotkey'], 'Alt+A');
     });
 
-    test('toJson and fromJson round-trip all four hotkeys', () {
+    test('toJson and fromJson round-trip all five hotkeys', () {
       final s = const AppSettings().copyWith(
         captureHotkey: 'Ctrl+1',
         captureClipboardHotkey: 'Ctrl+2',
         captureInputHotkey: 'Ctrl+3',
+        captureCursorHotkey: 'Ctrl+5',
         queryPopupHotkey: '',
       );
       final back = AppSettings.fromJson(s.toJson());
       expect(back.captureHotkey, 'Ctrl+1');
       expect(back.captureClipboardHotkey, 'Ctrl+2');
       expect(back.captureInputHotkey, 'Ctrl+3');
+      expect(back.captureCursorHotkey, 'Ctrl+5');
       expect(back.queryPopupHotkey, '');
+    });
+
+    test('an old settings JSON without the cursor key gets Alt+X', () {
+      final json = const AppSettings().toJson()
+        ..remove('captureCursorHotkey');
+      expect(AppSettings.fromJson(json).captureCursorHotkey, 'Alt+X');
     });
 
     test('mergeFromSyncJson takes the remote hotkeys', () {
@@ -355,12 +367,14 @@ void main() {
         captureHotkey: 'Ctrl+1',
         captureClipboardHotkey: 'Ctrl+2',
         captureInputHotkey: 'Ctrl+3',
+        captureCursorHotkey: 'Ctrl+5',
         queryPopupHotkey: 'Ctrl+4',
       );
       final merged = local.mergeFromSyncJson(remote.toSyncJson());
       expect(merged.captureHotkey, 'Ctrl+1');
       expect(merged.captureClipboardHotkey, 'Ctrl+2');
       expect(merged.captureInputHotkey, 'Ctrl+3');
+      expect(merged.captureCursorHotkey, 'Ctrl+5');
       expect(merged.queryPopupHotkey, 'Ctrl+4');
     });
 

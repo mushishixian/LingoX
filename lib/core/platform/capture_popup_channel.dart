@@ -6,9 +6,15 @@ import 'package:flutter/services.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 
 /// One `show` from native: the text to translate ('' = input mode), the
-/// settings as JSON (`jsonEncode(AppSettings.toJson())`) and the popup mode:
+/// sentence it came from ('' when none), the settings as JSON
+/// (`jsonEncode(AppSettings.toJson())`) and the popup mode:
 /// 'translate' (划词翻译) or 'query' (AI 查询). Missing mode = 'translate'.
-typedef CapturePopupShow = ({String text, String settingsJson, String mode});
+typedef CapturePopupShow = ({
+  String text,
+  String context,
+  String settingsJson,
+  String mode,
+});
 
 /// Popup engine side of the 划词翻译 window, served by the
 /// `lingox/capture_popup` channel (windows/runner, popup window). Runs in the
@@ -56,6 +62,7 @@ abstract final class CapturePopupChannel {
         if (!_showsController.isClosed) {
           _showsController.add((
             text: args['text'] as String? ?? '',
+            context: args['context'] as String? ?? '',
             settingsJson: args['settings'] as String? ?? '{}',
             mode: args['mode'] as String? ?? 'translate',
           ));

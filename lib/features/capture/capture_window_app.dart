@@ -123,6 +123,9 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
   /// The popup's initial text; null while hidden (an empty box is shown).
   String? _text;
 
+  /// The sentence [_text] came from ('' when it did not come from one).
+  String _context = '';
+
   @override
   void initState() {
     super.initState();
@@ -145,6 +148,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
       _settings = settings;
       _session++;
       _text = show.text;
+      _context = show.context;
       _mode = show.mode == 'query' ? 'query' : 'translate';
     });
     // The new popup is rendered by the next frame; only then may native
@@ -250,6 +254,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               settings: _settings,
               aiClient: widget.aiClient,
               initialText: text,
+              initialContext: _context,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
               onFindCard: widget.onFindCard,
