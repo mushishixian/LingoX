@@ -6,7 +6,7 @@
   - **Frontend**: Flutter (`>=3.41.0`, Dart `>=3.11.0`) + **Forui (`^0.21.3`)** UI framework.
   - **Core / Storage**: Rust (`rust/lingox_core`) + `rusqlite` (bundled SQLite) + `flutter_rust_bridge` (`2.13.0`).
   - **Sync**: Optional PocketBase cloud sync (`lib/core/services/pocketbase_client.dart`, `pocketbase_sync_service.dart`; Settings -> `云同步`), using a unified owner-scoped `sync_items` collection with LWW conflict resolution, tombstones, and 5s debounced auto-sync. Default server: `https://pb.mushishixian.space` (Nginx HTTPS vhost -> PocketBase `127.0.0.1:8090`).
-  - **External Integrations**:
+  - **External Integrations**: 
     - OpenAI-compatible AI endpoints (multi-profile configuration in Settings -> `AI 配置`).
     - MaiMemo Open API (`https://open.maimemo.com/open/api/v1/memo/...`) in Settings -> `墨墨 API`.
 

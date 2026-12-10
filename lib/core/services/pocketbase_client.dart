@@ -37,6 +37,28 @@ class PocketBaseClient {
   PocketBaseClient({http.Client? httpClient})
     : _http = httpClient ?? http.Client();
 
+  /// Expiry (`exp`) of a PocketBase JWT auth token, or null when [token] is
+  /// not a JWT carrying an `exp` claim (e.g. test doubles).
+  static DateTime? tokenExpiry(String token) {
+    final parts = token.trim().split('.');
+    if (parts.length != 3) return null;
+    try {
+      var payload = parts[1];
+      final remainder = payload.length % 4;
+      if (remainder > 0) payload += '=' * (4 - remainder);
+      final decoded = jsonDecode(utf8.decode(base64Url.decode(payload)));
+      if (decoded is Map<String, dynamic>) {
+        final exp = (decoded['exp'] as num?)?.toInt();
+        if (exp != null) {
+          return DateTime.fromMillisecondsSinceEpoch(exp * 1000, isUtc: true);
+        }
+      }
+    } catch (_) {
+      // Not a decodable JWT payload.
+    }
+    return null;
+  }
+
   String normalizeBaseUrl(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return defaultBaseUrl;

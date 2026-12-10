@@ -6,7 +6,29 @@ import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/services/pocketbase_sync_service.dart';
 import 'support/fake_pocketbase_server.dart';
 import 'support/sqlite_repo.dart';
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// Builds an unsigned JWT-shaped token carrying only an `exp` claim, the
+/// way PocketBase auth tokens look to the client's expiry check.
+String _jwtToken(String userId, DateTime exp) {
+  String seg(Map<String, dynamic> m) => base64Url
+      .encode(utf8.encode(jsonEncode(m)))
+      .replaceAll('=', '');
+  return [
+    seg({'alg': 'HS256', 'typ': 'JWT'}),
+    seg({
+      'id': userId,
+      'collectionId': '_pb_users_auth_',
+      'type': 'auth',
+      'exp': exp.millisecondsSinceEpoch ~/ 1000,
+    }),
+    'sig',
+  ].join('.');
+}
 
 
 late Future<LocalFallbackRepository> Function() makeRepo;
@@ -40,6 +62,143 @@ void main() {
         isA<PocketBaseException>().having((e) => e.isAuthError, 'isAuthError', true),
       ),
     );
+  });
+
+  test('tokenExpiry decodes JWT exp and ignores non-JWT tokens', () {
+    final exp = DateTime.utc(2026, 12, 20, 1, 2, 3);
+    expect(
+      PocketBaseClient.tokenExpiry(_jwtToken('usr_1', exp))?.toIso8601String(),
+      exp.toIso8601String(),
+    );
+    expect(PocketBaseClient.tokenExpiry('tok_usr_1_2'), isNull);
+    expect(PocketBaseClient.tokenExpiry('not.a.jwt'), isNull);
+    expect(PocketBaseClient.tokenExpiry(''), isNull);
+  });
+
+  test('expired token fails as auth-expired before any request is pushed', () async {
+    final server = FakePocketBaseServer();
+    final client = PocketBaseClient(httpClient: server.buildClient());
+    const baseUrl = 'https://pb.mushishixian.space';
+    final auth = await client.registerAndAuth(
+      baseUrl,
+      email: 'expired@lingox.local',
+      password: 'password123',
+    );
+
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    final expired = _jwtToken(
+      auth.userId,
+      DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+    );
+    server.tokens[expired] = auth.userId;
+    final settings = await repo.updateSettings(
+      (await repo.getSettings()).copyWith(
+        pbUrl: baseUrl,
+        pbEmail: auth.email,
+        pbToken: expired,
+        pbUserId: auth.userId,
+        pbSyncSettings: true,
+      ),
+    );
+    await repo.createChatSession('Never Pushed', 'travel');
+
+    final report = await PocketBaseSyncService(
+      repository: repo,
+      client: client,
+    ).sync(settings, fullResync: true);
+    expect(report.ok, isFalse);
+    expect(report.authExpired, isTrue);
+    expect(report.message, contains('重新登录'));
+    expect(server.syncItems, isEmpty, reason: 'nothing is pushed');
+  });
+
+  test('token near expiry is refreshed and the new token persisted', () async {
+    final server = FakePocketBaseServer();
+    final client = PocketBaseClient(httpClient: server.buildClient());
+    const baseUrl = 'https://pb.mushishixian.space';
+    final auth = await client.registerAndAuth(
+      baseUrl,
+      email: 'refresh@lingox.local',
+      password: 'password123',
+    );
+
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    final soon = _jwtToken(
+      auth.userId,
+      DateTime.now().toUtc().add(const Duration(hours: 1)),
+    );
+    server.tokens[soon] = auth.userId;
+    final settings = await repo.updateSettings(
+      (await repo.getSettings()).copyWith(
+        pbUrl: baseUrl,
+        pbEmail: auth.email,
+        pbToken: soon,
+        pbUserId: auth.userId,
+        pbSyncSettings: true,
+      ),
+    );
+    await repo.createChatSession('Refresh Me', 'travel');
+
+    final report = await PocketBaseSyncService(
+      repository: repo,
+      client: client,
+    ).sync(settings);
+    expect(report.ok, isTrue, reason: report.message);
+    expect(server.syncItems, isNotEmpty);
+    final persisted = (await repo.getSettings()).pbToken;
+    expect(persisted, isNot(soon));
+    expect(persisted, startsWith('tok_refresh_'));
+  });
+
+  test('bare Failed-to-create-record 400 is treated as auth-expired', () async {
+    // Real PocketBase downgrades an invalid token to guest on the records
+    // endpoints: list returns empty, create fails the rule with this exact
+    // generic 400 and no field detail.
+    final guestClient = PocketBaseClient(
+      httpClient: MockClient((request) async {
+        http.Response json(int status, Map<String, dynamic> body) =>
+            http.Response(
+              jsonEncode(body),
+              status,
+              headers: {'content-type': 'application/json'},
+            );
+        if (request.method == 'GET') {
+          return json(200, {
+            'page': 1,
+            'perPage': 200,
+            'totalItems': 0,
+            'totalPages': 0,
+            'items': [],
+          });
+        }
+        return json(400, {
+          'data': <String, dynamic>{},
+          'message': 'Failed to create record.',
+          'status': 400,
+        });
+      }),
+    );
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    final settings = await repo.updateSettings(
+      (await repo.getSettings()).copyWith(
+        pbUrl: 'https://pb.mushishixian.space',
+        pbToken: 'tok',
+        pbUserId: 'usr',
+        pbSyncSettings: true,
+      ),
+    );
+    await repo.createChatSession('Guest Push', 'travel');
+
+    final report = await PocketBaseSyncService(
+      repository: repo,
+      client: guestClient,
+    ).sync(settings);
+    expect(report.ok, isFalse);
+    expect(report.authExpired, isTrue);
+    expect(report.message, contains('重新登录'));
   });
 
   for (final backend in ['in-memory', 'sqlite']) {

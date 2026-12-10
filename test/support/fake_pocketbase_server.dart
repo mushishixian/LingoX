@@ -56,6 +56,22 @@ class FakePocketBaseServer {
       });
     }
 
+    if (method == 'POST' &&
+        path == '/api/collections/users/auth-refresh') {
+      final token = request.headers['Authorization'];
+      final uid = token != null ? tokens[token] : null;
+      if (uid == null) {
+        return _json(401, {'message': 'Unauthorized'});
+      }
+      final user = users.values.firstWhere((u) => u.id == uid);
+      final newToken = 'tok_refresh_${_seq++}';
+      tokens[newToken] = uid;
+      return _json(200, {
+        'token': newToken,
+        'record': {'id': user.id, 'email': user.email},
+      });
+    }
+
     final authToken = request.headers['Authorization'];
     final userId = authToken != null ? tokens[authToken] : null;
     if (userId == null) {

@@ -433,8 +433,11 @@ class AppController extends ChangeNotifier {
           _settings.copyWith(pbToken: '', pbUserId: ''),
         );
       } else if (report.ok) {
+        // Always re-read: the sync may have persisted changes of its own
+        // (e.g. a refreshed PocketBase token), and stamping pbLastSyncAt on
+        // the stale snapshot would overwrite them.
+        _settings = await repository.getSettings();
         if (report.hasLocalChanges) {
-          _settings = await repository.getSettings();
           _dataVersion++;
         }
         _settings = await repository.updateSettings(
