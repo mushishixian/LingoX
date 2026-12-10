@@ -11,11 +11,27 @@ class MaiMemoWordEntry {
     required this.spelling,
     this.response,
     this.meta = '',
+    this.vocId = '',
+    this.studyCount = 0,
+    this.nextStudyDate,
   });
 
   final String spelling;
   final String? response;
   final String meta;
+
+  /// 墨墨 vocabulary id (sticking-words triage key); '' when unknown.
+  final String vocId;
+
+  /// 墨墨 study count (sticking triage sorting); 0 when unknown.
+  final int studyCount;
+
+  /// Next 墨墨 study date (ISO string), for triage sorting.
+  final String? nextStudyDate;
+
+  /// Identity for parking/triage: the vocId, falling back to the spelling.
+  String get parkKey =>
+      vocId.isNotEmpty ? vocId : 'spelling:${spelling.trim().toLowerCase()}';
 }
 
 /// How the user rated a word in a practice session, mirroring the 墨墨

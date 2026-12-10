@@ -55,7 +55,7 @@ void main() {
     store.close();
 
     final reopened = SqliteLocalStore.open(path)..ensureSchema();
-    expect(kLocalDbSchemaVersion, 6);
+    expect(kLocalDbSchemaVersion, 7);
     expect(reopened.schemaVersion, kLocalDbSchemaVersion);
     final repo2 = LocalFallbackRepository(store: reopened);
     await repo2.init();
@@ -82,7 +82,7 @@ void main() {
     final opened = openLocalStorage();
     expect(opened.warning, isNull);
     final store = opened.store as SqliteLocalStore;
-    expect(store.schemaVersion, 6);
+    expect(store.schemaVersion, 7);
     final repo = LocalFallbackRepository(store: store);
     await repo.init();
     await repo.saveIrregularProgress(_progress('have'));

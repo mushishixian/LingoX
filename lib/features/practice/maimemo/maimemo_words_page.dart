@@ -59,6 +59,110 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
 
+  // 顽固词分拣 (sticking source only): parked vocIds, the triage filter
+  // (0 = 全部未停放, 1 = 只练弱词 忘记/模糊, 2 = 停车场) and list sorting
+  // (0 = 下次复习, 1 = 学习次数, 2 = 最近反馈).
+  Set<String> _parked = {};
+  int _triage = 0;
+  int _sortMode = 0;
+
+  bool _isParked(MaiMemoWordEntry w) => _parked.contains(w.parkKey);
+
+  bool _isWeakWord(MaiMemoWordEntry w) =>
+      w.response == 'FORGET' || w.response == 'VAGUE';
+
+  /// Words the current triage filter shows (today source: everything).
+  List<MaiMemoWordEntry> get _visibleWords {
+    if (_isToday) return _words;
+    return [
+      for (final w in _words)
+        if (_triage == 2
+            ? _isParked(w)
+            : !_isParked(w) && (_triage == 0 || _isWeakWord(w)))
+          w,
+    ];
+  }
+
+  int get _weakCount => [
+    for (final w in _words)
+      if (!_isParked(w) && _isWeakWord(w)) w,
+  ].length;
+
+  int get _parkedCount => [
+    for (final w in _words)
+      if (_isParked(w)) w,
+  ].length;
+
+  /// List-tab ordering of the visible words.
+  List<MaiMemoWordEntry> get _sortedVisible {
+    if (_isToday) return _visibleWords;
+    final visible = [..._visibleWords];
+    int byNextDate(MaiMemoWordEntry a, MaiMemoWordEntry b) {
+      final da = (a.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(a.nextStudyDate!);
+      final db = (b.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(b.nextStudyDate!);
+      if (da != null && db != null) return da.compareTo(db);
+      if (da != null) return -1;
+      if (db != null) return 1;
+      return b.studyCount.compareTo(a.studyCount);
+    }
+
+    visible.sort((a, b) {
+      final primary = switch (_sortMode) {
+        1 => b.studyCount.compareTo(a.studyCount),
+        2 =>
+          MaiMemoRating.responseRank(a.response).compareTo(
+            MaiMemoRating.responseRank(b.response),
+          ),
+        _ => byNextDate(a, b),
+      };
+      if (primary != 0) return primary;
+      if (_sortMode == 1) return byNextDate(a, b);
+      return b.studyCount.compareTo(a.studyCount);
+    });
+    return visible;
+  }
+
+  void _setTriage(int value) {
+    if (value == _triage) return;
+    setState(() {
+      _triage = value;
+      _startSession(_visibleWords);
+    });
+  }
+
+  Future<void> _toggleParked(MaiMemoWordEntry word) async {
+    final parked = !_isParked(word);
+    await widget.controller.repository.setMaiMemoParked(word.parkKey, parked);
+    if (!mounted) return;
+    setState(() {
+      parked ? _parked.add(word.parkKey) : _parked.remove(word.parkKey);
+      _startSession(_visibleWords);
+    });
+  }
+
+  /// 全部 / 只练弱词 / 停车场 filter chips (sticking source only).
+  Widget _triageBar() {
+    final unparked = _words.length - _parkedCount;
+    Widget chip(String label, int? count, int value) => LxChip(
+      label: label,
+      count: count,
+      selected: _triage == value,
+      onTap: () => _setTriage(value),
+    );
+    return LxChipBar(
+      padding: EdgeInsets.zero,
+      children: [
+        chip('全部', unparked, 0),
+        chip('只练弱词', _weakCount, 1),
+        chip('停车场', _parkedCount, 2),
+      ],
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -116,10 +220,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     });
     try {
       final words = _isToday ? await _loadToday() : await _loadSticking();
+      final parked = _isToday
+          ? const <String>{}
+          : await widget.controller.repository.listMaiMemoParkedVocIds();
       if (!mounted) return;
       setState(() {
         _words = words;
-        _startSession(words);
+        if (!_isToday) _parked = Set.of(parked);
+        _startSession(_visibleWords);
         _loading = false;
         _refreshing = false;
         _error = null;
@@ -146,6 +254,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           spelling: item.spelling,
           response: item.firstResponse,
           meta: '',
+          vocId: item.vocId,
         ),
     ];
   }
@@ -159,6 +268,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           spelling: r.spelling,
           response: r.lastResponse,
           meta: '学习 ${r.studyCount} 次',
+          vocId: r.vocId,
+          studyCount: r.studyCount,
+          nextStudyDate: r.nextStudyDate,
         ),
     ];
   }
@@ -265,12 +377,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   void _retryWeak() {
-    final subset = _session?.weakWordsFrom(_words) ?? const [];
+    final subset = _session?.weakWordsFrom(_visibleWords) ?? const [];
     if (subset.isEmpty) return;
     setState(() => _startSession(subset));
   }
 
-  void _restartAll() => setState(() => _startSession(_words));
+  void _restartAll() => setState(() => _startSession(_visibleWords));
 
   @override
   Widget build(BuildContext context) {
@@ -382,7 +494,35 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final finished = word == null;
 
     final Widget content;
-    if (finished) {
+    if (finished && (session == null || session.total == 0)) {
+      // A triage filter with nothing in it (e.g. no weak words left).
+      content = LxCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '这个筛选下没有单词',
+              textAlign: TextAlign.center,
+              style: typography.sm.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: lx.text,
+              ),
+            ),
+            const SizedBox(height: LxSpace.md),
+            SizedBox(
+              height: 48,
+              width: double.infinity,
+              child: FButton(
+                variant: FButtonVariant.outline,
+                onPress: () => setState(() => _tab = 1),
+                child: const Text('去列表看看'),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (finished) {
       content = _buildSummary(context);
     } else {
       final answered = _dictation ? _spellChecked : _revealed;
@@ -559,6 +699,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (!finished && !_isToday) ...[
+                    _triageBar(),
+                    const SizedBox(height: LxSpace.md),
+                  ],
                   if (!finished) ...[
                     LxSegmented<bool>(
                       segments: const [
@@ -649,6 +793,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final pad = compact ? 16.0 : 28.0;
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
+    final visible = _sortedVisible;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -662,7 +807,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '共 ${_words.length} 个',
+                      '共 ${visible.length} 个',
                       style: typography.sm.copyWith(
                         fontSize: 13,
                         color: lx.textMuted,
@@ -679,12 +824,55 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 ],
               ),
             ),
-            Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
-                itemCount: _words.length,
-                itemBuilder: (context, i) {
-                  final word = _words[i];
+            if (!_isToday) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: _triageBar(),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: LxChipBar(
+                  children: [
+                    LxChip(
+                      label: '下次复习',
+                      selected: _sortMode == 0,
+                      onTap: () => setState(() => _sortMode = 0),
+                    ),
+                    LxChip(
+                      label: '学习次数',
+                      selected: _sortMode == 1,
+                      onTap: () => setState(() => _sortMode = 1),
+                    ),
+                    LxChip(
+                      label: '最近反馈',
+                      selected: _sortMode == 2,
+                      onTap: () => setState(() => _sortMode = 2),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (visible.isEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 24, pad, pad),
+                child: Text(
+                  _triage == 2
+                      ? '停车场是空的。在列表里打开单词可以停放。'
+                      : '没有符合筛选的单词。',
+                  textAlign: TextAlign.center,
+                  style: typography.sm.copyWith(
+                    fontSize: 13,
+                    color: lx.textMuted,
+                  ),
+                ),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
+                  itemCount: visible.length,
+                  itemBuilder: (context, i) {
+                    final word = visible[i];
                   final lookup = _dict?.lookup(word.spelling);
                   final senses = lookup == null
                       ? ''
@@ -710,7 +898,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                               style: typography.sm.copyWith(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: lx.text,
+                                color: _isParked(word)
+                                    ? lx.textMuted
+                                    : lx.text,
                               ),
                             ),
                           ),
@@ -736,6 +926,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
+                              if (_isParked(word)) ...[
+                                Text(
+                                  '停车场',
+                                  style: typography.xs.copyWith(
+                                    fontSize: 12,
+                                    color: lx.textMuted,
+                                  ),
+                                ),
+                                if (pill != null || word.meta.isNotEmpty)
+                                  const SizedBox(height: 2),
+                              ],
                               if (pill case final p?) p,
                               if (word.meta.isNotEmpty) ...[
                                 if (pill != null) const SizedBox(height: 2),
@@ -775,6 +976,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       title: word.spelling,
       builder: (sheetContext) {
         var adding = false;
+        var parking = false;
         return StatefulBuilder(
           builder: (ctx, setSheet) {
             final lx = LxColors.of(ctx);
@@ -832,6 +1034,40 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     child: const Text('加入卡片'),
                   ),
                 ),
+                if (!_isToday) ...[
+                  const SizedBox(height: LxSpace.md),
+                  SizedBox(
+                    height: 48,
+                    width: double.infinity,
+                    child: FButton(
+                      variant: FButtonVariant.outline,
+                      onPress: parking
+                          ? null
+                          : () async {
+                              setSheet(() => parking = true);
+                              final parked = !_isParked(word);
+                              await _toggleParked(word);
+                              if (!mounted || !sheetContext.mounted) return;
+                              Navigator.of(sheetContext).pop();
+                              showFToast(
+                                context: context,
+                                title: Text(
+                                  parked ? '已停放这个词' : '已取消停放',
+                                ),
+                                description: Text(
+                                  parked ? '已移入停车场，不再参与练习' : '已恢复参与练习',
+                                ),
+                              );
+                            },
+                      prefix: parking
+                          ? const FCircularProgress(
+                              size: FCircularProgressSizeVariant.sm,
+                            )
+                          : null,
+                      child: Text(_isParked(word) ? '取消停放' : '停放这个词'),
+                    ),
+                  ),
+                ],
               ],
             );
           },

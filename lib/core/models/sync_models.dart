@@ -12,6 +12,10 @@ abstract final class SyncEntityType {
   static const grammarProgress = 'grammar_progress';
   static const maimemoSticking = 'maimemo_sticking';
 
+  /// One parked (triaged-out) sticking word; syncKey = vocId (or the
+  /// spelling fallback key), payload {'vocId': syncKey}.
+  static const maimemoParked = 'maimemo_parked';
+
   static const ordered = <String>[
     settings,
     chatSession,
@@ -24,6 +28,7 @@ abstract final class SyncEntityType {
     irregularProgress,
     grammarProgress,
     maimemoSticking,
+    maimemoParked,
   ];
 }
 

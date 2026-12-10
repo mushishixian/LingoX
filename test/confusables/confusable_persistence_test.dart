@@ -55,7 +55,7 @@ void main() {
 
       final reopened = SqliteLocalStore.open(path)..ensureSchema();
       expect(reopened.schemaVersion, kLocalDbSchemaVersion);
-      expect(kLocalDbSchemaVersion, 6);
+      expect(kLocalDbSchemaVersion, 7);
       final repo2 = LocalFallbackRepository(store: reopened);
       await repo2.init();
       final rows = await repo2.listConfusableProgress();
@@ -79,7 +79,7 @@ void main() {
     db.close();
 
     final store = SqliteLocalStore.open(path)..ensureSchema();
-    expect(store.schemaVersion, 6);
+    expect(store.schemaVersion, 7);
     final repo = LocalFallbackRepository(store: store);
     await repo.init();
     await repo.saveConfusableProgress(_progress('lose-loose'));

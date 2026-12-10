@@ -88,6 +88,11 @@ abstract class LingoRepository {
     required DateTime fetchedAt,
   });
 
+  /// 墨墨难词停车场 (sticking triage): vocIds parked out of practice,
+  /// cloud-synced via PocketBase (maimemo_parked) like the sticking list.
+  Future<Set<String>> listMaiMemoParkedVocIds();
+  Future<void> setMaiMemoParked(String vocId, bool parked);
+
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
   Future<ReviewResult> submitVocabReview(int wordId, ReviewRating rating);
@@ -232,6 +237,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<PracticeProgress> _irregularProgress = [];
   final List<PracticeProgress> _grammarProgress = [];
   final List<MaiMemoStudyRecord> _maimemoSticking = [];
+  final Set<String> _maimemoParked = {};
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -332,6 +338,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.maimemoSticking: [
         for (final w in _maimemoSticking) w.toJson(),
       ],
+      LocalCollection.maimemoParked: [
+        for (final vocId in _maimemoParked) {'id': vocId},
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -366,6 +375,7 @@ class LocalFallbackRepository implements LingoRepository {
     _irregularProgress.clear();
     _grammarProgress.clear();
     _maimemoSticking.clear();
+    _maimemoParked.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -452,6 +462,14 @@ class LocalFallbackRepository implements LingoRepository {
       MaiMemoStudyRecord.fromJson,
       _maimemoSticking,
     );
+    _maimemoParked
+      ..clear()
+      ..addAll(
+        snap
+            .rows(LocalCollection.maimemoParked)
+            .map((r) => r['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+      );
 
     _ankiDeletions
       ..clear()
@@ -890,6 +908,31 @@ class LocalFallbackRepository implements LingoRepository {
       ..addAll(deduped);
     _saveAll();
     if (changed) _notifyMutation();
+  }
+
+  @override
+  Future<Set<String>> listMaiMemoParkedVocIds() async =>
+      Set.unmodifiable(_maimemoParked);
+
+  @override
+  Future<void> setMaiMemoParked(String vocId, bool parked) async {
+    if (vocId.trim().isEmpty) return;
+    final changed = parked
+        ? _maimemoParked.add(vocId)
+        : _maimemoParked.remove(vocId);
+    if (!changed) return;
+    // Cloud-synced like the sticking list itself: parking writes a
+    // maimemo_parked record, unparking leaves a tombstone.
+    final comp = _composite(SyncEntityType.maimemoParked, vocId);
+    if (parked) {
+      _entityUpdatedAt[comp] = _nowIso();
+      _tombstones.remove(comp);
+    } else {
+      _entityUpdatedAt.remove(comp);
+      _tombstones[comp] = _nowIso();
+    }
+    _saveAll();
+    _notifyMutation();
   }
 
   @override
@@ -1543,6 +1586,22 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
+    for (final vocId in _maimemoParked) {
+      final comp = _composite(SyncEntityType.maimemoParked, vocId);
+      // Parked before sync existed: no timestamp yet, epoch pushes it once.
+      final ts = _entityUpdatedAt[comp] ??= '1970-01-01T00:00:00.000Z';
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.maimemoParked,
+          syncKey: vocId,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: {'vocId': vocId},
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final entry in _tombstones.entries) {
       final sep = entry.key.indexOf('|');
       if (sep <= 0) continue;
@@ -1852,6 +1911,11 @@ class LocalFallbackRepository implements LingoRepository {
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
             pulled++;
+          case SyncEntityType.maimemoParked:
+            _maimemoParked.add(item.syncKey);
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
         }
         _syncedVersions[comp] = item.clientUpdatedAt;
       }
@@ -1904,6 +1968,9 @@ class LocalFallbackRepository implements LingoRepository {
       final before = _maimemoSticking.length;
       _maimemoSticking.removeWhere((w) => w.vocId == syncKey);
       return _maimemoSticking.length < before;
+    }
+    if (type == SyncEntityType.maimemoParked) {
+      return _maimemoParked.remove(syncKey);
     }
     final localId = _findLocalIdBySyncKey(type, syncKey);
     if (localId == null) return false;

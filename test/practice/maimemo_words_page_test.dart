@@ -52,16 +52,33 @@ MaiMemoTodayItem _item(String spelling, String response, int order) =>
       firstResponse: response,
     );
 
+MaiMemoStudyRecord _record(
+  String vocId,
+  String spelling, {
+  required int studyCount,
+  required String lastResponse,
+  required String nextStudyDate,
+}) => MaiMemoStudyRecord(
+  vocId: vocId,
+  spelling: spelling,
+  studyCount: studyCount,
+  lastResponse: lastResponse,
+  nextStudyDate: nextStudyDate,
+  tags: 'STICKING',
+);
+
 Future<void> _pumpPage(
   WidgetTester tester, {
   required List<MaiMemoTodayItem> items,
+  LocalFallbackRepository? repository,
+  MaiMemoWordSource source = MaiMemoWordSource.today,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
   final controller = AppController(
-    repository: LocalFallbackRepository.inMemory(),
+    repository: repository ?? LocalFallbackRepository.inMemory(),
     maimemoClient: _FakeMaiMemoClient(items),
   );
   await controller.initialize();
@@ -95,7 +112,7 @@ Future<void> _pumpPage(
                       pageBuilder: (_, _, _) => MaiMemoWordsPage(
                         controller: controller,
                         onBack: () {},
-                        source: MaiMemoWordSource.today,
+                        source: source,
                       ),
                     ),
                   ),
@@ -117,6 +134,17 @@ Future<void> _pumpPage(
 Future<void> _tapText(WidgetTester tester, String text) async {
   await tester.ensureVisible(find.text(text).first);
   await tester.tap(find.text(text).first);
+  await tester.pumpAndSettle();
+}
+
+/// Taps an FButton by its label (sheet buttons sit at the very bottom).
+Future<void> _tapButton(WidgetTester tester, String label) async {
+  final button = find.ancestor(
+    of: find.text(label),
+    matching: find.byType(FButton),
+  );
+  await tester.ensureVisible(button.first);
+  await tester.tap(button.first);
   await tester.pumpAndSettle();
 }
 
@@ -212,6 +240,65 @@ void main() {
 
     await _tapText(tester, '核对拼写');
     expect(find.text('拼写正确'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('sticking triage: weak filter, study-count sort, parking', (
+    tester,
+  ) async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.replaceMaiMemoStickingWords([
+      _record('v1', 'abandon', studyCount: 30, lastResponse: 'FORGET', nextStudyDate: '2026-12-11T04:00:00+08:00'),
+      _record('v2', 'banana', studyCount: 5, lastResponse: 'FAMILIAR', nextStudyDate: '2026-12-10T04:00:00+08:00'),
+      _record('v3', 'cherry', studyCount: 40, lastResponse: 'VAGUE', nextStudyDate: '2026-12-12T04:00:00+08:00'),
+    ], fetchedAt: DateTime.utc(2026, 12, 9));
+
+    await _pumpPage(
+      tester,
+      items: const [],
+      repository: repo,
+      source: MaiMemoWordSource.sticking,
+    );
+
+    // Triage chips show on the review tab too.
+    expect(find.text('只练弱词'), findsOneWidget);
+    expect(find.text('停车场'), findsOneWidget);
+
+    await _tapText(tester, '列表');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.text('banana'), findsOneWidget);
+    expect(find.text('cherry'), findsOneWidget);
+
+    // Weak-only hides the familiar word.
+    await _tapText(tester, '只练弱词');
+    expect(find.text('banana'), findsNothing);
+    expect(find.text('abandon'), findsOneWidget);
+
+    // Sort by study count: cherry (40) above abandon (30).
+    await _tapText(tester, '学习次数');
+    expect(
+      tester.getTopLeft(find.text('cherry')).dy,
+      lessThan(tester.getTopLeft(find.text('abandon')).dy),
+    );
+
+    // Park abandon from its detail sheet.
+    await _tapText(tester, 'abandon');
+    await _tapButton(tester, '停放这个词');
+    expect(find.text('abandon'), findsNothing);
+    expect(await repo.listMaiMemoParkedVocIds(), {'v1'});
+
+    // Parked view shows only abandon; unparking empties it again.
+    await _tapText(tester, '停车场');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.text('cherry'), findsNothing);
+    // Let the park toast fade so it no longer covers the sheet button.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'abandon');
+    await _tapButton(tester, '取消停放');
+    expect(find.text('停车场是空的。在列表里打开单词可以停放。'), findsOneWidget);
+    expect(await repo.listMaiMemoParkedVocIds(), isEmpty);
     expect(tester.takeException(), isNull);
   });
 }
