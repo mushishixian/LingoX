@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 import 'package:path_provider/path_provider.dart';
@@ -88,20 +89,12 @@ Future<int> importCaptureInbox(
       continue; // malformed entry
     }
     if (draft.front.trim().isEmpty) continue;
-    try {
-      await repo.addStudyCard(
-        source: 'capture',
-        sourceLabel: '划词翻译',
-        category: draft.category,
-        front: draft.front,
-        back: draft.back,
-        typingAnswer: draft.typingAnswer,
-        kind: draft.kind,
-      );
-    } on DuplicateStudyCardException {
-      continue; // already a card; drop the entry silently
-    }
-    count++;
+    final added = await addWordCard(
+      repo,
+      draft.toWordCardDraft().copyWith(sourceLabel: '划词翻译'),
+    );
+    if (added == WordCardAddResult.added) count++;
+    // Duplicates are already a card; drop the entry silently.
   }
   return count;
 }

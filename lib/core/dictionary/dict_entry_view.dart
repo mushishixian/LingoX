@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -44,24 +45,15 @@ String _formatConfusables(List<DictConfusable> items, {int max = 3}) {
 }
 
 /// Text for a vocabulary card back: phonetic, optional inflection note,
-/// optional countability/confusables, senses, and optional bilingual example.
-String dictCardBack(DictLookup lookup) {
-  final entry = lookup.entry;
-  final extras = entry.extras;
-  final isNoun = _hasNounSense(entry);
-  final lines = <String>[
-    if (entry.phonetic.isNotEmpty) '/${entry.phonetic}/',
-    if (lookup.inflectionNote != null) lookup.inflectionNote!,
-    if (isNoun && extras?.countability == 'U') 'n. 不可数 [U]',
-    if (isNoun && extras?.countability == 'CU') 'n. 可数/不可数 [C/U]',
-    for (final sense in entry.senses) _senseLine(sense),
-    if (extras != null && extras.confusables.isNotEmpty)
-      '易混淆：${_formatConfusables(extras.confusables)}',
-    if (extras != null)
-      for (final ex in extras.examples.take(2)) '例句：${ex.en}\n${ex.zh}',
-  ];
-  return lines.join('\n');
-}
+/// optional countability/confusables, senses, and optional bilingual
+/// examples — assembled by the shared word-card template
+/// (`buildWordCardDraft`), so 查询回答、编辑器填入 and saved cards agree.
+String dictCardBack(DictLookup lookup) => buildWordCardDraft(
+  front: lookup.entry.word,
+  dict: lookup,
+  source: 'manual',
+  sourceLabel: '词典',
+).back;
 
 /// Dictionary entry: headword, phonetic, exam and frequency tags, inflection
 /// note, one row per sense and (when not [compact]) the inflected forms.

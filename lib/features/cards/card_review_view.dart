@@ -16,6 +16,7 @@ import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/markdown_view.dart';
+import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -1172,17 +1173,16 @@ class _CardReviewViewState extends State<CardReviewView>
     AppSettings settings, {
     required bool compact,
   }) {
-    final lx = LxColors.of(context);
     final intervals = settings.srsShowIntervals
         ? FsrsScheduler(
             FsrsConfig.fromSettings(_controller.settings),
           ).preview(card.srs, DateTime.now(), fuzz: false)
         : null;
-    final tones = <CardRating, (Color, Color)>{
-      CardRating.again: (lx.danger, lx.dangerSoft),
-      CardRating.hard: (lx.warning, lx.warningSoft),
-      CardRating.good: (lx.success, lx.successSoft),
-      CardRating.easy: (lx.accent, lx.accentSoft),
+    LxRatingTone toneOf(CardRating rating) => switch (rating) {
+      CardRating.again => LxRatingTone.again,
+      CardRating.hard => LxRatingTone.hard,
+      CardRating.good => LxRatingTone.good,
+      CardRating.easy => LxRatingTone.easy,
     };
     return Row(
       children: [
@@ -1192,14 +1192,12 @@ class _CardReviewViewState extends State<CardReviewView>
               padding: EdgeInsets.only(
                 left: rating == CardRating.again ? 0 : 8,
               ),
-              child: _RatingButton(
+              child: LxRatingButton(
                 label: rating.labelZh,
-                interval: intervals == null
+                sublabel: intervals == null
                     ? null
                     : formatSrsInterval(intervals[rating]!.interval),
-                fg: tones[rating]!.$1,
-                bg: tones[rating]!.$2,
-                muted: lx.textMuted,
+                tone: toneOf(rating),
                 onPress: () => _answer(rating, source: ReviewInput.tap),
               ),
             ),
@@ -1242,61 +1240,3 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// One of the four answer buttons: tinted background, colored label and the
-/// next interval underneath.
-class _RatingButton extends StatelessWidget {
-  final String label;
-  final String? interval;
-  final Color fg;
-  final Color bg;
-  final Color muted;
-  final VoidCallback onPress;
-
-  const _RatingButton({
-    required this.label,
-    required this.interval,
-    required this.fg,
-    required this.bg,
-    required this.muted,
-    required this.onPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final typography = context.theme.typography;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPress,
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(LxRadius.md),
-          ),
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                label,
-                style: typography.sm.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                ),
-              ),
-              if (interval != null)
-                Text(
-                  interval!,
-                  style: typography.xs.copyWith(fontSize: 12, color: muted),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

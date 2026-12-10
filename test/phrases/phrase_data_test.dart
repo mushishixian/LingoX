@@ -240,8 +240,8 @@ void main() {
         expect(back.split('\n').first, '答案：up');
         expect(back, contains('give up — 放弃'));
         expect(back, contains('stop trying or stop doing something'));
-        expect(back, contains('例：She gave up smoking last year. — 她去年戒了烟。'));
-        expect(back, contains('例：Never give up on your dreams.'));
+        expect(back, contains('> She gave up smoking last year.\n> 她去年戒了烟。'));
+        expect(back, contains('> Never give up on your dreams.'));
         expect(back, isNot(contains('A third example')), reason: 'at most two');
         expect(back, contains('形式：gives up, gave up, given up, giving up'));
         expect(back, contains('近义：quit, stop'));

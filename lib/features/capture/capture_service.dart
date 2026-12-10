@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
@@ -227,18 +228,25 @@ class CaptureService extends ChangeNotifier {
     // Cards from the AI查询 popup come through here too; they keep their own
     // source and origin, not the app the text was captured from.
     final fromQuery = d.source == 'query';
-    await controller.repository.addStudyCard(
-      source: d.source,
-      sourceLabel: fromQuery ? 'AI查询' : '划词翻译',
-      category: d.category,
-      front: d.front,
-      back: d.back,
-      typingAnswer: d.typingAnswer,
-      kind: d.kind,
-      originApp: fromQuery ? 'LingoX' : origin.app,
-      originTitle: fromQuery ? 'AI查询' : origin.title,
-      originContext: d.originContext,
+    final draft = d.toWordCardDraft().copyWith(
+      sourceLabel: d.sourceLabel.isNotEmpty
+          ? d.sourceLabel
+          : (fromQuery ? 'AI查询' : '划词翻译'),
+      originApp: fromQuery
+          ? (d.originApp.isNotEmpty ? d.originApp : 'LingoX')
+          : origin.app,
+      originTitle: fromQuery
+          ? (d.originTitle.isNotEmpty ? d.originTitle : 'AI查询')
+          : origin.title,
     );
+    // Duplicates still throw so popup callers can show “already a card”.
+    if (await addWordCard(controller.repository, draft) ==
+        WordCardAddResult.exists) {
+      final existing = await controller.repository.findStudyCardByFront(
+        d.front,
+      );
+      if (existing != null) throw DuplicateStudyCardException(existing);
+    }
     controller.notifyCardsChanged();
   }
 

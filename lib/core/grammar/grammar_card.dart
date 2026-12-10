@@ -1,3 +1,4 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/grammar/grammar_models.dart';
 import 'package:lingox/core/practice/practice_cards.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -29,22 +30,21 @@ PracticeCardDraft grammarCardDraft(GrammarItem item, GrammarCatalog catalog) {
   final question = item.hasBlank
       ? '${item.blank}（${item.choiceOptions.join(' / ')}）'
       : '改正这个句子：\n${item.wrong}';
-  final front = '$header\n\n$question';
-
-  final lines = <String>[
-    '答案：${item.hasBlank ? item.answer : item.right}',
-    '正确：${item.right}',
-    '错误：${item.wrong}',
-    if (item.note.isNotEmpty) item.note,
-    if (topic != null) ...['', '${topic.nameZh}：${topic.summaryZh}'],
-  ];
-
-  return PracticeCardDraft(
-    front: front,
-    back: lines.join('\n'),
+  return buildWordCardDraft(
+    front: header,
+    frontQuestion: question,
+    headerBackLines: [
+      '答案：${item.hasBlank ? item.answer : item.right}',
+      '正确：${item.right}',
+      '错误：${item.wrong}',
+      if (item.note.isNotEmpty) item.note,
+      if (topic != null) ...['', '${topic.nameZh}：${topic.summaryZh}'],
+    ],
     typingAnswer: item.hasBlank ? item.answer : item.right,
     tags: [grammarCardTag, '$grammarTagPrefix${item.id}'],
     kind: 'grammar',
+    source: 'manual',
+    sourceLabel: grammarCardTag,
     originContext: item.right,
   );
 }

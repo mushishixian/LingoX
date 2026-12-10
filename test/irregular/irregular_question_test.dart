@@ -187,10 +187,10 @@ void main() {
 
   test('the study card asks for both forms and answers with them', () {
     final draft = irregularCardDraft(verb('go'));
-    expect(draft.front, '不规则动词：go（去）\n过去式 / 过去分词？');
+    expect(draft.front, '不规则动词：go（去）\n\n过去式 / 过去分词？');
     expect(draft.typingAnswer, 'went gone');
     expect(draft.back.split('\n').first, 'go — went — gone');
     expect(draft.tags, ['不规则动词', 'irregular:go']);
-    expect(draft.back, contains('例：I went to school by bus.'));
+    expect(draft.back, contains('> I went to school by bus.'));
   });
 }

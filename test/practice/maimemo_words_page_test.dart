@@ -1,0 +1,217 @@
+// The 墨墨单词 page's review tab: four-grade rating with spaced requeueing
+// of weak words, and the 听音默写 dictation mode (type the spelling, check,
+// then rate). The dictionary asset bundle is missing on purpose: reveal and
+// rating work without a dictionary hit (it just shows the loading state).
+
+// ignore_for_file: deprecated_member_use
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
+import 'package:lingox/app/app.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/services/maimemo_client.dart';
+import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/rating_button.dart';
+import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
+
+/// Serves no assets: the offline dictionary never loads.
+class _MissingBundle extends AssetBundle {
+  @override
+  Future<ByteData> load(String key) => throw Exception('missing: $key');
+
+  @override
+  Future<String> loadString(String key, {bool cache = true}) =>
+      throw Exception('missing: $key');
+}
+
+class _FakeMaiMemoClient extends MaiMemoClient {
+  _FakeMaiMemoClient(this._items);
+
+  final List<MaiMemoTodayItem> _items;
+
+  @override
+  Future<List<MaiMemoTodayItem>> getTodayItems(
+    AppSettings settings, {
+    int limit = 20,
+    bool onlyUnfinished = true,
+  }) async => _items;
+}
+
+MaiMemoTodayItem _item(String spelling, String response, int order) =>
+    MaiMemoTodayItem(
+      vocId: 'voc-$spelling',
+      spelling: spelling,
+      order: order,
+      isNew: false,
+      isFinished: true,
+      firstResponse: response,
+    );
+
+Future<void> _pumpPage(
+  WidgetTester tester, {
+  required List<MaiMemoTodayItem> items,
+}) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+
+  final controller = AppController(
+    repository: LocalFallbackRepository.inMemory(),
+    maimemoClient: _FakeMaiMemoClient(items),
+  );
+  await controller.initialize();
+  await tester.pumpWidget(
+    Localizations(
+      locale: const Locale('zh'),
+      delegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: DefaultAssetBundle(
+          bundle: _MissingBundle(),
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(390, 844)),
+            child: FTheme(
+              data: buildLingoTheme(
+                controller.settings,
+                Brightness.light,
+                touch: true,
+              ),
+              child: LxScope(
+                glass: false,
+                compact: true,
+                accent: controller.settings.themeColor,
+                child: FToaster(
+                  child: Navigator(
+                    onGenerateRoute: (_) => PageRouteBuilder<void>(
+                      pageBuilder: (_, _, _) => MaiMemoWordsPage(
+                        controller: controller,
+                        onBack: () {},
+                        source: MaiMemoWordSource.today,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  // Wait for the fake load to land on the first card.
+  for (var i = 0; i < 50; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (find.text('显示释义').evaluate().isNotEmpty) break;
+  }
+}
+
+Future<void> _tapText(WidgetTester tester, String text) async {
+  await tester.ensureVisible(find.text(text).first);
+  await tester.tap(find.text(text).first);
+  await tester.pumpAndSettle();
+}
+
+/// Taps a rating button by label (the pill can show the same word).
+Future<void> _tapRating(WidgetTester tester, String label) async {
+  final button = find.ancestor(
+    of: find.text(label),
+    matching: find.byType(LxRatingButton),
+  );
+  await tester.ensureVisible(button.first);
+  await tester.tap(button.first);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('four grades, weak word requeues spaced then finishes', (
+    tester,
+  ) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.text('看词想义'), findsOneWidget);
+    expect(find.text('听音默写'), findsOneWidget);
+
+    // Reveal, then all four grades are offered (the pill may repeat 忘记).
+    await _tapText(tester, '显示释义');
+    for (final label in ['忘记', '模糊', '认识', '熟知']) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+
+    // Forgotten once: the word comes back (only word in the round).
+    await _tapRating(tester, '忘记');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.textContaining('第 2 次出现'), findsOneWidget);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+    expect(find.textContaining('第 3 次出现'), findsOneWidget);
+
+    // Third 忘记 exhausts the repeats: summary by latest rating.
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.textContaining('忘记 1'), findsOneWidget);
+    expect(find.text('重练没掌握的（1）'), findsOneWidget);
+
+    // Retry-weak restarts the round on that word.
+    await _tapText(tester, '重练没掌握的（1）');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.text('显示释义'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dictation: wrong spelling is flagged, then rating applies', (
+    tester,
+  ) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+
+    await _tapText(tester, '听音默写');
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.text('abandon'), findsNothing);
+
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'abandn');
+    await tester.pump();
+
+    await _tapText(tester, '核对拼写');
+    // Heading plus the dictionary entry headword both show the spelling.
+    expect(find.text('abandon'), findsWidgets);
+    expect(find.textContaining('拼写不对'), findsOneWidget);
+
+    await _tapRating(tester, '认识');
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.textContaining('认识 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dictation: correct spelling is confirmed', (tester) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+
+    await _tapText(tester, '听音默写');
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, ' Abandon ');
+    await tester.pump();
+
+    await _tapText(tester, '核对拼写');
+    expect(find.text('拼写正确'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
