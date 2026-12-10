@@ -103,6 +103,13 @@ class CardSchedule {
   );
 }
 
+/// [CardReviewLog.source] value for answers given in 墨墨 practice
+/// (see _recordPractice in the MaiMemo page). Such logs advance the same
+/// shared FSRS state but do not count against the card-review daily
+/// budgets (new/review per day in Settings), which govern the card
+/// review queue only; the MaiMemo queue has its own daily cap.
+const String kCardReviewLogSourceMaiMemo = 'maimemo';
+
 /// One answer given to a card during review.
 class CardReviewLog {
   /// Unique id (`rl_<micros>_<rand>`).
@@ -124,6 +131,10 @@ class CardReviewLog {
   /// Time spent on the card before answering.
   final int durationMs;
 
+  /// Where the answer was given: '' for card review, or
+  /// [kCardReviewLogSourceMaiMemo] for 墨墨 practice.
+  final String source;
+
   const CardReviewLog({
     required this.id,
     required this.rating,
@@ -132,6 +143,7 @@ class CardReviewLog {
     this.elapsedDays = 0,
     this.scheduledSeconds = 0,
     this.durationMs = 0,
+    this.source = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -142,6 +154,7 @@ class CardReviewLog {
     'elapsedDays': elapsedDays,
     'scheduledSeconds': scheduledSeconds,
     'durationMs': durationMs,
+    if (source.isNotEmpty) 'source': source,
   };
 
   factory CardReviewLog.fromJson(Map<String, dynamic> m) => CardReviewLog(
@@ -154,5 +167,6 @@ class CardReviewLog {
     elapsedDays: (m['elapsedDays'] as num?)?.toInt() ?? 0,
     scheduledSeconds: (m['scheduledSeconds'] as num?)?.toInt() ?? 0,
     durationMs: (m['durationMs'] as num?)?.toInt() ?? 0,
+    source: m['source']?.toString() ?? '',
   );
 }

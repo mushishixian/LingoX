@@ -564,6 +564,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         );
       } catch (_) {}
       final localVisible = _visibleFromLoaded(words, parked);
+      try {
+        await _graduateTodayLearningCards(localVisible);
+      } catch (e) {
+        debugPrint('[maimemo] learning-card graduation failed: $e');
+      }
       var restored = _restorableSession(localVisible, savedSession);
       final fromSnapshot = restored != null;
       restored ??= await _sessionFromCardLogs(localVisible);
@@ -751,6 +756,53 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   (_triage == 0 || _isWeakWord(w)))
           w,
     ];
+  }
+
+  /// Graduates visible words' cards left in a (re)learning step by a
+  /// passing answer given today before [_recordPractice] graduated
+  /// passing ratings directly: without this they resurface in card
+  /// review minutes after the MaiMemo round that already finished them.
+  /// Only today's last-logged passing answers on visible words are
+  /// touched; stability/difficulty are kept, the due date becomes the
+  /// plain FSRS interval from the last answer.
+  Future<void> _graduateTodayLearningCards(
+    List<MaiMemoWordEntry> visible,
+  ) async {
+    if (visible.isEmpty) return;
+    final repo = widget.controller.repository;
+    final settings = widget.controller.settings;
+    final day = SrsDay.of(DateTime.now(), settings.srsDayStartHour);
+    final scheduler = FsrsScheduler(FsrsConfig.fromSettings(settings));
+    final plan = <int, CardSchedule>{};
+    for (final w in visible) {
+      final card = await repo.findStudyCardByFront(w.spelling);
+      final s = card?.srs;
+      if (card == null || s == null || s.stability == null) continue;
+      if (s.state == CardSrsState.review) continue;
+      if (card.reviewLogs.isEmpty) continue;
+      final last = card.reviewLogs.last;
+      if (last.rating != CardRating.good &&
+          last.rating != CardRating.easy) {
+        continue;
+      }
+      if (!day.contains(last.reviewedAt.toLocal())) continue;
+      final graduated = scheduler.rescheduled(
+        CardSchedule(
+          state: CardSrsState.review,
+          step: null,
+          stability: s.stability,
+          difficulty: s.difficulty,
+          due: s.due,
+          lastReview: s.lastReview,
+          reps: s.reps,
+          lapses: s.lapses,
+        ),
+      );
+      if (graduated != null) plan[card.id] = graduated;
+    }
+    if (plan.isEmpty) return;
+    await repo.applyCardSchedules(plan);
+    widget.controller.notifyCardsChanged();
   }
 
   /// Rebuilds today's round from card review logs when no usable snapshot
@@ -984,7 +1036,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// Records one practice rating into the shared card FSRS: finds the
   /// word's card (front match), creating it labelled with the 墨墨背词
   /// source when missing, then advances its schedule with the mapped
-  /// rating. Fire-and-forget from [_rate]; failures only log.
+  /// rating. Passing ratings graduate the card straight to review
+  /// (`graduatePassing`): the word was already scheduled by 墨墨 itself,
+  /// so a minutes-long learning step would just resurface it in card
+  /// review right after this round. The log is source-tagged so it does
+  /// not count against the card-review daily budgets either.
+  /// Fire-and-forget from [_rate]; failures only log.
   Future<void> _recordPractice(
     MaiMemoWordEntry word,
     MaiMemoRating rating,
@@ -1022,7 +1079,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final now = DateTime.now();
       final result = FsrsScheduler(
         FsrsConfig.fromSettings(widget.controller.settings),
-      ).review(card.srs, cardRating, now);
+      ).review(card.srs, cardRating, now, graduatePassing: true);
       await repo.saveCardReview(
         card.id,
         schedule: result.schedule,
@@ -1033,6 +1090,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           reviewedAt: now.toUtc(),
           elapsedDays: result.elapsedDays,
           scheduledSeconds: result.interval.inSeconds,
+          source: kCardReviewLogSourceMaiMemo,
         ),
       );
       widget.controller.notifyCardsChanged();
