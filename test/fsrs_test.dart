@@ -70,6 +70,34 @@ void main() {
     expect((s.reps, s.lapses), (3, 1));
   });
 
+  test('graduatePassing sends a new Good straight to review', () {
+    final f = FsrsScheduler(const FsrsConfig(enableFuzzing: false));
+    final t0 = DateTime.utc(2026, 1, 1);
+    final plain = f.review(null, CardRating.good, t0).schedule;
+    expect(plain.state, CardSrsState.learning);
+    expect(plain.due, t0.add(const Duration(minutes: 10)));
+
+    final graduated = f.review(
+      null,
+      CardRating.good,
+      t0,
+      graduatePassing: true,
+    );
+    expect(graduated.schedule.state, CardSrsState.review);
+    expect(graduated.schedule.step, isNull);
+    expect(graduated.schedule.stability, plain.stability);
+    expect(graduated.interval.inSeconds, greaterThanOrEqualTo(86400));
+
+    // Weak ratings keep their learning steps even when graduating passes.
+    final again = f.review(
+      null,
+      CardRating.again,
+      t0,
+      graduatePassing: true,
+    ).schedule;
+    expect(again.state, CardSrsState.learning);
+  });
+
   test('fuzz keeps review intervals near the unfuzzed value', () {
     final t0 = DateTime.utc(2026, 1, 1);
     final plain = FsrsScheduler(const FsrsConfig(enableFuzzing: false));

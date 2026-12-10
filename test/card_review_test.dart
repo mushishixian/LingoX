@@ -14,13 +14,19 @@ Future<StudyCard> _addCard(LingoRepository repo, String front) =>
       back: 'back of $front',
     );
 
-CardReviewLog _log(CardRating r, int stateBefore, DateTime at, [String? id]) =>
-    CardReviewLog(
-      id: id ?? 'rl_${at.microsecondsSinceEpoch}_${r.name}',
-      rating: r,
-      stateBefore: stateBefore,
-      reviewedAt: at,
-    );
+CardReviewLog _log(
+  CardRating r,
+  int stateBefore,
+  DateTime at, [
+  String? id,
+  String source = '',
+]) => CardReviewLog(
+  id: id ?? 'rl_${at.microsecondsSinceEpoch}_${r.name}',
+  rating: r,
+  stateBefore: stateBefore,
+  reviewedAt: at,
+  source: source,
+);
 
 StudyCard _card(
   int id, {
@@ -204,6 +210,38 @@ void main() {
       expect(q.review.length, 2, reason: '3-1');
       expect(q.reviewDueTotal, 4);
       expect(q.newTotal, 5);
+    });
+
+    test('maimemo logs do not eat the daily budgets', () {
+      final today = now.subtract(const Duration(hours: 1));
+      final cards = [
+        for (var i = 1; i <= 5; i++)
+          _card(i, createdAt: '2026-01-0${i}T00:00:00.000Z'),
+        _card(
+          10,
+          srs: _sched(CardSrsState.review, now.add(const Duration(days: 3))),
+          logs: [
+            _log(CardRating.good, CardSrsState.newCard, today, 'a',
+                kCardReviewLogSourceMaiMemo),
+            _log(CardRating.good, CardSrsState.review, today, 'b',
+                kCardReviewLogSourceMaiMemo),
+            _log(CardRating.good, CardSrsState.newCard, today, 'c'),
+          ],
+        ),
+      ];
+      final q = ReviewQueue.build(
+        cards,
+        const AppSettings(
+          srsNewPerDay: 3,
+          srsReviewsPerDay: 3,
+          srsNewIgnoreReviewLimit: true,
+        ),
+        now,
+      );
+      expect(q.newDoneToday, 1, reason: 'only the card-review log counts');
+      expect(q.reviewsDoneToday, 0);
+      expect(q.answersToday, 1);
+      expect(q.fresh.map((c) => c.id), [1, 2], reason: '3-1');
     });
 
     test('the review day starts at the configured hour', () {

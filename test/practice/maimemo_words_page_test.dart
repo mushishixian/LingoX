@@ -286,6 +286,81 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('familiar rating graduates the card, due days later', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('alpha', null, 0)],
+      repository: repository,
+    );
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final card = await repository.findStudyCardByFront('alpha');
+    expect(card, isNotNull);
+    expect(card!.srs, isNotNull);
+    expect(card.srs!.state, CardSrsState.review, reason: 'no 10m step');
+    expect(
+      card.srs!.due.isAfter(
+        DateTime.now().toUtc().add(const Duration(days: 1)),
+      ),
+      isTrue,
+    );
+    expect(card.reviewLogs.single.source, kCardReviewLogSourceMaiMemo);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('legacy learning card from today graduates on load', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await repository.init();
+    final created = await repository.addStudyCard(
+      source: 'maimemo',
+      sourceLabel: '墨墨背词',
+      category: WritingIssueCategory.vocabulary,
+      front: 'alpha',
+      back: 'back of alpha',
+    );
+    final now = DateTime.now();
+    await repository.saveCardReview(
+      created.id,
+      schedule: CardSchedule(
+        state: CardSrsState.learning,
+        step: 1,
+        stability: 2.3065,
+        difficulty: 5,
+        due: now.toUtc().add(const Duration(minutes: 10)),
+        lastReview: now.toUtc(),
+      ),
+      log: CardReviewLog(
+        id: 'rl_legacy',
+        rating: CardRating.good,
+        stateBefore: CardSrsState.newCard,
+        reviewedAt: now.toUtc(),
+      ),
+    );
+
+    await _pumpPage(
+      tester,
+      items: [_item('alpha', null, 0)],
+      repository: repository,
+    );
+
+    final card = await repository.findStudyCardByFront('alpha');
+    expect(card!.srs!.state, CardSrsState.review);
+    expect(
+      card.srs!.due.isAfter(now.toUtc().add(const Duration(days: 1))),
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('dictation: wrong spelling is flagged, then rating applies', (
     tester,
   ) async {
