@@ -143,6 +143,9 @@ class ReviewQueue {
     for (final card in cards) {
       for (final log in card.reviewLogs) {
         if (!day.contains(log.reviewedAt.toLocal())) continue;
+        // 墨墨 practice shares the FSRS state but has its own daily cap;
+        // its answers must not eat the card-review budgets below.
+        if (log.source == kCardReviewLogSourceMaiMemo) continue;
         answers++;
         if (log.stateBefore == CardSrsState.newCard) newDone++;
         if (log.stateBefore == CardSrsState.review) reviewsDone++;

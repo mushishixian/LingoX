@@ -275,13 +275,23 @@ class FsrsScheduler {
   }
 
   /// Answers [current] (null = new card) with [rating] at [now]. Equal to
-  /// `preview(current, now, fuzz: fuzz)[rating]`.
+  /// `preview(current, now, fuzz: fuzz)[rating]`. With [graduatePassing],
+  /// Good/Easy graduate a (re)learning card straight to review instead of
+  /// advancing a learning step — used for ratings given outside card review
+  /// (墨墨 practice), where the word was already exposed by that system's
+  /// own schedule and a minutes-later step would just resurface it there.
   FsrsReviewResult review(
     CardSchedule? current,
     CardRating rating,
     DateTime now, {
     bool fuzz = true,
-  }) => preview(current, now, fuzz: fuzz)[rating]!;
+    bool graduatePassing = false,
+  }) => preview(
+    current,
+    now,
+    fuzz: fuzz,
+    graduatePassing: graduatePassing,
+  )[rating]!;
 
   /// What each button would schedule at [now]. The passing ratings are ordered
   /// as in Anki (Hard < Good < Easy in days, equal only at the maximum
@@ -291,6 +301,7 @@ class FsrsScheduler {
     CardSchedule? current,
     DateTime now, {
     bool fuzz = true,
+    bool graduatePassing = false,
   }) {
     now = now.toUtc();
     final card = current ?? CardSchedule.fresh(now);
@@ -300,7 +311,13 @@ class FsrsScheduler {
     final sameDay = daysSince != null && daysSince < 1;
     final plans = {
       for (final rating in CardRating.values)
-        rating: _plan(card, rating, now, sameDay: sameDay),
+        rating: _plan(
+          card,
+          rating,
+          now,
+          sameDay: sameDay,
+          graduatePassing: graduatePassing,
+        ),
     };
 
     // Again is ordered on its own. Then Hard, Good, Easy: each graduating
@@ -380,6 +397,7 @@ class FsrsScheduler {
     CardRating rating,
     DateTime now, {
     required bool sameDay,
+    required bool graduatePassing,
   }) {
     final r = rating.value;
     if (card.state == CardSrsState.review) {
@@ -431,6 +449,17 @@ class FsrsScheduler {
     }
     final reviewDays = _nextInterval(stability);
     final curStep = card.step ?? 0;
+    if (graduatePassing &&
+        (rating == CardRating.good || rating == CardRating.easy)) {
+      return _Plan(
+        state: CardSrsState.review,
+        step: null,
+        stability: stability,
+        difficulty: difficulty,
+        graduates: true,
+        reviewDays: reviewDays,
+      );
+    }
     if (steps.isEmpty ||
         (curStep >= steps.length && rating != CardRating.again)) {
       return _Plan(
