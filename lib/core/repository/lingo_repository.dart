@@ -568,13 +568,59 @@ class LocalFallbackRepository implements LingoRepository {
     return changed;
   }
 
+  /// Tags stored review logs written by 墨墨 practice before logs
+  /// carried a source (see [isLegacyMaiMemoLogId]), so they stop
+  /// counting against the card-review daily budgets. Only the sync
+  /// timestamp is bumped, like [_demoteStoredWordKinds]. Returns
+  /// whether anything changed.
+  bool _tagLegacyMaiMemoLogs() {
+    var changed = false;
+    final now = _nowIso();
+    for (var i = 0; i < _cards.length; i++) {
+      final card = _cards[i];
+      bool legacy(CardReviewLog l) =>
+          l.source.isEmpty && isLegacyMaiMemoLogId(l.id);
+      if (!card.reviewLogs.any(legacy)) continue;
+      _cards[i] = card.copyWith(
+        reviewLogs: [
+          for (final l in card.reviewLogs)
+            if (legacy(l))
+              CardReviewLog(
+                id: l.id,
+                rating: l.rating,
+                stateBefore: l.stateBefore,
+                reviewedAt: l.reviewedAt,
+                elapsedDays: l.elapsedDays,
+                scheduledSeconds: l.scheduledSeconds,
+                durationMs: l.durationMs,
+                source: kCardReviewLogSourceMaiMemo,
+              )
+            else
+              l,
+        ],
+      );
+      final key = _ensureEntityKey(
+        SyncEntityType.studyCard,
+        card.id,
+        fallback: _newSyncKey('sc'),
+      );
+      final comp = _composite(SyncEntityType.studyCard, key);
+      _entityUpdatedAt[comp] = now;
+      _tombstones.remove(comp);
+      changed = true;
+    }
+    return changed;
+  }
+
   @override
   Future<void> init() async {
     final store = _store;
     // Without a store there is nothing to load: the state stays as it is.
     if (store != null) _applySnapshot(store.loadSnapshot());
     _ensureDeviceId();
-    if (_demoteStoredWordKinds()) _saveAll();
+    final demotedKinds = _demoteStoredWordKinds();
+    final taggedLogs = _tagLegacyMaiMemoLogs();
+    if (demotedKinds || taggedLogs) _saveAll();
 
     if (_words.isEmpty) {
       final now = DateTime.now().toUtc().toIso8601String();

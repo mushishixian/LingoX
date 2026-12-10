@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
+import 'package:lingox/core/storage/local_storage_io.dart';
+import 'package:lingox/core/storage/local_store.dart';
 
 Future<StudyCard> _addCard(LingoRepository repo, String front) =>
     repo.addStudyCard(
@@ -95,6 +99,63 @@ void main() {
       final reset = await repo.resetCardSchedule(card.id);
       expect(reset!.srs, isNull);
       expect(reset.reviewLogs.single.id, 'rl_2', reason: 'logs are kept');
+    });
+
+    test('legacy maimemo logs are source-tagged on load', () async {
+      final tmp = Directory.systemTemp.createTempSync('lingox_logsrc_');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      final path = '${tmp.path}/local_state.json';
+      final at = DateTime.utc(2026, 5, 10, 9);
+      final card = _card(
+        7,
+        srs: _sched(CardSrsState.review, at),
+        logs: [
+          // Legacy 墨墨 id: decimal suffix, not 4 digits.
+          _log(CardRating.good, CardSrsState.newCard, at, 'rl_1760000000_123456789'),
+          // Card-review id: exactly 4 hex chars.
+          _log(CardRating.good, CardSrsState.review, at, 'rl_1760000000_0a1f'),
+          // Ambiguous 4-digit suffix counts as card review.
+          _log(CardRating.good, CardSrsState.review, at, 'rl_1760000000_1234'),
+        ],
+      );
+      JsonLocalStore(path).writeSnapshot(
+        LocalSnapshot(
+          nextId: 100,
+          collections: {
+            LocalCollection.cards: [card.toJson()],
+          },
+          entityKeys: {'${SyncEntityType.studyCard}:7': 'sc_legacy7'},
+          entityUpdatedAt: {
+            '${SyncEntityType.studyCard}|sc_legacy7': '2026-01-01T00:00:00Z',
+          },
+        ),
+      );
+
+      final repo = LocalFallbackRepository(store: JsonLocalStore(path));
+      await repo.init();
+      final migrated = (await repo.listStudyCards()).single;
+      expect(migrated.reviewLogs.map((l) => l.source), [
+        kCardReviewLogSourceMaiMemo,
+        '',
+        '',
+      ]);
+      expect(migrated.updatedAt, card.updatedAt, reason: 'content untouched');
+
+      // The tag goes out on sync with a newer timestamp, and persists.
+      final state = await repo.exportSyncState();
+      final item = state.items.firstWhere((i) => i.syncKey == 'sc_legacy7');
+      expect(
+        DateTime.parse(item.clientUpdatedAt).isAfter(
+          DateTime.parse('2026-01-01T00:00:00Z'),
+        ),
+        isTrue,
+      );
+      final reopened = LocalFallbackRepository(store: JsonLocalStore(path));
+      await reopened.init();
+      expect(
+        (await reopened.listStudyCards()).single.reviewLogs.first.source,
+        kCardReviewLogSourceMaiMemo,
+      );
     });
 
     test('review state survives a JSON round trip', () {

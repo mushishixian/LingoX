@@ -8,8 +8,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
+import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -35,9 +37,44 @@ class _SpeechTts extends TtsService {
 
 const _desktop = Size(1280, 800);
 
+/// Canned AI replies for the AI完善/AI助记 actions.
+class _FakeAiClient extends AiClient {
+  @override
+  Future<Map<String, dynamic>?> enrichWord({
+    required AppSettings settings,
+    required String word,
+    String? meaningZhHint,
+    Map<String, dynamic> existingContext = const {},
+    List<String> missingCategories = const [],
+  }) async => {
+    'phonetic': 'tʃɒŋˈsɑːm',
+    'senses': [
+      {'pos': 'n.', 'meaning': '旗袍'},
+    ],
+    'examples': [
+      {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
+    ],
+  };
+
+  @override
+  Future<AiMnemonicResult> generateMnemonic({
+    required AppSettings settings,
+    required String word,
+    required String meaningZh,
+    List<String> confusables = const [],
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
+  }) async => AiMnemonicResult(
+    mnemonic: '【场景故事】联想口诀：记住 $word。',
+    exampleEn: '',
+    exampleZh: '',
+  );
+}
+
 Future<AppController> _controllerWith(
   List<Map<String, String?>> cards, {
   AppSettings? settings,
+  AiClient? aiClient,
 }) async {
   final repo = LocalFallbackRepository.inMemory();
   for (final c in cards) {
@@ -50,7 +87,7 @@ Future<AppController> _controllerWith(
       typingAnswer: c['typing'],
     );
   }
-  final controller = AppController(repository: repo);
+  final controller = AppController(repository: repo, aiClient: aiClient);
   await controller.initialize();
   if (settings != null) await controller.updateSettings(settings);
   return controller;
@@ -422,6 +459,89 @@ void main() {
     });
   });
 
+  group('AI actions on the revealed back', () {
+    const aiSettings = AppSettings(aiApiKey: 'test-key');
+
+    testWidgets('pure word: enrich and mnemonic save and show', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.text('AI 完善'), findsOneWidget);
+      expect(find.text('AI 助记'), findsOneWidget);
+
+      await tester.tap(find.text('AI 助记'));
+      await tester.pumpAndSettle();
+      var infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.word, 'cheongsam');
+      expect(infos.single.mnemonics.single, contains('联想口诀'));
+      expect(find.textContaining('联想口诀'), findsOneWidget);
+
+      await tester.tap(find.text('AI 完善'));
+      await tester.pumpAndSettle();
+      infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.enrich['senses'], isNotEmpty);
+      expect(find.textContaining('旗袍'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phrase: mnemonic only, saved under the phrase', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'take off', 'back': '起飞；脱下'},
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.text('AI 助记'), findsOneWidget);
+      expect(find.text('AI 完善'), findsNothing);
+
+      await tester.tap(find.text('AI 助记'));
+      await tester.pumpAndSettle();
+      final infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.word, 'take off');
+      expect(infos.single.mnemonics.single, contains('联想口诀'));
+      expect(find.textContaining('联想口诀'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('sentence card: no AI actions', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'I like apples very much today.', 'back': '我今天很喜欢苹果。'},
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.text('AI 助记'), findsNothing);
+      expect(find.text('AI 完善'), findsNothing);
+    });
+
+    testWidgets('stored AI info shows on the back without generating', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'alpha', 'back': '甲；阿法'},
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await controller.repository.saveAiWordInfo(
+        AiWordInfo(
+          word: 'alpha',
+          mnemonics: const ['已有助记口诀'],
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.textContaining('已有助记口诀'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('typing field focus', () {
     bool fieldFocused(WidgetTester tester) => tester
         .widget<EditableText>(find.byType(EditableText))
@@ -437,7 +557,54 @@ void main() {
       expect(fieldFocused(tester), isTrue);
     });
 
-    testWidgets('Enter reveals, then rating keys work without a click', (
+    testWidgets('space reveals after rating by mouse click', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'first front', 'back': 'first back'},
+      {'front': 'second front', 'back': 'second back'},
+    ]);
+    await _pump(tester, controller);
+
+    await _reveal(tester);
+    await _rate(tester, '良好');
+    expect(find.text('second front'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('second back'), findsOneWidget);
+  });
+
+  testWidgets('space reveals after tapping the card text', (tester) async {
+    final controller = await _controllerWith([
+      {'front': 'first front', 'back': 'first back'},
+    ]);
+    await _pump(tester, controller);
+
+    await tester.tap(find.text('first front'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('first back'), findsOneWidget);
+  });
+
+  testWidgets('space reveals after focus leaves the review subtree', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'first front', 'back': 'first back'},
+    ]);
+    await _pump(tester, controller);
+
+    // Focus on some chrome outside the review subtree (e.g. a sidebar
+    // button left focused after a tab switch): the subtree Focus
+    // handler never sees the key, so the global fallback must reveal.
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(find.text('first back'), findsOneWidget);
+  });
+
+  testWidgets('Enter reveals, then rating keys work without a click', (
       tester,
     ) async {
       final controller = await _controllerWith([

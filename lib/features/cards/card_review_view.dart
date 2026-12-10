@@ -5,6 +5,9 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/haptics.dart';
@@ -69,6 +72,17 @@ class _CardReviewViewState extends State<CardReviewView>
   final _typeCtrl = TextEditingController();
   final _typeFocus = FocusNode(debugLabel: 'card-review-type');
   final _keyFocus = FocusNode(debugLabel: 'card-review-keys');
+
+  /// Stored AI info (AI完善 + AI助记） by normalized term, loaded with the
+  /// cards and kept in sync here after each generation (same record the
+  /// 墨墨 page and capture popup use).
+  Map<String, AiWordInfo> _aiInfoByWord = {};
+
+  /// The term currently generating AI info, and which kind.
+  String? _aiBusyWord;
+  String? _aiBusyKind;
+
+  OfflineDictionary? _dict;
   final _undoStack = <_UndoStep>[];
   late final AnswerFxController _fx;
 
@@ -119,13 +133,16 @@ class _CardReviewViewState extends State<CardReviewView>
     _seenDataVersion = _controller.dataVersion;
     _seenSettings = _settingsKey(_controller.settings);
     _controller.addListener(_onControllerChanged);
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
     _reload();
+    unawaited(_loadDict());
     // Loads the offline voice before the first card is spoken.
     unawaited(TtsService.instance.warmUp());
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _controller.removeListener(_onControllerChanged);
     _dueTimer?.cancel();
     _ticker?.cancel();
@@ -203,12 +220,38 @@ class _CardReviewViewState extends State<CardReviewView>
 
   Future<void> _reload() async {
     final cards = await _controller.repository.listStudyCards();
+    var aiInfos = const <AiWordInfo>[];
+    try {
+      aiInfos = await _controller.repository.listAiWordInfos();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _cards = cards;
+      _aiInfoByWord = {for (final i in aiInfos) i.word: i};
       _loaded = true;
       _rebuild();
     });
+  }
+
+  Future<void> _loadDict() async {
+    try {
+      final dict = dictionaryIfReady() ?? await OfflineDictionary.instance();
+      if (!mounted) return;
+      setState(() => _dict = dict);
+    } catch (_) {
+      // No dictionary: lookups miss and the AI fallback takes over.
+    }
+  }
+
+  Future<DictLookup?> _lookupTerm(String term) async {
+    try {
+      final dict =
+          _dict ?? dictionaryIfReady() ?? await OfflineDictionary.instance();
+      _dict = dict;
+      return dict.lookup(term);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Recomputes the queue and picks the current card. A passive rebuild
@@ -582,6 +625,277 @@ class _CardReviewViewState extends State<CardReviewView>
     );
   }
 
+  // --- AI完善 / AI助记： same AiWordInfo record as the 墨墨 page. Pure
+  // word cards get both actions; phrase cards get 助记 only. ---
+
+  /// The bare term of a pure single-word card, or null.
+  static String? _pureWordTerm(StudyCard card) =>
+      isPureEnglishWord(card.front) ? plainCardFront(card.front) : null;
+
+  static final _phraseLike = RegExp(r'^[^\n.!?;:,，。？！；：、…]{1,60}$');
+
+  static bool _looksLikePhrase(String term) {
+    final tokens =
+        term.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).length;
+    return tokens >= 1 && tokens <= 5 && _phraseLike.hasMatch(term);
+  }
+
+  /// The phrase term of a phrase card: the practice cards record it in
+  /// `originContext` and as a `短语：…` first front line; capture cards
+  /// carry it as the whole front. Anything sentence-like is rejected.
+  static String? _phraseTerm(StudyCard card) {
+    if (card.effectiveKind != 'phrase') return null;
+    for (final raw in [card.originContext, card.front]) {
+      var t = plainCardFront(raw).split('\n').first.trim();
+      for (final prefix in ['短语：', '短语:']) {
+        if (t.startsWith(prefix)) t = t.substring(prefix.length).trim();
+      }
+      if (_looksLikePhrase(t)) return t;
+    }
+    return null;
+  }
+
+  String? _aiBusyKindFor(String term) =>
+      _aiBusyWord == normalizeAiWordKey(term) ? _aiBusyKind : null;
+
+  void _toastAiCard(String title, [String? description]) {
+    if (context.findAncestorStateOfType<FToasterState>() == null) return;
+    showFToast(
+      context: context,
+      title: Text(title),
+      description: description == null ? null : Text(description),
+    );
+  }
+
+  /// The term's first known Chinese meaning (dictionary, else stored AI
+  /// senses, else the card back), used as the hint for AI generation.
+  String _meaningHint(StudyCard card, String term, DictLookup? lookup) {
+    if (lookup != null && lookup.entry.senses.isNotEmpty) {
+      return lookup.entry.senses.first.meaning;
+    }
+    final senses = _aiInfoByWord[normalizeAiWordKey(term)]?.enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          return s['meaning'].toString().trim();
+        }
+      }
+    }
+    final cjk = RegExp(r'[㐀-鿿豈-﫿]');
+    for (final raw in card.back.split('\n')) {
+      var line = raw.trim();
+      if (line.isEmpty || line.startsWith('/') || line.startsWith('>')) {
+        continue;
+      }
+      final dash = line.indexOf(' — ');
+      if (dash > 0) {
+        final rhs = line.substring(dash + 3).trim();
+        if (rhs.isNotEmpty) return rhs;
+      }
+      line = line.replaceFirst(RegExp(r'^-\s*(?:\*\S+\*\s*)?'), '');
+      if (line.startsWith('/')) continue;
+      if (cjk.hasMatch(line)) {
+        return line.length > 100 ? line.substring(0, 100) : line;
+      }
+    }
+    return '';
+  }
+
+  /// AI完善： generates the detail categories for [term] in one request
+  /// and persists them (cloud-synced) merged over any existing AI info.
+  Future<void> _runAiEnrich(StudyCard card, String term) async {
+    if (_aiBusyWord != null) return;
+    final lookup = await _lookupTerm(term);
+    if (!mounted) return;
+    final entry = lookup?.entry;
+    final missing = missingAiEnrichCategories(entry);
+    if (entry != null && missing.isEmpty) {
+      _toastAiCard('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+      return;
+    }
+    final settings = _controller.settings;
+    if (!_controller.aiClient.isConfigured(settings)) {
+      _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(term);
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'enrich';
+    });
+    try {
+      final raw = await _controller.aiClient.enrichWord(
+        settings: settings,
+        word: term,
+        meaningZhHint: _meaningHint(card, term, lookup),
+        existingContext: aiEnrichExistingContext(entry),
+        missingCategories: missing,
+      );
+      if (!mounted) return;
+      final enrich =
+          raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
+      if (enrich == null || enrich.isEmpty) {
+        if (entry != null) {
+          _toastAiCard('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
+        } else {
+          _toastAiCard('AI 完善失败', '检查 AI 设置后重试');
+        }
+        return;
+      }
+      final existing = _aiInfoByWord[key];
+      final info = AiWordInfo(
+        word: key,
+        enrich: enrich,
+        mnemonics: existing?.mnemonics ?? const [],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await _controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (mounted) _toastAiCard('AI 完善失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// AI助记： generates one memory hook for [term] and replaces the stored
+  /// mnemonics with it (synced). When the current mnemonics carry manual
+  /// edits, asks first — generating overwrites them.
+  Future<void> _runAiMnemonic(StudyCard card, String term) async {
+    if (_aiBusyWord != null) return;
+    final settings = _controller.settings;
+    if (!_controller.aiClient.isConfigured(settings)) {
+      _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(term);
+    final before = _aiInfoByWord[key];
+    if (before != null &&
+        before.mnemonicsManual &&
+        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      final ok = await showMnemonicOverwriteConfirm(context);
+      if (!ok || !mounted) return;
+    }
+    final lookup = await _lookupTerm(term);
+    if (!mounted) return;
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'mnemonic';
+    });
+    try {
+      final result = await _controller.aiClient.generateMnemonic(
+        settings: settings,
+        word: term,
+        meaningZh: _meaningHint(card, term, lookup),
+        confusables: lookup == null
+            ? const []
+            : dictConfusableWords(lookup.entry),
+      );
+      if (!mounted) return;
+      final mnemonic = result.mnemonic.trim();
+      if (mnemonic.isEmpty) {
+        _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
+        return;
+      }
+      final info = AiWordInfo(
+        word: key,
+        enrich: pruneAiEnrichAgainstEntry(
+          before?.enrich ?? const {},
+          lookup?.entry,
+        ),
+        mnemonics: [mnemonic],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await _controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (mounted) _toastAiCard('AI 助记失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// Manual mnemonic edit from the pencil on a mnemonic line: saves
+  /// through the repository (synced) and marks the record manually
+  /// edited, so the next AI助记 asks before overwriting.
+  Future<void> _editMnemonic(String term, int index, String current) async {
+    final info = _aiInfoByWord[normalizeAiWordKey(term)];
+    if (info == null || index < 0 || index >= info.mnemonics.length) return;
+    final saved = await showMnemonicEditor(context, current);
+    if (saved == null || !mounted) return;
+    final next = [...info.mnemonics];
+    final trimmed = saved.trim();
+    if (trimmed.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = trimmed;
+    }
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: next,
+      mnemonicsManual: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    try {
+      await _controller.repository.saveAiWordInfo(updated);
+    } catch (e) {
+      if (mounted) _toastAiCard('助记保存失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _aiInfoByWord[info.word] = updated);
+    _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
+  }
+
+  /// Stored AI sections + action row under the revealed back: both
+  /// actions for a pure word, 助记 only for a phrase, nothing otherwise.
+  Widget? _buildCardAiSection(
+    BuildContext context,
+    StudyCard card, {
+    required bool compact,
+  }) {
+    final pure = _pureWordTerm(card);
+    final term = pure ?? _phraseTerm(card);
+    if (term == null) return null;
+    final info = _aiInfoByWord[normalizeAiWordKey(term)];
+    final entry = _dict?.lookup(term)?.entry;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (info != null && !info.isEmpty)
+          AiWordInfoSections(
+            info: info,
+            entry: entry,
+            order: _settings.wordDetailOrder,
+            hiddenBlocks: _settings.wordDetailHiddenBlocks,
+            onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+          ),
+        if (info != null && !info.isEmpty) const SizedBox(height: LxSpace.md),
+        AiWordActionRow(
+          onEnrich: pure != null ? () => _runAiEnrich(card, term) : null,
+          onMnemonic: () => _runAiMnemonic(card, term),
+          busyKind: _aiBusyKindFor(term),
+          compact: compact,
+        ),
+      ],
+    );
+  }
+
   void _addNewCards() {
     setState(() {
       _extraNew += _extraNewStep;
@@ -591,43 +905,68 @@ class _CardReviewViewState extends State<CardReviewView>
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    return _handleReviewKey(event)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  /// Global fallback for review keys when the primary focus sits outside
+  /// this subtree (a sidebar/tab button after switching pages, say):
+  /// the focused [_keyFocus] handler never sees those events, so space
+  /// would just re-press that button. Only fires while this view is the
+  /// visible, unobscured route (offstage tabs keep their ticker off).
+  bool _onGlobalKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (!_canTakeFocus(context)) return false;
+    // Returning true does not stop focus dispatch, so only act when the
+    // event would not reach [_onKey] anyway: primary focus outside this
+    // subtree (or nowhere). Inside, [_onKey] owns the key.
+    var node = FocusManager.instance.primaryFocus;
+    while (node != null) {
+      if (node == _keyFocus) return false;
+      node = node.parent;
+    }
+    return _handleReviewKey(event);
+  }
+
+  /// Shared key handling for [_onKey] and [_onGlobalKey]. Returns whether
+  /// the key was consumed.
+  bool _handleReviewKey(KeyDownEvent event) {
     // Keys typed into the spelling field belong to the field.
-    if (_typeFocus.hasFocus) return KeyEventResult.ignored;
+    if (_typeFocus.hasFocus) return false;
     final keys = HardwareKeyboard.instance;
     final key = event.logicalKey;
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       if ((keys.isControlPressed || keys.isMetaPressed) &&
           !keys.isShiftPressed &&
           key == LogicalKeyboardKey.keyZ) {
-        if (_preview) return KeyEventResult.ignored;
+        if (_preview) return false;
         _undo();
-        return KeyEventResult.handled;
+        return true;
       }
-      return KeyEventResult.ignored;
+      return false;
     }
-    if (_current == null) return KeyEventResult.ignored;
+    if (_current == null) return false;
     if (key == LogicalKeyboardKey.keyR) {
-      return _speakSide(_current!, revealed: _revealed)
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
+      return _speakSide(_current!, revealed: _revealed);
     }
     if (!_revealed) {
       if (key == LogicalKeyboardKey.space ||
           key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.numpadEnter) {
         _reveal();
-        return KeyEventResult.handled;
+        return true;
       }
-      return KeyEventResult.ignored;
+      return false;
     }
     if (_preview) {
       if (key == LogicalKeyboardKey.space ||
           key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.numpadEnter) {
         _coverAnswer();
-        return KeyEventResult.handled;
+        return true;
       }
-      return KeyEventResult.ignored;
+      return false;
     }
     final rating = switch (key) {
       LogicalKeyboardKey.digit1 ||
@@ -640,9 +979,9 @@ class _CardReviewViewState extends State<CardReviewView>
       LogicalKeyboardKey.numpad4 => CardRating.easy,
       _ => null,
     };
-    if (rating == null) return KeyEventResult.ignored;
+    if (rating == null) return false;
     _answer(rating);
-    return KeyEventResult.handled;
+    return true;
   }
 
   @override
@@ -880,6 +1219,9 @@ class _CardReviewViewState extends State<CardReviewView>
     final settings = _settings;
     final typing = !_revealed && _typingEnabled(card, settings);
     if (typing) _scheduleTypeFocus(context);
+    final aiSection = _revealed
+        ? _buildCardAiSection(context, card, compact: compact)
+        : null;
     // Preview only: a word card's marked examples sit under its front as
     // context. Phrase cards are excluded — their front is a cloze question
     // and a full example would give the answer away (it stays on the back).
@@ -989,6 +1331,10 @@ class _CardReviewViewState extends State<CardReviewView>
                       ],
                     ),
                   ),
+                  if (aiSection != null) ...[
+                    const SizedBox(height: LxSpace.md),
+                    aiSection,
+                  ],
                 ],
               ],
             ),

@@ -41,6 +41,11 @@ String _plainFront(String front) {
   return s;
 }
 
+/// [front] reduced to its plain term text (see [_plainFront]): markdown
+/// marks stripped, a leading `【mode】` tag and surrounding quotes removed.
+/// Multi-line fronts keep their line breaks; callers take the term line.
+String plainCardFront(String front) => _plainFront(front);
+
 /// Whether [front] is a single pure English word: ASCII letters with
 /// internal apostrophes or hyphens (`don't`, `well-known`). Markdown marks
 /// and wrappers such as `【查词】` or a quoted term are ignored, so

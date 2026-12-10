@@ -110,6 +110,17 @@ class CardSchedule {
 /// review queue only; the MaiMemo queue has its own daily cap.
 const String kCardReviewLogSourceMaiMemo = 'maimemo';
 
+/// Whether [id] was minted by 墨墨 practice before logs carried a source.
+/// Card-review log ids always end in exactly 4 hex characters
+/// (`rl_<micros>_<4 hex>`, see `_newLogId` in card review), while the
+/// MaiMemo recorder used a decimal suffix from `Random(1 << 30)` — a
+/// value that is therefore virtually never exactly 4 digits. A 4-digit
+/// suffix is treated as card review; anything else decimal is MaiMemo.
+bool isLegacyMaiMemoLogId(String id) {
+  final match = RegExp(r'^rl_\d+_(\d+)$').firstMatch(id);
+  return match != null && match.group(1)!.length != 4;
+}
+
 /// One answer given to a card during review.
 class CardReviewLog {
   /// Unique id (`rl_<micros>_<rand>`).
