@@ -10,6 +10,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/platform/capture_popup_channel.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -40,6 +41,8 @@ Future<void> runCaptureWindowApp() async {
       onSaveCard: (draft) =>
           CapturePopupChannel.saveCard(jsonEncode(draft.toJson())),
       onFindCard: CapturePopupChannel.findCard,
+      onLoadAiInfo: CapturePopupChannel.loadAiInfo,
+      onSaveAiInfo: CapturePopupChannel.saveAiInfo,
       onSaveQuery: CapturePopupChannel.saveQuery,
       onOpenInQuery: (text, recordId) =>
           unawaited(CapturePopupChannel.openInQuery(text, recordId: recordId)),
@@ -66,6 +69,8 @@ class CaptureWindowApp extends StatefulWidget {
     required this.onClose,
     required this.onSaveCard,
     this.onFindCard,
+    this.onLoadAiInfo,
+    this.onSaveAiInfo,
     this.onSaveQuery,
     this.onOpenInQuery,
     this.onPinChanged,
@@ -84,6 +89,10 @@ class CaptureWindowApp extends StatefulWidget {
 
   /// Looks up a saved card by front (see [CapturePopup.onFindCard]).
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
+
+  /// Loads/saves stored AI info via the main engine (see [CapturePopup]).
+  final Future<AiWordInfo?> Function(String word)? onLoadAiInfo;
+  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
 
   /// Saves an AI query record (JSON) in the main engine; returns its id.
   final Future<int?> Function(String recordJson)? onSaveQuery;
@@ -244,6 +253,8 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
               onFindCard: widget.onFindCard,
+              onLoadAiInfo: widget.onLoadAiInfo,
+              onSaveAiInfo: widget.onSaveAiInfo,
               onOpenInQuery: _translateOpenInQuery,
               onPinChanged: widget.onPinChanged,
               onDragStart: widget.onDragStart,

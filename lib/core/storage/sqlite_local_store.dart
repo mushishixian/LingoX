@@ -7,7 +7,7 @@ import 'local_store.dart';
 
 /// Schema version, kept in `PRAGMA user_version`. Each schema change appends
 /// one step to [_schemaSteps]; a database is brought up to date step by step.
-const kLocalDbSchemaVersion = 6;
+const kLocalDbSchemaVersion = 9;
 
 const _schemaSteps = <List<String>>[
   [
@@ -67,6 +67,21 @@ const _schemaSteps = <List<String>>[
   ],
   [
     'CREATE TABLE IF NOT EXISTS maimemo_sticking ('
+        'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
+        'json TEXT NOT NULL)',
+  ],
+  [
+    'CREATE TABLE IF NOT EXISTS maimemo_parked ('
+        'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
+        'json TEXT NOT NULL)',
+  ],
+  [
+    'CREATE TABLE IF NOT EXISTS word_ai_info ('
+        'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
+        'json TEXT NOT NULL)',
+  ],
+  [
+    'CREATE TABLE IF NOT EXISTS maimemo_sessions ('
         'id TEXT PRIMARY KEY, pos INTEGER NOT NULL, updated_at TEXT, '
         'json TEXT NOT NULL)',
   ],
@@ -133,6 +148,9 @@ const _rowTables = <String, _RowTable>{
   LocalCollection.irregularProgress: _RowTable('irregular_progress'),
   LocalCollection.grammarProgress: _RowTable('grammar_progress'),
   LocalCollection.maimemoSticking: _RowTable('maimemo_sticking'),
+  LocalCollection.maimemoParked: _RowTable('maimemo_parked'),
+  LocalCollection.wordAiInfo: _RowTable('word_ai_info'),
+  LocalCollection.maimemoSessions: _RowTable('maimemo_sessions'),
 };
 
 String _afterBar(String composite) {

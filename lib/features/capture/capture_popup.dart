@@ -4,8 +4,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/dictionary/dict_example_store.dart';
-import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -31,6 +33,8 @@ class CapturePopup extends StatefulWidget {
     required this.onClose,
     required this.onSaveCard,
     this.onFindCard,
+    this.onLoadAiInfo,
+    this.onSaveAiInfo,
     this.onOpenInQuery,
     this.onPinChanged,
     this.onDragStart,
@@ -56,6 +60,16 @@ class CapturePopup extends StatefulWidget {
 
   /// Looks up a card with the same front as the draft. Null skips the check.
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
+
+  /// Loads the stored AI info (AI完善/AI助记） for [word] from the host
+  /// (the main engine's repository on Windows). Null on hosts whose engine
+  /// must not read the repository (Android): no stored info is shown there.
+  final Future<AiWordInfo?> Function(String word)? onLoadAiInfo;
+
+  /// Persists AI info generated here through the host (main engine on
+  /// Windows, the capture AI inbox on Android). Null keeps the popup
+  /// session-only.
+  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
 
   /// Null hides 深入查询.
   final void Function(String text)? onOpenInQuery;
@@ -83,20 +97,17 @@ class _CapturePopupState extends State<CapturePopup> {
   /// Bumped by every request; a response from an older request is dropped.
   int _requestId = 0;
 
-  /// The text of the current request, trimmed.
-  String _requestText = '';
-
   /// Dictionary and AI-only states: the first lookup (or the AI call when
   /// there is no dictionary hit) is in flight.
   bool _loading = false;
 
-  /// The AI call is in flight (shown under a dictionary hit).
-  bool _aiLoading = false;
-
   bool _examplesLoading = false;
 
-  /// The AI was asked for the current text, so 'AI 详解' is no longer offered.
-  bool _aiAsked = false;
+  /// Stored (or just-generated) AI info for the current dictionary word.
+  AiWordInfo? _aiInfo;
+
+  /// Which AI action is running for the current word ('enrich'|'mnemonic').
+  String? _aiBusyKind;
   bool _failed = false;
   bool _unconfigured = false;
   CaptureTranslation? _result;
@@ -107,8 +118,8 @@ class _CapturePopupState extends State<CapturePopup> {
   /// Cancels the AI call in flight when a new text starts or the popup closes.
   AiCancelToken? _cancel;
 
-  /// Dictionary hit for an English term; the AI is not called for it until
-  /// the user asks (see [_askAi]).
+  /// Dictionary hit for an English term; AI完善/AI助记 run only when the
+  /// user presses their buttons (see [_runAiEnrich]).
   DictLookup? _dict;
   bool _copied = false;
   bool _saving = false;
@@ -158,11 +169,10 @@ class _CapturePopupState extends State<CapturePopup> {
     _cancel?.cancel();
     _cancel = AiCancelToken();
     _stream.value = null;
-    _requestText = text;
     _loading = true;
-    _aiLoading = false;
     _examplesLoading = false;
-    _aiAsked = false;
+    _aiInfo = null;
+    _aiBusyKind = null;
     _failed = false;
     _unconfigured = false;
     _result = null;
@@ -231,8 +241,9 @@ class _CapturePopupState extends State<CapturePopup> {
     }
   }
 
-  /// The dictionary answers first. The AI is called only when there is no
-  /// dictionary hit; on a hit it waits for [_askAi].
+  /// The dictionary answers first. The AI translation is called only when
+  /// there is no dictionary hit; on a hit, AI完善/AI助记 wait for their
+  /// buttons and stored AI info is loaded in the background.
   Future<void> _fetch(int id, String text) async {
     final dict = await _lookupDict(text);
     if (!mounted || id != _requestId) return;
@@ -244,6 +255,9 @@ class _CapturePopupState extends State<CapturePopup> {
       _dict = dict;
       _loading = false;
     });
+    if (widget.onLoadAiInfo != null) {
+      unawaited(_loadAiInfo(id, dict.entry.word));
+    }
     if (_aiReady && (dict.entry.extras?.examples.length ?? 0) < 2) {
       unawaited(_fillExamples(id, dict));
     }
@@ -304,15 +318,12 @@ class _CapturePopupState extends State<CapturePopup> {
   Future<void> _requestAi(int id, String text) async {
     _stream.value = null;
     setState(() {
-      _aiAsked = true;
-      _aiLoading = true;
       _failed = false;
     });
     final result = await _callAi(text, id);
     if (!mounted || id != _requestId) return;
     setState(() {
       _loading = false;
-      _aiLoading = false;
       _result = result;
       _failed = result == null && _aiReady;
       _unconfigured = result == null && !_aiReady;
@@ -321,23 +332,202 @@ class _CapturePopupState extends State<CapturePopup> {
     if (result != null) unawaited(_checkExisting(id));
   }
 
-  /// 'AI 详解' under a dictionary hit: offered once per text when AI is set up.
-  bool get _canAskAi => _dict != null && !_aiAsked && _aiReady;
-
-  void _askAi() => _requestAi(_requestId, _requestText);
-
-  void _askAiFromKeyboard() {
-    if (_canAskAi) _askAi();
+  /// Loads the stored AI info for the dictionary word (host-provided; the
+  /// popup engines never touch the repository themselves).
+  Future<void> _loadAiInfo(int id, String word) async {
+    final load = widget.onLoadAiInfo;
+    if (load == null) return;
+    try {
+      final info = await load(word);
+      if (!mounted || id != _requestId || info == null) return;
+      setState(() => _aiInfo = info);
+    } catch (_) {
+      // No stored AI info shown; generating still works.
+    }
   }
 
-  /// 重试: under a dictionary hit only the AI is called again; otherwise the
-  /// whole translation runs again.
-  void _onRetry() {
-    if (_dict != null) {
-      _askAi();
-    } else {
-      _retranslate();
+  AiWordInfo? _displayAiInfo(String word) {
+    final info = _aiInfo;
+    if (info == null) return null;
+    return normalizeAiWordKey(info.word) == normalizeAiWordKey(word)
+        ? info
+        : null;
+  }
+
+  void _toastAi(String title, [String? description]) {
+    if (context.findAncestorStateOfType<FToasterState>() == null) return;
+    showFToast(
+      context: context,
+      title: Text(title),
+      description: description == null ? null : Text(description),
+    );
+  }
+
+  /// Persists [info] through the host. Returns whether it was saved (also
+  /// true when no saver is wired, i.e. session-only display).
+  Future<bool> _saveAiInfo(AiWordInfo info) async {
+    final save = widget.onSaveAiInfo;
+    if (save == null) return true;
+    try {
+      await save(info);
+      return true;
+    } catch (e) {
+      if (mounted) _toastAi('AI 信息保存失败', '$e');
+      return false;
     }
+  }
+
+  String _firstMeaning(String word, DictLookup lookup) {
+    if (lookup.entry.senses.isNotEmpty) {
+      return lookup.entry.senses.first.meaning;
+    }
+    final senses = _aiInfo?.enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map &&
+            (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          return s['meaning'].toString().trim();
+        }
+      }
+    }
+    return '';
+  }
+
+  /// AI完善： generates only the categories the dictionary lacks and
+  /// replaces the stored AI enrich with the new result. Repeated runs
+  /// overwrite previous AI data only — dictionary-present categories are
+  /// pruned away first, so dictionary data is never overwritten.
+  Future<void> _runAiEnrich(String word, DictLookup lookup) async {
+    if (_aiBusyKind != null) return;
+    final entry = lookup.entry;
+    final missing = missingAiEnrichCategories(entry);
+    if (missing.isEmpty) {
+      _toastAi('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+      return;
+    }
+    if (!_aiReady) {
+      _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    setState(() => _aiBusyKind = 'enrich');
+    try {
+      final raw = await widget.aiClient.enrichWord(
+        settings: widget.settings,
+        word: word,
+        meaningZhHint: _firstMeaning(word, lookup),
+        existingContext: aiEnrichExistingContext(entry),
+        missingCategories: missing,
+      );
+      if (!mounted) return;
+      final enrich = raw == null
+          ? null
+          : pruneAiEnrichAgainstEntry(raw, entry);
+      if (enrich == null || enrich.isEmpty) {
+        _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
+        return;
+      }
+      final info = AiWordInfo(
+        word: key,
+        enrich: enrich,
+        mnemonics: _aiInfo?.mnemonics ?? const [],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      setState(() => _aiInfo = info);
+      if (await _saveAiInfo(info) && mounted) {
+        _toastAi('AI 完善已保存');
+      }
+    } catch (e) {
+      if (mounted) _toastAi('AI 完善失败', '$e');
+    } finally {
+      if (mounted) setState(() => _aiBusyKind = null);
+    }
+  }
+
+  /// AI助记： generates one memory hook for [word] and replaces the stored
+  /// mnemonics with it. When the current mnemonics carry manual edits, asks
+  /// first — generating overwrites them.
+  Future<void> _runAiMnemonic(String word, DictLookup lookup) async {
+    if (_aiBusyKind != null) return;
+    if (!_aiReady) {
+      _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    final before = _aiInfo;
+    if (before != null &&
+        normalizeAiWordKey(before.word) == key &&
+        before.mnemonicsManual &&
+        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      final ok = await showMnemonicOverwriteConfirm(context);
+      if (!ok || !mounted) return;
+    }
+    setState(() => _aiBusyKind = 'mnemonic');
+    try {
+      final result = await widget.aiClient.generateMnemonic(
+        settings: widget.settings,
+        word: word,
+        meaningZh: _firstMeaning(word, lookup),
+        confusables: dictConfusableWords(lookup.entry),
+      );
+      if (!mounted) return;
+      final mnemonic = result.mnemonic.trim();
+      if (mnemonic.isEmpty) {
+        _toastAi('AI 助记失败', '检查 AI 设置后重试');
+        return;
+      }
+      final info = AiWordInfo(
+        word: key,
+        enrich: pruneAiEnrichAgainstEntry(
+          _aiInfo?.enrich ?? const {},
+          lookup.entry,
+        ),
+        mnemonics: [mnemonic],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      setState(() => _aiInfo = info);
+      if (await _saveAiInfo(info) && mounted) {
+        _toastAi('AI 助记已保存');
+      }
+    } catch (e) {
+      if (mounted) _toastAi('AI 助记失败', '$e');
+    } finally {
+      if (mounted) setState(() => _aiBusyKind = null);
+    }
+  }
+
+  /// Manual mnemonic edit from the pencil on a mnemonic line: saves through
+  /// the host and marks the record manually edited, so the next AI助记 asks
+  /// before overwriting. Empty text deletes the line.
+  Future<void> _editMnemonic(int index, String current) async {
+    final info = _aiInfo;
+    if (info == null || index < 0 || index >= info.mnemonics.length) return;
+    final saved = await showMnemonicEditor(context, current);
+    if (saved == null || !mounted) return;
+    final next = [...info.mnemonics];
+    final trimmed = saved.trim();
+    if (trimmed.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = trimmed;
+    }
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: next,
+      mnemonicsManual: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    setState(() => _aiInfo = updated);
+    if (await _saveAiInfo(updated) && mounted) {
+      _toastAi('助记已保存');
+    }
+  }
+
+  /// Ctrl+Enter (⌘+Enter on macOS) under a dictionary hit runs AI完善.
+  void _askAiFromKeyboard() {
+    final dict = _dict;
+    if (dict != null) unawaited(_runAiEnrich(dict.entry.word, dict));
   }
 
   /// Ctrl+Enter (⌘+Enter on macOS) asks the AI when that is offered.
@@ -503,6 +693,19 @@ class _CapturePopupState extends State<CapturePopup> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_dict != null && widget.settings.captureShowDetails) ...[
+                  LxNoSelect(
+                    child: AiWordActionRow(
+                      compact: true,
+                      busyKind: _aiBusyKind,
+                      onEnrich: () =>
+                          _runAiEnrich(_dict!.entry.word, _dict!),
+                      onMnemonic: () =>
+                          _runAiMnemonic(_dict!.entry.word, _dict!),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 LxNoSelect(child: _actionBar()),
               ],
             ),
@@ -738,8 +941,69 @@ class _CapturePopupState extends State<CapturePopup> {
     );
   }
 
-  /// Dictionary block first (instant), then the AI extras underneath.
+  /// Full dictionary detail (instant): reuses the shared [DictEntryView] —
+  /// same blocks, saved block order and hover explanations as every other
+  /// word detail, including the AI完善/AI助记 buttons. The buttons persist
+  /// only through the host callbacks ([onLoadAiInfo]/[onSaveAiInfo]); this
+  /// engine never touches the repository itself. When an AI translation
+  /// result already carries its own example, the dictionary examples are
+  /// hidden here so the same example is not repeated.
+  Widget _dictFullBody(LxColors lx, FTypography typo, DictLookup lookup) {
+    var display = lookup;
+    final extras = lookup.entry.extras;
+    if (_result != null &&
+        _result!.exampleEn.trim().isNotEmpty &&
+        extras != null) {
+      display = DictLookup(
+        entry: lookup.entry.copyWith(
+          extras: DictExtras(
+            countability: extras.countability,
+            cefr: extras.cefr,
+            variantType: extras.variantType,
+            variantWord: extras.variantWord,
+            confusables: extras.confusables,
+            collocations: extras.collocations,
+            synonyms: extras.synonyms,
+            antonyms: extras.antonyms,
+            family: extras.family,
+            phrasalMeaning: extras.phrasalMeaning,
+          ),
+        ),
+        query: lookup.query,
+        inflectionNote: lookup.inflectionNote,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DictEntryView(
+          display,
+          selectable: false,
+          detailOrder: widget.settings.wordDetailOrder,
+          hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
+          aiInfo: _displayAiInfo(display.entry.word),
+          aiBusyKind: _aiBusyKind,
+          showAiActions: false,
+          onAiEnrich: () => _runAiEnrich(display.entry.word, display),
+          onAiMnemonic: () => _runAiMnemonic(display.entry.word, display),
+          onEditMnemonic: _editMnemonic,
+        ),
+        if (_examplesLoading && _result == null) ...[
+          const SizedBox(height: 8),
+          Text('正在生成例句…', style: typo.xs.copyWith(color: lx.textMuted)),
+        ],
+      ],
+    );
+  }
+
+  /// Dictionary block first (instant).
+  /// With 显示单词详情 on this is [_dictFullBody]; off keeps the minimal
+  /// rendering below (headword, first senses, confusables line).
   Widget _dictBody(LxColors lx, FTypography typo, DictLookup lookup) {
+    if (widget.settings.captureShowDetails) {
+      return _dictFullBody(lx, typo, lookup);
+    }
     final entry = lookup.entry;
     final extras = entry.extras;
     final dictExamples =
@@ -944,7 +1208,6 @@ class _CapturePopupState extends State<CapturePopup> {
             Text('正在生成例句…', style: typo.xs.copyWith(color: lx.textMuted)),
           ],
         ],
-        _aiExtras(lx, typo),
       ],
     );
   }
@@ -1190,111 +1453,6 @@ class _CapturePopupState extends State<CapturePopup> {
           color: fg ?? lx.textMuted,
           height: 1.25,
         ),
-      ),
-    );
-  }
-
-  /// The AI part under the dictionary block: the 'AI 详解' button (or the
-  /// setup hint), loading, failure, and the AI example and note.
-  Widget _aiExtras(LxColors lx, FTypography typo) {
-    final muted = typo.sm.copyWith(color: lx.textMuted);
-    if (_aiLoading) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: ValueListenableBuilder<AiStreamUpdate?>(
-          valueListenable: _stream,
-          builder: (context, update, _) {
-            final text = update?.text ?? '';
-            if (text.isEmpty) {
-              return Row(
-                children: [
-                  const FCircularProgress(
-                    size: FCircularProgressSizeVariant.sm,
-                  ),
-                  const SizedBox(width: 8),
-                  Text('AI 补充中…', style: typo.xs.copyWith(color: lx.textMuted)),
-                ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Flexible(child: Text(text, style: muted)),
-                const SizedBox(width: 4),
-                AiStreamingCaret(color: lx.accent),
-              ],
-            );
-          },
-        ),
-      );
-    }
-    if (_failed) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Row(
-          children: [
-            Text('AI 补充失败', style: typo.xs.copyWith(color: lx.textMuted)),
-            const SizedBox(width: 8),
-            FButton(
-              size: FButtonSizeVariant.sm,
-              variant: FButtonVariant.outline,
-              onPress: _onRetry,
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      );
-    }
-    if (_dict != null && !_aiAsked) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 14),
-        child: _aiReady
-            ? FButton(
-                size: FButtonSizeVariant.sm,
-                variant: FButtonVariant.outline,
-                mainAxisSize: MainAxisSize.min,
-                prefix: const Icon(FIcons.sparkles),
-                onPress: _askAi,
-                child: const Text('AI 详解'),
-              )
-            : Text(
-                '配置 AI 后可显示例句和讲解',
-                style: typo.xs.copyWith(color: lx.textMuted),
-              ),
-      );
-    }
-    final result = _result;
-    if (result == null) return const SizedBox.shrink();
-    if (result.exampleEn.isEmpty &&
-        result.exampleZh.isEmpty &&
-        result.note.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (result.exampleEn.isNotEmpty)
-            _exampleCard(
-              lx,
-              typo,
-              en: result.exampleEn,
-              zh: result.exampleZh,
-              ttsId: 'capture-ex',
-            )
-          else if (result.exampleZh.isNotEmpty)
-            Text(result.exampleZh, style: muted),
-          if (result.note.isNotEmpty) ...[
-            if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty)
-              const SizedBox(height: 10),
-            Text(
-              result.note,
-              style: typo.xs.copyWith(color: lx.textSubtle, height: 1.5),
-            ),
-          ],
-        ],
       ),
     );
   }

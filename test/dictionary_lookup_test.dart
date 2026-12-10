@@ -90,9 +90,10 @@ void main() {
     test('dictCardBack gives phonetic and one sense per line', () async {
       final hit = (await _fixture()).lookup('abandon')!;
 
+      // The shared word-card template: phonetic, then bulleted senses.
       expect(
         dictCardBack(hit),
-        "/ə'bændən/\nvt. 放弃, 抛弃\nn. 放任",
+        "/ə'bændən/\n\n- *vt.* 放弃, 抛弃\n- *n.* 放任",
       );
     });
 

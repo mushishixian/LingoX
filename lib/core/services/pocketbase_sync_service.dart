@@ -31,6 +31,10 @@ class PocketBaseSyncService {
   final LingoRepository repository;
   final PocketBaseClient client;
 
+  /// Last successful token refresh by this instance (throttles refreshes for
+  /// servers configured with a very short token lifetime).
+  DateTime? _lastTokenRefreshAt;
+
   PocketBaseSyncService({
     required this.repository,
     required this.client,
@@ -41,8 +45,9 @@ class PocketBaseSyncService {
     bool fullResync = false,
   }) async {
     final baseUrl = client.normalizeBaseUrl(settings.pbUrl);
-    final token = settings.pbToken.trim();
-    final userId = settings.pbUserId.trim();
+    var effectiveSettings = settings;
+    var token = settings.pbToken.trim();
+    var userId = settings.pbUserId.trim();
 
     if (token.isEmpty || userId.isEmpty) {
       return const PocketBaseSyncReport(
@@ -52,6 +57,50 @@ class PocketBaseSyncService {
     }
 
     try {
+      // PocketBase tokens expire. An expired/invalid token is silently
+      // downgraded to guest on the records endpoints: listing then returns
+      // an empty (owner-filtered) result and creating fails the create rule
+      // with a generic 400 "Failed to create record." (no field detail), so
+      // expiry must be detected from the JWT itself instead of relying on a
+      // 401. Near expiry, extend the session via auth-refresh while the old
+      // token is still valid (refreshing an expired token is rejected).
+      final expiry = PocketBaseClient.tokenExpiry(token);
+      if (expiry != null) {
+        final now = DateTime.now().toUtc();
+        if (!expiry.isAfter(now)) {
+          return const PocketBaseSyncReport(
+            ok: false,
+            authExpired: true,
+            message: '登录状态已过期，请重新登录',
+          );
+        }
+        final lastRefresh = _lastTokenRefreshAt;
+        final refreshThrottled =
+            lastRefresh != null &&
+            now.difference(lastRefresh) < const Duration(hours: 1);
+        if (!refreshThrottled &&
+            expiry.difference(now) <= const Duration(hours: 24)) {
+          try {
+            final auth = await client.authRefresh(baseUrl, token);
+            token = auth.token;
+            if (auth.userId.isNotEmpty) userId = auth.userId;
+            _lastTokenRefreshAt = now;
+            effectiveSettings = await repository.updateSettings(
+              effectiveSettings.copyWith(pbToken: token, pbUserId: userId),
+            );
+          } on PocketBaseException catch (e) {
+            if (e.isAuthError) {
+              return const PocketBaseSyncReport(
+                ok: false,
+                authExpired: true,
+                message: '登录状态已过期，请重新登录',
+              );
+            }
+            // Transient refresh failure: continue with the still-valid token.
+          }
+        }
+      }
+
       if (fullResync) {
         await repository.resetSyncState();
       }
@@ -104,7 +153,7 @@ class PocketBaseSyncService {
               item: _withCloudSecrets(l, r),
               existingId: r.remoteId,
             ));
-            if (settings.pbSyncSettings) toApplyLocally.add(r);
+            if (effectiveSettings.pbSyncSettings) toApplyLocally.add(r);
           } else {
             toPushRemotely.add((item: l, existingId: r.remoteId));
           }
@@ -164,7 +213,7 @@ class PocketBaseSyncService {
       final applyRes = await repository.applyRemoteSyncItems(
         toApplyLocally,
         newCursor: maxRemoteUpdated,
-        syncSettings: settings.pbSyncSettings,
+        syncSettings: effectiveSettings.pbSyncSettings,
       );
 
       await repository.markSyncResult(
@@ -190,10 +239,19 @@ class PocketBaseSyncService {
         message: summary,
       );
     } on PocketBaseException catch (e) {
+      // A bare "Failed to create/update record." (no field detail appended)
+      // is PocketBase rejecting the record API rule, which is what an
+      // expired/invalid token downgraded to guest hits. Treat it like an
+      // auth error so the user is prompted to log in again instead of
+      // seeing the cryptic server message.
+      final ruleFailure =
+          e.message == 'Failed to create record.' ||
+          e.message == 'Failed to update record.';
+      final authExpired = e.isAuthError || ruleFailure;
       return PocketBaseSyncReport(
         ok: false,
-        authExpired: e.isAuthError,
-        message: e.isAuthError ? '登录状态已过期，请重新登录' : e.message,
+        authExpired: authExpired,
+        message: authExpired ? '登录状态已过期，请重新登录' : e.message,
       );
     } catch (e) {
       return PocketBaseSyncReport(ok: false, message: '同步异常：$e');

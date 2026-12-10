@@ -1,4 +1,7 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
 
 export 'package:lingox/core/models/models.dart'
     show WritingIssue, WritingIssueCategory, WritingQa;
@@ -92,6 +95,41 @@ WritingQa ensureIssueQa(WritingIssue issue) {
     answer: answer,
     typingAnswer: typing,
   );
+}
+
+/// Saves one correction issue as a card (front/back from [ensureIssueQa]
+/// through the shared [addWordCard] saver). Returns false when a card with
+/// the same front already existed. Shared by AI对话 and 翻译练习.
+Future<bool> addIssueCard(
+  LingoRepository repo,
+  WritingIssue issue, {
+  required String source,
+  required String sourceLabel,
+  required List<String> tags,
+  required String originTitle,
+  required String originContext,
+}) async {
+  final qa = ensureIssueQa(issue);
+  final draft = WordCardDraft(
+    front: qa.question,
+    back: qa.answer,
+    source: source,
+    sourceLabel: sourceLabel,
+    category: issue.category,
+    typingAnswer: qa.typingAnswer,
+    kind: inferCardKindFrom(
+      source: source,
+      category: issue.category,
+      front: qa.question,
+    ),
+    tags: tags,
+    originalText: issue.original,
+    suggestionText: issue.suggestion,
+    originApp: 'LingoX',
+    originTitle: originTitle,
+    originContext: originContext,
+  );
+  return await addWordCard(repo, draft) == WordCardAddResult.added;
 }
 
 TranslationTextStats computeTextStats(String body) {

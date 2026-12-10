@@ -13,25 +13,77 @@ import 'package:lingox/features/translation/translation_diff.dart';
 
 /// Topic seeds for AI-generated practice questions (deduplicated).
 const _kPromptTopicSeeds = [
-  '日常生活', '职场沟通', '科技产品', '旅行出行', '健康运动', '个人理财', '饮食烹饪',
-  '环境保护', '教育学习', '社交媒体', '人际关系', '城市交通', '历史文化', '心理情绪',
-  '科学发现', '电影音乐', '体育赛事', '购物消费', '家庭育儿', '宠物动物', '天气季节',
-  '新闻时事', '艺术设计', '创业商业', '法律常识', '医疗就诊', '住房租房', '节日习俗',
-  '网络安全', '人工智能', '阅读写作', '自然风景', '志愿公益', '时间管理', '职业规划',
-  '运动健身', '游戏娱乐', '交通出行', '餐厅点餐', '求职面试',
+  '日常生活',
+  '职场沟通',
+  '科技产品',
+  '旅行出行',
+  '健康运动',
+  '个人理财',
+  '饮食烹饪',
+  '环境保护',
+  '教育学习',
+  '社交媒体',
+  '人际关系',
+  '城市交通',
+  '历史文化',
+  '心理情绪',
+  '科学发现',
+  '电影音乐',
+  '体育赛事',
+  '购物消费',
+  '家庭育儿',
+  '宠物动物',
+  '天气季节',
+  '新闻时事',
+  '艺术设计',
+  '创业商业',
+  '法律常识',
+  '医疗就诊',
+  '住房租房',
+  '节日习俗',
+  '网络安全',
+  '人工智能',
+  '阅读写作',
+  '自然风景',
+  '志愿公益',
+  '时间管理',
+  '职业规划',
+  '运动健身',
+  '游戏娱乐',
+  '交通出行',
+  '餐厅点餐',
+  '求职面试',
 ];
 
 /// Sentence patterns for generated questions; one is picked per question.
 const _kPromptPatterns = [
-  '定语从句', '被动语态', '虚拟语气/条件句', '比较结构', '让步状语（although/even though）',
-  '倒装', '非谓语动词', '常用短语动词', '习语/固定搭配', '强调句', '名词性从句',
-  '时间状语从句', '因果表达', '情态动词推测', '并列与转折',
+  '定语从句',
+  '被动语态',
+  '虚拟语气/条件句',
+  '比较结构',
+  '让步状语（although/even though）',
+  '倒装',
+  '非谓语动词',
+  '常用短语动词',
+  '习语/固定搭配',
+  '强调句',
+  '名词性从句',
+  '时间状语从句',
+  '因果表达',
+  '情态动词推测',
+  '并列与转折',
 ];
 
 /// Simpler half of [_kPromptPatterns], used for level A2.
 const _kSimplePromptPatterns = [
-  '定语从句', '被动语态', '比较结构', '时间状语从句',
-  '因果表达', '情态动词推测', '并列与转折', '常用短语动词',
+  '定语从句',
+  '被动语态',
+  '比较结构',
+  '时间状语从句',
+  '因果表达',
+  '情态动词推测',
+  '并列与转折',
+  '常用短语动词',
 ];
 
 const _kPromptLengthGuide = {
@@ -45,7 +97,7 @@ const _kPromptFormatError = 'AI 返回格式有误，请重试';
 
 class GeneratedPromptsResult {
   final List<TranslationPrompt> prompts; // may be fewer than asked
-  final String? error;                   // null on success; Chinese message otherwise
+  final String? error; // null on success; Chinese message otherwise
   const GeneratedPromptsResult(this.prompts, {this.error});
 }
 
@@ -251,7 +303,10 @@ const String _kAiQueryFormatBlock =
 
 /// System prompt: preface, one block per type (id, name, 适用场景, 回答要求),
 /// the fixed format contract, then the optional custom Q&A instructions.
-String _buildAiQuerySystemPrompt(AppSettings settings, List<AiQueryMode> modes) {
+String _buildAiQuerySystemPrompt(
+  AppSettings settings,
+  List<AiQueryMode> modes,
+) {
   final blocks = <String>[
     _kAiQueryPreface,
     ...modes.map((mode) {
@@ -339,7 +394,8 @@ class AiClient {
 
         if (res.statusCode >= 200 && res.statusCode < 300) {
           final data = jsonDecode(res.body) as Map<String, dynamic>;
-          return (data['choices'] as List).first['message']['content'] as String;
+          return (data['choices'] as List).first['message']['content']
+              as String;
         }
       } catch (_) {
         return null;
@@ -398,10 +454,7 @@ class AiClient {
           onChunk(content);
           return content;
         }
-        return await _readSseContent(
-          response.stream,
-          onChunk: onChunk,
-        );
+        return await _readSseContent(response.stream, onChunk: onChunk);
       } catch (_) {
         return null;
       }
@@ -689,7 +742,11 @@ class AiClient {
       ...history.take(10).map((m) => {'role': m.role, 'content': m.content}),
       {'role': 'user', 'content': userInput},
     ];
-    final emitter = AiUpdateEmitter(onUpdate, textKey: 'reply', listKey: 'issues');
+    final emitter = AiUpdateEmitter(
+      onUpdate,
+      textKey: 'reply',
+      listKey: 'issues',
+    );
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -737,7 +794,8 @@ class AiClient {
       final parts = raw.split('[表达建议]');
       return AiChatReply(
         reply: normalizeChatReply(parts.first),
-        feedback: correctionParsed?['feedback']?.toString() ??
+        feedback:
+            correctionParsed?['feedback']?.toString() ??
             (parts.length > 1 ? parts[1].trim() : null),
         issues: _parseIssues(correctionParsed?['issues'] as List?, userInput),
       );
@@ -1052,10 +1110,15 @@ class AiClient {
     required AppSettings settings,
     required String word,
     required String meaningZh,
+    List<String> confusables = const [],
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
   }) async {
     final emitter = AiUpdateEmitter(onUpdate, textKey: 'mnemonic');
+    final confusableList = [
+      for (final c in confusables)
+        if (c.trim().isNotEmpty) c.trim(),
+    ];
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1065,11 +1128,24 @@ class AiClient {
         {
           'role': 'system',
           'content':
-              'Create a concise Chinese memory hook (词根词缀/谐音/场景联想) and one practical bilingual example '
-              'for the given English word. Respond ONLY in JSON: '
-              '{"mnemonic": "...", "example_en": "...", "example_zh": "..."}',
+              '为给定英文单词生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
+              '（example_en/example_zh 用目标词造句；策略1时就用那句对比句）。'
+              '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
+              '策略优先级（从高到低选一条，不要混用）：\n'
+              '1. 易混词组句：若该词有易混词（用户消息给出「已知易混词」时用它；没给出可用你熟知的常用易混词，但不要编造不存在的词），'
+              '把本词与易混词放进同一个句子里，用语境对比各自含义，让句子本身帮学习者区分（如一句话里同时出现本词和易混词、含义对照鲜明），'
+              'mnemonic 写清这句和区别。能成立时必须选这条。\n'
+              '2. 词根词缀拆解或具体场景联想：拆词根/前缀/后缀讲组合，或把词义编进具体生活画面、故事。\n'
+              '3. 谐音法：只是最后兜底。仅当既没有可用易混词组句、也没有词根或场景关联时，才用中文谐音编口诀。'
+              '不要默认用谐音。\n'
+              'mnemonic 开头用【】标注所用策略：【易混词组句】【词根拆解】【场景联想】【谐音】，谐音仅在兜底时标注。',
         },
-        {'role': 'user', 'content': 'Word: $word\nMeaning: $meaningZh'},
+        {
+          'role': 'user',
+          'content':
+              'Word: $word\nMeaning: $meaningZh'
+              '${confusableList.isEmpty ? '' : '\n已知易混词：${confusableList.join('、')}' }',
+        },
       ],
     );
 
@@ -1091,6 +1167,200 @@ class AiClient {
           'Try to use "$word" naturally in your next English conversation.',
       exampleZh: '试着在下一次英文对话中自然地用出 "$word"。',
     );
+  }
+
+  /// Generates the dictionary-detail categories for one word (AI完善):
+  /// phonetic, senses, examples, collocations, synonyms, antonyms, family,
+  /// decomposition (only when the word genuinely breaks down),
+  /// confusables, phrases and irregular forms — deliberately no mnemonics
+  /// (those are the separate AI助记 action). Returns null when AI is not
+  /// configured or the reply cannot be used.
+  ///
+  /// [existingContext] is what the offline dictionary already provides,
+  /// keyed by the same category names; [missingCategories] lists the
+  /// categories still missing. When given, the prompt forbids repeating the
+  /// existing categories/items and asks only for the missing ones (the
+  /// caller also prunes any duplicates from the reply).
+  Future<Map<String, dynamic>?> enrichWord({
+    required AppSettings settings,
+    required String word,
+    String? meaningZhHint,
+    Map<String, dynamic> existingContext = const {},
+    List<String> missingCategories = const [],
+  }) async {
+    if (!_canCallRemote(settings) || word.trim().isEmpty) return null;
+    final emitter = AiUpdateEmitter(null, textKey: 'wordInfo');
+    final hint = (meaningZhHint ?? '').trim();
+    final hasExisting = existingContext.isNotEmpty;
+    final onlyMissing = hasExisting && missingCategories.isNotEmpty;
+    final existingRule = onlyMissing
+        ? '词典已有信息如下（JSON，键为类别名）：${jsonEncode(existingContext)}。'
+              '只能补全缺失类别：${missingCategories.join('、')}。'
+              '已有类别一律不要生成（留空数组或省略键），'
+              '列表类别（collocations/synonyms/antonyms/family/confusables/phrases/examples）'
+              '只能给出已有列表之外的条目，禁止与已有信息重复。'
+        : '';
+    final raw = await _chatCompletion(
+      settings: settings,
+      emitter: emitter,
+      temperature: 0.4,
+      maxTokens: 1600,
+      timeout: const Duration(seconds: 45),
+      messages: [
+        {
+          'role': 'system',
+          'content':
+              '你是一名面向中文母语者的英语词典编辑。根据给定英文单词补全词典信息，'
+              '只返回一个 JSON 对象，不要 Markdown 代码块，不要任何额外文字。'
+              '键固定为：phonetic（string 音标）、senses（array of {"pos":string,"meaning":string}，'
+              '义项用中文，最多5条）、examples（array of {"en":string,"zh":string}，最多2条）、'
+              'collocations（string 数组，最多5个）、synonyms（string 数组，最多5个）、'
+              'antonyms（string 数组，最多3个）、family（string 数组，最多5个派生/同族词）、'
+              'decomposition（object 或 null，仅当单词能明确拆成前缀/词根/后缀或复合成分时填 '
+              '{"parts":[{"text":string,"role":string,"meaningZh":string}],"summary":string}，'
+              'parts 按拼写顺序列出每一部分（如 disable 拆为 dis + able），role 用中文（前缀/词根/后缀/复合成分），'
+              'meaningZh 说明该部分在本词中的含义，summary 用中文说明各部分组合后如何得到词义；'
+              '不可拆或拆了会误导的词填 null）、'
+              'confusables（array of {"word":string,"meaningZh":string}，最多4个易混词）、'
+              'phrases（array of {"phrase":string,"meaningZh":string,"exampleEn":string,"exampleZh":string}，'
+              '最多3个含该词的短语或短语动词）、irregular（object 或 null，仅不规则动词时填 '
+              '{"past":[...],"participle":[...]}，否则 null）。不要生成助记口诀。'
+              '不确定的类别留空数组，宁缺毋滥，不要编造明显错误的信息。'
+              '$existingRule',
+        },
+        {
+          'role': 'user',
+          'content':
+              'Word: ${word.trim()}'
+              '${hint.isEmpty ? '' : '\n已知中文义项参考：$hint'}',
+        },
+      ],
+    );
+    if (raw == null) return null;
+    final normalized = normalizeAiEnrichment(_tryParseJson(raw));
+    return normalized.isEmpty ? null : normalized;
+  }
+
+  /// Normalizes a decoded AI完善 reply into the stored enrich map: only the
+  /// known categories, trimmed/deduped/capped, empty categories omitted.
+  static Map<String, dynamic> normalizeAiEnrichment(Object? decoded) {
+    if (decoded is! Map) return const {};
+
+    String str(Object? v) => v?.toString().trim() ?? '';
+
+    List<String> strings(Object? v, int cap) {
+      if (v is! List) return const [];
+      final out = <String>[];
+      for (final e in v) {
+        final s = str(e);
+        if (s.isNotEmpty && !out.contains(s)) out.add(s);
+        if (out.length >= cap) break;
+      }
+      return out;
+    }
+
+    List<Map<String, dynamic>> maps(
+      Object? v,
+      int cap,
+      String requiredKey,
+      List<String> keys,
+    ) {
+      if (v is! List) return const [];
+      final out = <Map<String, dynamic>>[];
+      for (final e in v) {
+        if (e is! Map) continue;
+        final item = <String, dynamic>{};
+        for (final k in keys) {
+          final s = str(e[k]);
+          if (s.isNotEmpty) item[k] = s;
+          // Accept snake_case aliases for the example fields.
+          if (k == 'exampleEn') {
+            final alias = str(e['example_en']);
+            if (alias.isNotEmpty) item[k] = alias;
+          }
+          if (k == 'exampleZh') {
+            final alias = str(e['example_zh']);
+            if (alias.isNotEmpty) item[k] = alias;
+          }
+          if (k == 'meaningZh') {
+            final alias = str(e['meaning']) + str(e['zh']);
+            if (!item.containsKey(k) && alias.isNotEmpty) item[k] = alias;
+          }
+        }
+        if ((item[requiredKey] as String?)?.isNotEmpty ?? false) {
+          out.add(item);
+        }
+        if (out.length >= cap) break;
+      }
+      return out;
+    }
+
+    final out = <String, dynamic>{};
+    final phonetic = str(decoded['phonetic']);
+    if (phonetic.isNotEmpty) out['phonetic'] = phonetic;
+    final senses = maps(decoded['senses'], 5, 'meaning', ['pos', 'meaning']);
+    if (senses.isNotEmpty) out['senses'] = senses;
+    final examples = maps(decoded['examples'], 2, 'en', ['en', 'zh']);
+    if (examples.isNotEmpty) out['examples'] = examples;
+    void putStrings(String key, Object? v, int cap) {
+      final list = strings(v, cap);
+      if (list.isNotEmpty) out[key] = list;
+    }
+
+    putStrings('collocations', decoded['collocations'], 5);
+    putStrings('synonyms', decoded['synonyms'], 5);
+    putStrings('antonyms', decoded['antonyms'], 3);
+    putStrings('family', decoded['family'], 5);
+    final decompositionRaw = decoded['decomposition'];
+    if (decompositionRaw is Map) {
+      final rawParts = decompositionRaw['parts'];
+      if (rawParts is List) {
+        final parts = <Map<String, dynamic>>[];
+        for (final e in rawParts) {
+          if (e is! Map) continue;
+          final item = <String, dynamic>{};
+          for (final k in ['text', 'role', 'meaningZh']) {
+            final s = str(e[k]);
+            if (s.isNotEmpty) item[k] = s;
+          }
+          if ((item['text'] as String?)?.isNotEmpty ?? false) {
+            parts.add(item);
+          }
+          if (parts.length >= 5) break;
+        }
+        if (parts.isNotEmpty) {
+          final summary = str(decompositionRaw['summary']);
+          out['decomposition'] = {
+            'parts': parts,
+            if (summary.isNotEmpty) 'summary': summary,
+          };
+        }
+      }
+    }
+    final confusables = maps(decoded['confusables'], 4, 'word', [
+      'word',
+      'meaningZh',
+    ]);
+    if (confusables.isNotEmpty) out['confusables'] = confusables;
+    final phrases = maps(decoded['phrases'], 3, 'phrase', [
+      'phrase',
+      'meaningZh',
+      'exampleEn',
+      'exampleZh',
+    ]);
+    if (phrases.isNotEmpty) out['phrases'] = phrases;
+    final irregularRaw = decoded['irregular'];
+    if (irregularRaw is Map) {
+      final past = strings(irregularRaw['past'], 3);
+      final participle = strings(
+        irregularRaw['participle'] ?? irregularRaw['pastParticiple'],
+        3,
+      );
+      if (past.isNotEmpty && participle.isNotEmpty) {
+        out['irregular'] = {'past': past, 'participle': participle};
+      }
+    }
+    return out;
   }
 
   Future<List<DictExample>> generateExamples({
@@ -1183,7 +1453,9 @@ class AiClient {
     final topicPicks = userTopic.isNotEmpty
         ? List<String>.filled(n, userTopic)
         : (List<String>.of(_kPromptTopicSeeds)..shuffle(rng)).take(n).toList();
-    final patternPool = level == 'A2' ? _kSimplePromptPatterns : _kPromptPatterns;
+    final patternPool = level == 'A2'
+        ? _kSimplePromptPatterns
+        : _kPromptPatterns;
     final patternPicks = [
       for (var i = 0; i < n; i++) patternPool[rng.nextInt(patternPool.length)],
     ];
@@ -1207,7 +1479,9 @@ class AiClient {
     final user = StringBuffer()
       ..writeln('请生成 $n 道$dirLabel练习题，CEFR 等级 $level。')
       ..writeln('随机标记：$nonce（仅用于区分每次请求，无需体现在内容中）')
-      ..writeln('句长参考：${_kPromptLengthGuide[level] ?? _kPromptLengthGuide['B1']}')
+      ..writeln(
+        '句长参考：${_kPromptLengthGuide[level] ?? _kPromptLengthGuide['B1']}',
+      )
       ..writeln()
       ..writeln('逐题要求（按序号一一对应，每题都必须同时符合主题和句型）：');
     for (var i = 0; i < n; i++) {
@@ -1223,7 +1497,8 @@ class AiClient {
       }
     }
 
-    final system = '你是资深的英语教学出题专家。请为「$dirLabel」翻译练习生成 $n 个彼此独立的练习句。'
+    final system =
+        '你是资深的英语教学出题专家。请为「$dirLabel」翻译练习生成 $n 个彼此独立的练习句。'
         '方向说明：中译英时，source 为自然的简体中文，reference 为地道的英文译文；'
         '英译中时，source 为自然的英文，reference 为地道的简体中文译文。'
         '难度为 CEFR $level 级别。每题必须贴合分配给它的主题与句型，句子要自然、真实、符合日常语境，'
@@ -1244,10 +1519,7 @@ class AiClient {
       ],
     );
     if (raw == null) {
-      return const GeneratedPromptsResult(
-        [],
-        error: '生成失败，请检查网络或 AI 配置后重试',
-      );
+      return const GeneratedPromptsResult([], error: '生成失败，请检查网络或 AI 配置后重试');
     }
     final rawItems = _tryParseJson(raw)?['items'];
     if (rawItems is! List) {
@@ -1295,7 +1567,11 @@ class AiClient {
     AiCancelToken? cancel,
   }) async {
     final dirLabel = direction == 'zh2en' ? '中译英' : '英译中';
-    final emitter = AiUpdateEmitter(onUpdate, textKey: 'comment', listKey: 'issues');
+    final emitter = AiUpdateEmitter(
+      onUpdate,
+      textKey: 'comment',
+      listKey: 'issues',
+    );
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1540,7 +1816,11 @@ class AiClient {
     AiCancelToken? cancel,
   }) async {
     if (modes.isEmpty) return null;
-    final emitter = AiUpdateEmitter(onUpdate, textKey: 'answer', listKey: 'cards');
+    final emitter = AiUpdateEmitter(
+      onUpdate,
+      textKey: 'answer',
+      listKey: 'cards',
+    );
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1549,7 +1829,10 @@ class AiClient {
       maxTokens: 2000,
       timeout: const Duration(seconds: 60),
       messages: [
-        {'role': 'system', 'content': _buildAiQuerySystemPrompt(settings, modes)},
+        {
+          'role': 'system',
+          'content': _buildAiQuerySystemPrompt(settings, modes),
+        },
         {'role': 'user', 'content': question.trim()},
       ],
     );
@@ -1600,7 +1883,8 @@ class AiClient {
     if (trimmed.isEmpty || !_canCallRemote(settings)) return null;
 
     final backPreview = card.back.trim();
-    final systemPrompt = '''
+    final systemPrompt =
+        '''
 你是一位英语学习助教，正在帮助学习者补充一张记忆卡片（分类：${card.category.labelZh}）。
 卡片正面：${card.front.trim()}
 卡片当前背面：${backPreview.isEmpty ? '（暂无）' : backPreview}
@@ -1663,7 +1947,11 @@ class AiClient {
     var source = text.trim();
     if (source.isEmpty) return null;
     if (source.length > 4000) source = source.substring(0, 4000);
-    final emitter = AiUpdateEmitter(onUpdate, textKey: 'translation', listKey: 'senses');
+    final emitter = AiUpdateEmitter(
+      onUpdate,
+      textKey: 'translation',
+      listKey: 'senses',
+    );
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1706,7 +1994,10 @@ class AiClient {
         final meaning = item['meaning']?.toString().trim() ?? '';
         if (meaning.isEmpty) continue;
         senses.add(
-          CaptureSense(pos: item['pos']?.toString().trim() ?? '', meaning: meaning),
+          CaptureSense(
+            pos: item['pos']?.toString().trim() ?? '',
+            meaning: meaning,
+          ),
         );
       }
     }

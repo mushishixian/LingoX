@@ -54,6 +54,16 @@ class CapturePopupWindow {
     std::function<void(const std::string& front,
                        std::unique_ptr<Result> result)>
         on_find_card;
+    // loadAiInfo: look up stored AI info for |word|; complete |result| with
+    // the main engine's reply (JSON string, or null when none).
+    std::function<void(const std::string& word,
+                       std::unique_ptr<Result> result)>
+        on_load_ai_info;
+    // saveAiInfo: forward |info| (JSON) to the main engine; complete
+    // |result| with the main engine's reply.
+    std::function<void(const std::string& info,
+                       std::unique_ptr<Result> result)>
+        on_save_ai_info;
     // openInQuery: the main window takes over with |text|. |record_id| is set
     // when the popup opened an already saved record.
     std::function<void(const std::string& text,

@@ -25,6 +25,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  animated_reorderable:
+    dependency: "direct main"
+    description:
+      name: animated_reorderable
+      sha256: "934648da44c6e07a5b1d5579d4a2c05a54a3e9d980c34c7b2ea9b1bb95e3b4e1"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.10.1"
   archive:
     dependency: "direct main"
     description:
@@ -948,4 +956,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.14.0 <4.0.0"
-  flutter: ">=3.44.0"
+  flutter: ">=3.47.0"

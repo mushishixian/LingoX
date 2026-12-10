@@ -469,6 +469,18 @@ bool FlutterWindow::OnCreate() {
         invoke_main("onPopupFindCard", EncodableValue(front),
                     std::move(result));
       };
+  handlers.on_load_ai_info =
+      [invoke_main](const std::string& word,
+                    std::unique_ptr<CapturePopupWindow::Result> result) {
+        invoke_main("onPopupLoadAiInfo", EncodableValue(word),
+                    std::move(result));
+      };
+  handlers.on_save_ai_info =
+      [invoke_main](const std::string& info,
+                    std::unique_ptr<CapturePopupWindow::Result> result) {
+        invoke_main("onPopupSaveAiInfo", EncodableValue(info),
+                    std::move(result));
+      };
   handlers.on_open_in_query = [this](const std::string& text,
                                      std::optional<int64_t> record_id) {
     OpenInQuery(text, record_id);

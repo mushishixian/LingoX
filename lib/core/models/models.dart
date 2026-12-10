@@ -1029,6 +1029,14 @@ final String grammarQuizKind;
   final bool autoCheckUpdates;
   /// Device-local: ISO time of the last automatic update check; '' = never.
   final String lastUpdateCheck;
+  /// Synced: word-detail block order (keys from kWordDetailBlocks in
+  /// lib/core/dictionary/word_detail_blocks.dart); empty = default order.
+  /// 设置 → 卡片设置 rearranges it; resolveWordDetailOrder sanitizes it.
+  final List<String> wordDetailOrder;
+  /// Synced: word-detail blocks hidden from display (keys from
+  /// kWordDetailBlocks); empty = all shown. Display-only — AI generation,
+  /// pruning and storage are unaffected (hidden blocks still store).
+  final List<String> wordDetailHiddenBlocks;
 
   const AppSettings({
     this.themeMode = 'light',
@@ -1136,6 +1144,8 @@ this.grammarQuizKind = 'auto',
     this.ttsAutoPlayReview = false,
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
+    this.wordDetailOrder = const <String>[],
+    this.wordDetailHiddenBlocks = const <String>[],
   });
 
   /// Built-in modes with saved prompt overrides applied, then custom modes.
@@ -1269,6 +1279,8 @@ String? grammarQuizKind,
     bool? ttsAutoPlayReview,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
+    List<String>? wordDetailOrder,
+    List<String>? wordDetailHiddenBlocks,
   }) => AppSettings(
     themeMode: themeMode ?? this.themeMode,
     themeColor: themeColor ?? this.themeColor,
@@ -1369,6 +1381,9 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
+    wordDetailOrder: wordDetailOrder ?? this.wordDetailOrder,
+    wordDetailHiddenBlocks:
+        wordDetailHiddenBlocks ?? this.wordDetailHiddenBlocks,
   );
 
   Map<String, dynamic> toJson() => {
@@ -1404,6 +1419,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAutoPlayReview': ttsAutoPlayReview,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
+    'wordDetailOrder': wordDetailOrder,
+    'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
     'captureEnabled': captureEnabled,
     'captureHotkey': captureHotkey,
     'captureClipboardHotkey': captureClipboardHotkey,
@@ -1545,6 +1562,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsAutoPlayReview': ttsAutoPlayReview,
+    'wordDetailOrder': wordDetailOrder,
+    'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
   };
 
   /// Fills this device's empty secrets (AI API keys, MaiMemo token) from
@@ -1795,6 +1814,14 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
         for (final e in (m['aiQueryCustomModes'] as List? ?? const []))
           if (e is Map<String, dynamic>) AiQueryMode.fromJson(e),
       ],
+      wordDetailOrder:
+          (m['wordDetailOrder'] as List?)?.map((e) => e.toString()).toList() ??
+          const <String>[],
+      wordDetailHiddenBlocks:
+          (m['wordDetailHiddenBlocks'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const <String>[],
     );
   }
 }

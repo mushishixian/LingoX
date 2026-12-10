@@ -87,8 +87,9 @@ final _modules = <_PracticeModule>[
   _PracticeModule(
     id: 'maimemo-today',
     title: '墨墨单词',
-    description: '复习墨墨今天忘记或模糊的单词',
+    description: '练习墨墨每天要复习的单词',
     icon: FIcons.bookOpenCheck,
+    summary: (controller) => _MaiMemoTodayStat(controller: controller),
     visible: (c) => c.settings.maimemoConfigured,
     page: (c, onBack) => MaiMemoWordsPage(
       controller: c,
@@ -236,17 +237,17 @@ class _EnglishPracticePageState extends State<EnglishPracticePage> {
                   children: [
                     for (final module in _modules)
                       if (module.visible?.call(controller) ?? true)
-                      SizedBox(
-                        width: width,
-                        child: IntrinsicHeight(
-                          child: _ModuleCard(
-                            key: ValueKey('practice-module-${module.id}'),
-                            module: module,
-                            controller: controller,
-                            onTap: () => _open(module.id),
+                        SizedBox(
+                          width: width,
+                          child: IntrinsicHeight(
+                            child: _ModuleCard(
+                              key: ValueKey('practice-module-${module.id}'),
+                              module: module,
+                              controller: controller,
+                              onTap: () => _open(module.id),
+                            ),
                           ),
                         ),
-                      ),
                   ],
                 );
               },
@@ -317,6 +318,11 @@ class _ModuleCard extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: lx.textMuted),
                     child: summary,
                   ),
+                ] else ...[
+                  // Reserve the summary line's height so cards in a row
+                  // stay the same height with or without a summary.
+                  const SizedBox(height: 8),
+                  const SizedBox(height: 17),
                 ],
               ],
             ),
@@ -345,6 +351,42 @@ class _MaiMemoStickingStat extends StatelessWidget {
               : count == 0
               ? '还没有同步顽固词'
               : '共 $count 个顽固词',
+        );
+      },
+    );
+  }
+}
+
+/// Muted one-liner with today's 墨墨 planned quota (progress total/finished).
+/// The future is created once per widget instance so hub rebuilds do not
+/// re-hit the API.
+class _MaiMemoTodayStat extends StatefulWidget {
+  final AppController controller;
+
+  const _MaiMemoTodayStat({required this.controller});
+
+  @override
+  State<_MaiMemoTodayStat> createState() => _MaiMemoTodayStatState();
+}
+
+class _MaiMemoTodayStatState extends State<_MaiMemoTodayStat> {
+  late final _future = widget.controller.maimemoClient.getStudyProgress(
+    widget.controller.settings,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return const Text('今日计划未获取');
+        final progress = snapshot.data;
+        if (progress == null) return const Text('…');
+        if (progress.total <= 0) return const Text('今天没有今日计划');
+        return Text(
+          progress.finished > 0
+              ? '今日计划 ${progress.total} 个 · 已完成 ${progress.finished}'
+              : '今日计划 ${progress.total} 个',
         );
       },
     );

@@ -45,8 +45,8 @@ void main() {
       final stamp = fetchedAt.toUtc().toIso8601String();
       final path = '${tmp.path}/lingox.db';
       final store = SqliteLocalStore.open(path)..ensureSchema();
-      expect(kLocalDbSchemaVersion, 6);
-      expect(store.schemaVersion, 6);
+      expect(kLocalDbSchemaVersion, 9);
+      expect(store.schemaVersion, 9);
       final repo = LocalFallbackRepository(store: store);
       await repo.init();
       await repo.replaceMaiMemoStickingWords([
@@ -198,6 +198,70 @@ void main() {
     ], newCursor: 'c2', syncSettings: false);
     expect(result.deleted, 1);
     expect(await target.listMaiMemoStickingWords(), isEmpty);
+  });
+
+  test('parked vocIds persist across a SQLite restart', () async {
+    final path = '${tmp.path}/lingox.db';
+    final store = SqliteLocalStore.open(path)..ensureSchema();
+    final repo = LocalFallbackRepository(store: store);
+    await repo.init();
+    await repo.setMaiMemoParked('v1', true);
+    await repo.setMaiMemoParked('v2', true);
+    await repo.setMaiMemoParked('v2', false);
+    await repo.setMaiMemoParked('', true); // ignored
+    expect(await repo.listMaiMemoParkedVocIds(), {'v1'});
+    store.close();
+
+    final reopened = LocalFallbackRepository(
+      store: SqliteLocalStore.open(path)..ensureSchema(),
+    );
+    await reopened.init();
+    expect(await reopened.listMaiMemoParkedVocIds(), {'v1'});
+    await reopened.setMaiMemoParked('v1', false);
+    expect(await reopened.listMaiMemoParkedVocIds(), isEmpty);
+  });
+
+  test('parked words sync as maimemo_parked; unparking tombstones', () async {
+    final source = LocalFallbackRepository.inMemory();
+    await source.setMaiMemoParked('v1', true);
+    await source.setMaiMemoParked('v2', true);
+
+    final state = await source.exportSyncState();
+    final items = state.items
+        .where((i) => i.entityType == SyncEntityType.maimemoParked)
+        .toList();
+    expect(items.map((i) => i.syncKey), containsAll(['v1', 'v2']));
+    expect(SyncEntityType.ordered, contains(SyncEntityType.maimemoParked));
+    expect(SyncEntityType.maimemoParked, 'maimemo_parked');
+
+    final target = LocalFallbackRepository.inMemory();
+    final applied = await target.applyRemoteSyncItems(
+      items,
+      newCursor: 'c1',
+      syncSettings: false,
+    );
+    expect(applied.pulled, 2);
+    expect(await target.listMaiMemoParkedVocIds(), {'v1', 'v2'});
+
+    // Unparking on the source exports a tombstone; applying it on the
+    // target removes the parked entry there too.
+    await source.setMaiMemoParked('v1', false);
+    final after = await source.exportSyncState();
+    final afterItems = after.items
+        .where((i) => i.entityType == SyncEntityType.maimemoParked)
+        .toList();
+    expect(afterItems.any((i) => i.deleted && i.syncKey == 'v1'), isTrue);
+    expect(
+      afterItems.any((i) => !i.deleted && i.syncKey == 'v1'),
+      isFalse,
+    );
+    final unparked = await target.applyRemoteSyncItems(
+      afterItems.where((i) => i.deleted).toList(),
+      newCursor: 'c2',
+      syncSettings: false,
+    );
+    expect(unparked.deleted, 1);
+    expect(await target.listMaiMemoParkedVocIds(), {'v2'});
   });
 
   test('listMaiMemoStickingWords sorts by nextStudyDate, null last', () async {

@@ -1,0 +1,3383 @@
+{
+ "source": "lexkite",
+ "groups": [
+  {
+   "id": "accept-except",
+   "words": [
+    {
+     "word": "accept",
+     "pos": "v.",
+     "phonetic": "/ək'sept/",
+     "meaningZh": "接受，承认；同意",
+     "example": "Please accept my apology.",
+     "exampleZh": ""
+    },
+    {
+     "word": "except",
+     "pos": "prep.",
+     "phonetic": "/ik'sept/",
+     "meaningZh": "除，除外；反对",
+     "example": "Everyone came except Tom.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "accept（v.）：接受，承认；同意 — agree to take",
+    "except（prep.）：除，除外；反对 — not including",
+    "注意：Agree to take → accept."
+   ],
+   "tip": "Accept (verb) = take or agree to; except (preposition) = not including – ex- means 'out'.",
+   "quizzes": [
+    {
+     "sentence": "I ___ your invitation.",
+     "answer": "accept",
+     "explanationZh": "Agree to take → accept."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "adapt-adopt",
+   "words": [
+    {
+     "word": "adapt",
+     "pos": "v.",
+     "phonetic": "/ə'dæpt/",
+     "meaningZh": "使适应，改编；适应",
+     "example": "Animals adapt to their environment.",
+     "exampleZh": ""
+    },
+    {
+     "word": "adopt",
+     "pos": "v.",
+     "phonetic": "/ə'dɒpt/",
+     "meaningZh": "采用，正式通过",
+     "example": "The school adopted a new policy.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "adapt（v.）：使适应，改编；适应 — change to fit",
+    "adopt（v.）：采用，正式通过 — take as your own",
+    "注意：Change to fit → adapt to."
+   ],
+   "tip": "Adapt = change to fit (adapt to); adopt = take as your own (adopt a child, adopt a policy).",
+   "quizzes": [
+    {
+     "sentence": "It took me months to ___ to life in London.",
+     "answer": "adapt",
+     "explanationZh": "Change to fit → adapt to."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS",
+    "GRE"
+   ]
+  },
+  {
+   "id": "advice-advise",
+   "words": [
+    {
+     "word": "advice",
+     "pos": "n.",
+     "phonetic": "/əd'vais/",
+     "meaningZh": "忠告，劝告",
+     "example": "Can you give me some advice?",
+     "exampleZh": ""
+    },
+    {
+     "word": "advise",
+     "pos": "v.",
+     "phonetic": "/əd'vaiz/",
+     "meaningZh": "劝告，给...出主意；提意见，商量",
+     "example": "I advise you to rest.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "advice（n.）：忠告，劝告 — an opinion about what to do",
+    "advise（v.）：劝告，给...出主意；提意见，商量 — tell someone what to do",
+    "注意：Uncountable: a piece of advice."
+   ],
+   "tip": "Advice (with c, said /s/) is the noun; advise (with s, said /z/) is the verb.",
+   "quizzes": [
+    {
+     "sentence": "She gave me a lot of ___.",
+     "answer": "advice",
+     "explanationZh": "Uncountable: a piece of advice."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "中考",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "affect-effect",
+   "words": [
+    {
+     "word": "affect",
+     "pos": "v.",
+     "phonetic": "/ə'fekt/",
+     "meaningZh": "影响，感动；自觉感情",
+     "example": "Lack of sleep can affect your memory.",
+     "exampleZh": ""
+    },
+    {
+     "word": "effect",
+     "pos": "n.",
+     "phonetic": "/i'fekt/",
+     "meaningZh": "结果，影响；实行，引起",
+     "example": "Music has a calming effect on babies.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "affect（v.）：影响，感动；自觉感情 — to change or influence",
+    "effect（n.）：结果，影响；实行，引起 — a change caused by something",
+    "注意：After a/the/big you need the noun effect."
+   ],
+   "tip": "Affect = Action (verb), Effect = End result (noun).",
+   "quizzes": [
+    {
+     "sentence": "It has a big ___ on me.",
+     "answer": "effect",
+     "explanationZh": "After a/the/big you need the noun effect."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "ago-before",
+   "words": [
+    {
+     "word": "ago",
+     "pos": "adv.",
+     "phonetic": "/ə'gəu/",
+     "meaningZh": "以前",
+     "example": "We met three years ago.",
+     "exampleZh": ""
+    },
+    {
+     "word": "before",
+     "pos": "adv.",
+     "phonetic": "/bi'fɒ:/",
+     "meaningZh": "在...之前；在...之前",
+     "example": "I had met her two years before the wedding.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "ago（adv.）：以前 — before now",
+    "before（adv.）：在...之前；在...之前 — earlier than; at any time in the past",
+    "注意：Counting back from now → ago."
+   ],
+   "tip": "Ago counts back from now, with the past simple (two days ago); before counts back from another past time (two days before the trip).",
+   "quizzes": [
+    {
+     "sentence": "I met him three years ___, at university.",
+     "answer": "ago",
+     "explanationZh": "Counting back from now → ago."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "alive-live",
+   "words": [
+    {
+     "word": "alive",
+     "pos": "adj.",
+     "phonetic": "/ə'laiv/",
+     "meaningZh": "活着的，活泼的",
+     "example": "Is the fish still alive?",
+     "exampleZh": ""
+    },
+    {
+     "word": "live",
+     "pos": "adj.",
+     "phonetic": "/liv.laiv/",
+     "meaningZh": "活的，生动的；活，生存",
+     "example": "They sell live fish at the market.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "alive（adj.）：活着的，活泼的 — not dead (after a verb)",
+    "live（adj.）：活的，生动的；活，生存 — living (before a noun); broadcast now",
+    "注意：Before a noun → live."
+   ],
+   "tip": "Alive goes after a verb (is alive); live /laɪv/ goes before a noun (live fish, live music).",
+   "quizzes": [
+    {
+     "sentence": "They sell ___ crabs at the market.",
+     "answer": "live",
+     "explanationZh": "Before a noun → live."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "almost-most",
+   "words": [
+    {
+     "word": "almost",
+     "pos": "adv.",
+     "phonetic": "/'ɒ:lməust/",
+     "meaningZh": "几乎，差不多",
+     "example": "Almost all students passed.",
+     "exampleZh": ""
+    },
+    {
+     "word": "most",
+     "pos": "det.",
+     "phonetic": "/məust/",
+     "meaningZh": "最多，最大；大多数的，几乎全部的",
+     "example": "Most students passed.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "almost（adv.）：几乎，差不多 — nearly",
+    "most（det.）：最多，最大；大多数的，几乎全部的 — the majority of",
+    "注意：almost can't go directly before a noun."
+   ],
+   "tip": "Almost = nearly, goes with all/every/no/always; most + noun = the majority (most students).",
+   "quizzes": [
+    {
+     "sentence": "Most students like music. / ___ all students like music.",
+     "answer": "almost",
+     "explanationZh": "almost can't go directly before a noun."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "alone-lonely",
+   "words": [
+    {
+     "word": "alone",
+     "pos": "adj.",
+     "phonetic": "/ə'ləun/",
+     "meaningZh": "孤独的，单独的；独自地",
+     "example": "She lives alone.",
+     "exampleZh": ""
+    },
+    {
+     "word": "lonely",
+     "pos": "adj.",
+     "phonetic": "/'ləunli/",
+     "meaningZh": "孤单的，孤寂的",
+     "example": "He feels lonely in the big city.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "alone（adj.）：孤独的，单独的；独自地 — without other people",
+    "lonely（adj.）：孤单的，孤寂的 — sad because you are alone",
+    "注意：Just 'by yourself' → alone."
+   ],
+   "tip": "Alone = without other people (a fact); lonely = sad about it (a feeling). You can be alone without being lonely.",
+   "quizzes": [
+    {
+     "sentence": "I like living ___.",
+     "answer": "alone",
+     "explanationZh": "Just 'by yourself' → alone."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "中考",
+    "高考",
+    "四级",
+    "考研"
+   ]
+  },
+  {
+   "id": "already-yet",
+   "words": [
+    {
+     "word": "already",
+     "pos": "adv.",
+     "phonetic": "/ɒ:l'redi/",
+     "meaningZh": "已经，早已",
+     "example": "I've already finished.",
+     "exampleZh": ""
+    },
+    {
+     "word": "yet",
+     "pos": "adv.",
+     "phonetic": "/jet/",
+     "meaningZh": "还，尚；然而",
+     "example": "I haven't finished yet.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "already（adv.）：已经，早已 — before now",
+    "yet（adv.）：还，尚；然而 — until now",
+    "注意：Negative → yet at the end."
+   ],
+   "tip": "Already = sooner than expected, in positive sentences, mid-sentence; yet = in negatives and questions, usually at the end.",
+   "quizzes": [
+    {
+     "sentence": "I haven't finished ___.",
+     "answer": "yet",
+     "explanationZh": "Negative → yet at the end."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "altogether-all-together",
+   "words": [
+    {
+     "word": "altogether",
+     "pos": "adv.",
+     "phonetic": "/ɒ:ltə'geðə/",
+     "meaningZh": "完全地，总而言之",
+     "example": "That's 50 dollars altogether.",
+     "exampleZh": ""
+    },
+    {
+     "word": "all together",
+     "pos": "phrase",
+     "meaningZh": "一起",
+     "example": "Let's sing all together now.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "altogether（adv.）：完全地，总而言之 — in total; completely",
+    "all together（phrase）：一起 — everyone at once",
+    "注意：In total → altogether."
+   ],
+   "tip": "Altogether = in total; completely; all together = everyone at once (you can split it: we all went together).",
+   "quizzes": [
+    {
+     "sentence": "That will be 30 dollars ___.",
+     "answer": "altogether",
+     "explanationZh": "In total → altogether."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2"
+   ]
+  },
+  {
+   "id": "among-between",
+   "words": [
+    {
+     "word": "between",
+     "pos": "prep.",
+     "phonetic": "/bi'twi:n/",
+     "meaningZh": "在...之间",
+     "example": "The park is between the bank and the school.",
+     "exampleZh": ""
+    },
+    {
+     "word": "among",
+     "pos": "prep.",
+     "phonetic": "/ə'mʌŋ/",
+     "meaningZh": "在...之中",
+     "example": "The singer is popular among teenagers.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "between（prep.）：在...之间 — in the middle of two",
+    "among（prep.）：在...之中 — surrounded by a group",
+    "注意：Two clear points → between."
+   ],
+   "tip": "Between = separate, clear items (often two); among = inside a group or crowd.",
+   "quizzes": [
+    {
+     "sentence": "The house is ___ the river and the forest.",
+     "answer": "between",
+     "explanationZh": "Two clear points → between."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "at-the-end-in-the-end",
+   "words": [
+    {
+     "word": "at the end",
+     "pos": "phrase",
+     "phonetic": "/æt ðə end/",
+     "meaningZh": "在…的末尾",
+     "example": "Sign your name at the end of the form.",
+     "exampleZh": ""
+    },
+    {
+     "word": "in the end",
+     "pos": "phrase",
+     "meaningZh": "最后，终于",
+     "example": "In the end, we decided to stay.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "at the end（phrase）：在…的末尾 — at the final point of",
+    "in the end（phrase）：最后，终于 — finally, after a long time",
+    "注意：Followed by of → at the end of."
+   ],
+   "tip": "At the end of sth = the final point of it; in the end = finally, after everything (stands alone).",
+   "quizzes": [
+    {
+     "sentence": "___ of the film, they get married.",
+     "answer": "at the end",
+     "explanationZh": "Followed by of → at the end of."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2"
+   ]
+  },
+  {
+   "id": "beside-besides",
+   "words": [
+    {
+     "word": "beside",
+     "pos": "prep.",
+     "phonetic": "/bi'said/",
+     "meaningZh": "在旁边",
+     "example": "Come and sit beside me.",
+     "exampleZh": ""
+    },
+    {
+     "word": "besides",
+     "pos": "prep.",
+     "phonetic": "/bi'saidz/",
+     "meaningZh": "除...之外；而且，此外",
+     "example": "Besides English, she speaks French.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "beside（prep.）：在旁边 — next to",
+    "besides（prep.）：除...之外；而且，此外 — in addition (to)",
+    "注意：'In addition' at the start of a sentence → Besides."
+   ],
+   "tip": "Beside = next to; add an s for 'in addition' → besides.",
+   "quizzes": [
+    {
+     "sentence": "___, the hotel is close to the beach.",
+     "answer": "besides",
+     "explanationZh": "'In addition' at the start of a sentence → Besides."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "bored-boring",
+   "words": [
+    {
+     "word": "bored",
+     "pos": "adj.",
+     "meaningZh": "无聊的，烦人的",
+     "example": "I was bored during the lesson.",
+     "exampleZh": ""
+    },
+    {
+     "word": "boring",
+     "pos": "adj.",
+     "phonetic": "/'bɒ:riŋ/",
+     "meaningZh": "烦人的，无聊的",
+     "example": "The lesson was boring.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "bored（adj.）：无聊的，烦人的 — feeling no interest",
+    "boring（adj.）：烦人的，无聊的 — not interesting",
+    "注意：How a person feels → bored."
+   ],
+   "tip": "General rule: -ed = how you feel; -ing = what causes the feeling.",
+   "quizzes": [
+    {
+     "sentence": "I'm ___ in this class.",
+     "answer": "bored",
+     "explanationZh": "How a person feels → bored."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "高考"
+   ]
+  },
+  {
+   "id": "borrow-lend",
+   "words": [
+    {
+     "word": "borrow",
+     "pos": "v.",
+     "phonetic": "/'bɒrəu/",
+     "meaningZh": "借，借入；借",
+     "example": "Can I borrow your charger?",
+     "exampleZh": ""
+    },
+    {
+     "word": "lend",
+     "pos": "v.",
+     "phonetic": "/lend/",
+     "meaningZh": "借，贷款给；贷款",
+     "example": "Could you lend me ten dollars?",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "borrow（v.）：借，借入；借 — take and use, then return",
+    "lend（v.）：借，贷款给；贷款 — give for a short time",
+    "注意：You receive → borrow; you give → lend."
+   ],
+   "tip": "Borrow brings it to you (borrow from sb); lend sends it away (lend to sb).",
+   "quizzes": [
+    {
+     "sentence": "Can you ___ me your pen?",
+     "answer": "lend",
+     "explanationZh": "You receive → borrow; you give → lend."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "bring-take",
+   "words": [
+    {
+     "word": "bring",
+     "pos": "v.",
+     "phonetic": "/briŋ/",
+     "meaningZh": "带来，产生；生产",
+     "example": "Please bring your laptop when you come here.",
+     "exampleZh": ""
+    },
+    {
+     "word": "take",
+     "pos": "v.",
+     "phonetic": "/teik/",
+     "meaningZh": "拿，取；吃掉对方棋子，抓住",
+     "example": "Don't forget to take an umbrella when you go out.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "bring（v.）：带来，产生；生产 — carry towards the speaker",
+    "take（v.）：拿，取；吃掉对方棋子，抓住 — carry away from the speaker",
+    "注意：Carrying away from where you are → take."
+   ],
+   "tip": "Bring = towards the speaker (here); take = away from the speaker (there).",
+   "quizzes": [
+    {
+     "sentence": "I'll ___ the kids to school before I go to work.",
+     "answer": "take",
+     "explanationZh": "Carrying away from where you are → take."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "chance-opportunity-possibility",
+   "words": [
+    {
+     "word": "opportunity",
+     "pos": "n.",
+     "phonetic": "/ɒpə'tju:niti/",
+     "meaningZh": "机会，时机",
+     "example": "The job is a great opportunity to learn.",
+     "exampleZh": ""
+    },
+    {
+     "word": "possibility",
+     "pos": "n.",
+     "phonetic": "/pɒsə'biliti/",
+     "meaningZh": "可能性，可能的事",
+     "example": "There is a possibility of rain.",
+     "exampleZh": ""
+    },
+    {
+     "word": "chance",
+     "pos": "n.",
+     "phonetic": "/tʃæns. tʃɑ:ns/",
+     "meaningZh": "机会，意外；偶然发生",
+     "example": "Is there any chance you could help me?",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "opportunity（n.）：机会，时机 — a good time to do something",
+    "possibility（n.）：可能性，可能的事 — something that might happen",
+    "chance（n.）：机会，意外；偶然发生 — opportunity; likelihood",
+    "注意：A chance to do something → opportunity to."
+   ],
+   "tip": "Opportunity = a good moment to do something (to do); possibility = something might happen (of); chance can mean both and is less formal.",
+   "quizzes": [
+    {
+     "sentence": "This job gives me the ___ to travel.",
+     "answer": "opportunity",
+     "explanationZh": "A chance to do something → opportunity to."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "四级",
+    "考研"
+   ]
+  },
+  {
+   "id": "classic-classical",
+   "words": [
+    {
+     "word": "classic",
+     "pos": "adj.",
+     "phonetic": "/'klæsik/",
+     "meaningZh": "古典作品，杰作；第一流的，最优秀的",
+     "example": "Casablanca is a classic film.",
+     "exampleZh": ""
+    },
+    {
+     "word": "classical",
+     "pos": "adj.",
+     "phonetic": "/'klæsikl/",
+     "meaningZh": "古典的，正统派的",
+     "example": "I listen to classical music.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "classic（adj.）：古典作品，杰作；第一流的，最优秀的 — of high quality, typical",
+    "classical（adj.）：古典的，正统派的 — traditional; of ancient Greece/Rome",
+    "注意：Music like Mozart's → classical music."
+   ],
+   "tip": "Classical = the classical tradition or ancient Greece/Rome (classical music); classic = a top, typical example (a classic film, a classic mistake).",
+   "quizzes": [
+    {
+     "sentence": "She plays ___ music on the piano.",
+     "answer": "classical",
+     "explanationZh": "Music like Mozart's → classical music."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "compliment-complement",
+   "words": [
+    {
+     "word": "compliment",
+     "pos": "n.",
+     "phonetic": "/'kɒmplimənt/",
+     "meaningZh": "称赞，恭维；称赞，褒扬",
+     "example": "Thanks for the compliment!",
+     "exampleZh": ""
+    },
+    {
+     "word": "complement",
+     "pos": "n.",
+     "phonetic": "/'kɒmplimənt/",
+     "meaningZh": "补足物，补语；补充，补足",
+     "example": "The wine is a perfect complement to the meal.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "compliment（n.）：称赞，恭维；称赞，褒扬 — an expression of praise",
+    "complement（n.）：补足物，补语；补充，补足 — something that goes well with",
+    "注意：Praise → compliment."
+   ],
+   "tip": "Compliment = praise (I like it!); complement = makes something complete.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "C1",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "continual-continuous",
+   "words": [
+    {
+     "word": "continuous",
+     "pos": "adj.",
+     "phonetic": "/kən'tinjuəs/",
+     "meaningZh": "连续的，继续的",
+     "example": "There was continuous rain for three days.",
+     "exampleZh": ""
+    },
+    {
+     "word": "continual",
+     "pos": "adj.",
+     "phonetic": "/kən'tinjuəl/",
+     "meaningZh": "持续不断的，继续的",
+     "example": "I'm tired of your continual complaints.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "continuous（adj.）：连续的，继续的 — without a break",
+    "continual（adj.）：持续不断的，继续的 — happening again and again",
+    "注意：Never stopping → continuous."
+   ],
+   "tip": "Continuous = without a break (one unbroken line); continual = again and again, with breaks (often annoying).",
+   "quizzes": [
+    {
+     "sentence": "We had ___ rain for 48 hours without stopping.",
+     "answer": "continuous",
+     "explanationZh": "Never stopping → continuous."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "convince-persuade",
+   "words": [
+    {
+     "word": "convince",
+     "pos": "v.",
+     "phonetic": "/kən'vins/",
+     "meaningZh": "说服，使相信",
+     "example": "She convinced me that she was right.",
+     "exampleZh": ""
+    },
+    {
+     "word": "persuade",
+     "pos": "v.",
+     "phonetic": "/pə'sweid/",
+     "meaningZh": "劝，使相信；劝服，被说服",
+     "example": "He persuaded me to join.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "convince（v.）：说服，使相信 — make someone believe",
+    "persuade（v.）：劝，使相信；劝服，被说服 — make someone do"
+   ],
+   "tip": "convince sb to V is common now; convince sb that is the core use.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "cost-price",
+   "words": [
+    {
+     "word": "price",
+     "pos": "n.",
+     "phonetic": "/prais/",
+     "meaningZh": "价格，代价；定...的价格",
+     "example": "The shop cut its prices for the sale.",
+     "exampleZh": ""
+    },
+    {
+     "word": "cost",
+     "pos": "n.",
+     "phonetic": "/kɒst/",
+     "meaningZh": "代价，价值；花费",
+     "example": "The cost of living in cities is high.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "price（n.）：价格，代价；定...的价格 — the money asked for something",
+    "cost（n.）：代价，价值；花费 — money needed to do or get something",
+    "注意：Fixed phrase: the cost of living."
+   ],
+   "tip": "Price = what the seller asks; cost = what you must spend to do or get something (the cost of living).",
+   "quizzes": [
+    {
+     "sentence": "The ___ of living in Hanoi is rising.",
+     "answer": "cost",
+     "explanationZh": "Fixed phrase: the cost of living."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "damage-harm",
+   "words": [
+    {
+     "word": "damage",
+     "pos": "n.",
+     "phonetic": "/'dæmidʒ/",
+     "meaningZh": "损害，伤害；损害",
+     "example": "The storm caused serious damage to roads.",
+     "exampleZh": ""
+    },
+    {
+     "word": "harm",
+     "pos": "n.",
+     "phonetic": "/hɑ:m/",
+     "meaningZh": "伤害，害处；伤害，损害",
+     "example": "There's no harm in asking.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "damage（n.）：损害，伤害；损害 — physical harm to things",
+    "harm（n.）：伤害，害处；伤害，损害 — injury or hurt",
+    "注意：damage (harm) is uncountable."
+   ],
+   "tip": "Damage is mostly for things (buildings, roads); harm is mostly for people and health (there's no harm in…).",
+   "quizzes": [
+    {
+     "sentence": "The flood caused a lot of ___.",
+     "answer": "damage",
+     "explanationZh": "damage (harm) is uncountable."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "discover-invent",
+   "words": [
+    {
+     "word": "discover",
+     "pos": "v.",
+     "phonetic": "/dis'kʌvə/",
+     "meaningZh": "发现，找到；发现",
+     "example": "Fleming discovered penicillin.",
+     "exampleZh": ""
+    },
+    {
+     "word": "invent",
+     "pos": "v.",
+     "phonetic": "/in'vent/",
+     "meaningZh": "发明，创作",
+     "example": "Who invented the telephone?",
+     "exampleZh": "谁发明了电话？"
+    }
+   ],
+   "note": [
+    "discover（v.）：发现，找到；发现 — find something that existed",
+    "invent（v.）：发明，创作 — create something new",
+    "注意：A new device → invent."
+   ],
+   "tip": "Discover = find something that already existed (a planet, a law of nature); invent = create something new (a machine).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "during-for",
+   "words": [
+    {
+     "word": "during",
+     "pos": "prep.",
+     "phonetic": "/'djuəriŋ/",
+     "meaningZh": "在...的时候",
+     "example": "I fell asleep during the film.",
+     "exampleZh": ""
+    },
+    {
+     "word": "for",
+     "pos": "prep.",
+     "phonetic": "/fɒ:/",
+     "meaningZh": "为，因为；因为",
+     "example": "I slept for two hours.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "during（prep.）：在...的时候 — at some time in",
+    "for（prep.）：为，因为；因为 — how long",
+    "注意：How long → for."
+   ],
+   "tip": "During + an event or period (when?); for + a length of time (how long?).",
+   "quizzes": [
+    {
+     "sentence": "I stayed in Da Nang ___ three days.",
+     "answer": "for",
+     "explanationZh": "How long → for."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "each-every",
+   "words": [
+    {
+     "word": "every",
+     "pos": "det.",
+     "phonetic": "/'evri/",
+     "meaningZh": "每一，所有的",
+     "example": "Every student in the school wears a uniform.",
+     "exampleZh": ""
+    },
+    {
+     "word": "each",
+     "pos": "det.",
+     "phonetic": "/i:tʃ/",
+     "meaningZh": "每个，每一；每个",
+     "example": "She had a bag in each hand.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "every（det.）：每一，所有的 — all members of a group",
+    "each（det.）：每个，每一；每个 — every one, separately",
+    "注意：Only two → each."
+   ],
+   "tip": "Each = one by one, separately (works for two); every = all as a group (three or more). Both take a singular noun.",
+   "quizzes": [
+    {
+     "sentence": "She wore a ring on ___ hand.",
+     "answer": "each",
+     "explanationZh": "Only two → each."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "economic-economical",
+   "words": [
+    {
+     "word": "economic",
+     "pos": "adj.",
+     "phonetic": "/i:kə'nɒmik/",
+     "meaningZh": "经济上的，实用的",
+     "example": "The country faces serious economic problems.",
+     "exampleZh": ""
+    },
+    {
+     "word": "economical",
+     "pos": "adj.",
+     "phonetic": "/i:kə'nɒmikəl/",
+     "meaningZh": "节俭的，经济的",
+     "example": "This car is very economical to run.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "economic（adj.）：经济上的，实用的 — related to the economy",
+    "economical（adj.）：节俭的，经济的 — not wasting money or fuel",
+    "注意：Saves money or fuel → economical."
+   ],
+   "tip": "Economic = about the economy (economic growth); economical = saves money (an economical car).",
+   "quizzes": [
+    {
+     "sentence": "This heater is very ___ to run.",
+     "answer": "economical",
+     "explanationZh": "Saves money or fuel → economical."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "effective-efficient",
+   "words": [
+    {
+     "word": "effective",
+     "pos": "adj.",
+     "phonetic": "/i'fektiv/",
+     "meaningZh": "有效的，有力的；有生力量",
+     "example": "This medicine is very effective.",
+     "exampleZh": ""
+    },
+    {
+     "word": "efficient",
+     "pos": "adj.",
+     "phonetic": "/i'fiʃənt/",
+     "meaningZh": "有效率的，能干的",
+     "example": "An efficient engine uses less fuel.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "effective（adj.）：有效的，有力的；有生力量 — producing the result you want",
+    "efficient（adj.）：有效率的，能干的 — working well without waste",
+    "注意：Little waste → efficient."
+   ],
+   "tip": "Effective = gets the result you want; efficient = does it without wasting time, money or energy.",
+   "quizzes": [
+    {
+     "sentence": "This engine is very ___ – it uses little fuel.",
+     "answer": "efficient",
+     "explanationZh": "Little waste → efficient."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "emigrate-immigrate",
+   "words": [
+    {
+     "word": "emigrate",
+     "pos": "v.",
+     "phonetic": "/'emigreit/",
+     "meaningZh": "(使)移居，(使)移民",
+     "example": "His family emigrated from Vietnam in 1990.",
+     "exampleZh": ""
+    },
+    {
+     "word": "immigrate",
+     "pos": "v.",
+     "phonetic": "/'imigreit/",
+     "meaningZh": "使移居入境；移入",
+     "example": "Many people immigrate to Canada every year.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "emigrate（v.）：(使)移居，(使)移民 — leave your country to live elsewhere",
+    "immigrate（v.）：使移居入境；移入 — come into a country to live"
+   ],
+   "tip": "Emigrate = exit your country (from); immigrate = come in to a new one (to). Same move, different point of view.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "六级",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "ensure-insure-assure",
+   "words": [
+    {
+     "word": "ensure",
+     "pos": "v.",
+     "phonetic": "/in'ʃuə/",
+     "meaningZh": "确定，保证",
+     "example": "Please ensure that all doors are locked.",
+     "exampleZh": ""
+    },
+    {
+     "word": "insure",
+     "pos": "v.",
+     "phonetic": "/in'ʃuə/",
+     "meaningZh": "保险，确保；投保",
+     "example": "You should insure your car.",
+     "exampleZh": ""
+    },
+    {
+     "word": "assure",
+     "pos": "v.",
+     "phonetic": "/ə'ʃuə/",
+     "meaningZh": "保证，使确信",
+     "example": "I can assure you that it's safe.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "ensure（v.）：确定，保证 — make certain something happens",
+    "insure（v.）：保险，确保；投保 — buy insurance for",
+    "assure（v.）：保证，使确信 — tell someone confidently",
+    "注意：Promising a person → assure sb."
+   ],
+   "tip": "Ensure = make sure it happens; insure = buy insurance; assure = tell a person confidently (assure sb that…).",
+   "quizzes": [
+    {
+     "sentence": "I ___ you that it's safe.",
+     "answer": "assure",
+     "explanationZh": "Promising a person → assure sb."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "especially-specially",
+   "words": [
+    {
+     "word": "especially",
+     "pos": "adv.",
+     "phonetic": "/i'speʃəli/",
+     "meaningZh": "尤其，特别",
+     "example": "I love fruit, especially mangoes.",
+     "exampleZh": ""
+    },
+    {
+     "word": "specially",
+     "pos": "adv.",
+     "phonetic": "/'speʃəli/",
+     "meaningZh": "特别地，专门地",
+     "example": "This cake was made specially for you.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "especially（adv.）：尤其，特别 — above all; particularly",
+    "specially（adv.）：特别地，专门地 — for a particular purpose",
+    "注意：'Above all' → especially."
+   ],
+   "tip": "Especially = above all; specially = for one purpose (made specially for you).",
+   "quizzes": [
+    {
+     "sentence": "I like sports, ___ football.",
+     "answer": "especially",
+     "explanationZh": "'Above all' → especially."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "四级",
+    "六级"
+   ]
+  },
+  {
+   "id": "everyday-every-day",
+   "words": [
+    {
+     "word": "every day",
+     "pos": "phrase",
+     "phonetic": "/ˈevri dei/",
+     "meaningZh": "每天，日",
+     "example": "I exercise every day.",
+     "exampleZh": ""
+    },
+    {
+     "word": "everyday",
+     "pos": "adj.",
+     "phonetic": "/'evri'dei/",
+     "meaningZh": "每天的，日常的",
+     "example": "Smartphones are part of everyday life.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "every day（phrase）：每天，日 — each day",
+    "everyday（adj.）：每天的，日常的 — ordinary, daily",
+    "注意：'Each day' → every day."
+   ],
+   "tip": "Everyday (one word) is an adjective before a noun; every day = each day. If every single day works, write two words.",
+   "quizzes": [
+    {
+     "sentence": "I go jogging ___.",
+     "answer": "every day",
+     "explanationZh": "'Each day' → every day."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2"
+   ]
+  },
+  {
+   "id": "excited-exciting",
+   "words": [
+    {
+     "word": "excited",
+     "pos": "adj.",
+     "phonetic": "/ik'saitid/",
+     "meaningZh": "兴奋的，已励磁的",
+     "example": "The children are excited about Tet.",
+     "exampleZh": ""
+    },
+    {
+     "word": "exciting",
+     "pos": "adj.",
+     "phonetic": "/ik'saitiŋ/",
+     "meaningZh": "令人兴奋的，刺激的",
+     "example": "It was an exciting match.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "excited（adj.）：兴奋的，已励磁的 — very happy and eager",
+    "exciting（adj.）：令人兴奋的，刺激的 — making you excited",
+    "注意：How you feel → excited."
+   ],
+   "tip": "Excited = how a person feels (excited about); exciting = what causes it (an exciting trip).",
+   "quizzes": [
+    {
+     "sentence": "I'm so ___ about the trip.",
+     "answer": "excited",
+     "explanationZh": "How you feel → excited."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  },
+  {
+   "id": "expect-wait-look-forward",
+   "words": [
+    {
+     "word": "expect",
+     "pos": "v.",
+     "phonetic": "/iks'pekt/",
+     "meaningZh": "预期，盼望",
+     "example": "I expect it will rain later.",
+     "exampleZh": ""
+    },
+    {
+     "word": "wait",
+     "pos": "v.",
+     "phonetic": "/weit/",
+     "meaningZh": "等待，等候；等候，期待",
+     "example": "I'm waiting for the bus.",
+     "exampleZh": ""
+    },
+    {
+     "word": "look forward to",
+     "pos": "v.",
+     "phonetic": "/luk ˈfɔ:wəd tu:/",
+     "meaningZh": "期望，盼望",
+     "example": "I'm looking forward to the holiday.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "expect（v.）：预期，盼望 — think something will happen",
+    "wait（v.）：等待，等候；等候，期待 — stay until something happens",
+    "look forward to（v.）：期望，盼望 — feel happy about something coming",
+    "注意：to is a preposition here → -ing."
+   ],
+   "tip": "Expect = think it will happen; wait for = spend time until it happens; look forward to + -ing = feel happy about it.",
+   "quizzes": [
+    {
+     "sentence": "I ___ seeing you.",
+     "answer": "look forward to",
+     "explanationZh": "to is a preposition here → -ing."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2"
+   ]
+  },
+  {
+   "id": "farther-further",
+   "words": [
+    {
+     "word": "farther",
+     "pos": "adj.",
+     "phonetic": "/'fɑ:ðə/",
+     "meaningZh": "更远的，进一步的；更远的，此外",
+     "example": "The station is farther than I thought.",
+     "exampleZh": ""
+    },
+    {
+     "word": "further",
+     "pos": "adj.",
+     "phonetic": "/'fə:ðə/",
+     "meaningZh": "更远的，此外的；促进，增进",
+     "example": "For further information, call us.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "farther（adj.）：更远的，进一步的；更远的，此外 — at a greater distance",
+    "further（adj.）：更远的，此外的；促进，增进 — additional; more",
+    "注意：Comparative of far → farther/further."
+   ],
+   "tip": "Physical distance: farther or further; 'more, additional' is only further (further information). Never more far.",
+   "quizzes": [
+    {
+     "sentence": "The beach is ___ than I thought.",
+     "answer": "farther",
+     "explanationZh": "Comparative of far → farther/further."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "few-a-few",
+   "words": [
+    {
+     "word": "a few",
+     "pos": "det.",
+     "meaningZh": "",
+     "example": "I have a few friends here, so I'm not lonely.",
+     "exampleZh": ""
+    },
+    {
+     "word": "few",
+     "pos": "det.",
+     "phonetic": "/fju:/",
+     "meaningZh": "很少的，不多的；少数",
+     "example": "Few people understood the lecture, so it was a failure.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "a few（det.） — some, a small number",
+    "few（det.）：很少的，不多的；少数 — not many",
+    "注意：Positive 'some' → a few."
+   ],
+   "tip": "A few = some, enough (positive); few = almost none (negative). Both + plural countable nouns.",
+   "quizzes": [
+    {
+     "sentence": "Don't worry, I have ___ friends here who can help.",
+     "answer": "a few",
+     "explanationZh": "Positive 'some' → a few."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "fewer-less",
+   "words": [
+    {
+     "word": "fewer",
+     "pos": "det.",
+     "phonetic": "/'fju:ə/",
+     "meaningZh": "较少的",
+     "example": "There were fewer cars on the road.",
+     "exampleZh": ""
+    },
+    {
+     "word": "less",
+     "pos": "det.",
+     "phonetic": "/les/",
+     "meaningZh": "较少，较小；少的，小的",
+     "example": "You should eat less sugar.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "fewer（det.）：较少的 — a smaller number of",
+    "less（det.）：较少，较小；少的，小的 — a smaller amount of",
+    "注意：people is countable → fewer."
+   ],
+   "tip": "Things you count (cars, people) → fewer; things you measure (sugar, time) → less.",
+   "quizzes": [
+    {
+     "sentence": "There were ___ people than last year.",
+     "answer": "fewer",
+     "explanationZh": "people is countable → fewer."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2"
+   ]
+  },
+  {
+   "id": "fit-suit-match",
+   "words": [
+    {
+     "word": "fit",
+     "pos": "v.",
+     "phonetic": "/fit/",
+     "meaningZh": "适宜，合身；适宜的，对的",
+     "example": "These shoes don't fit me – they're too small.",
+     "exampleZh": ""
+    },
+    {
+     "word": "suit",
+     "pos": "v.",
+     "phonetic": "/sju:t. su:t/",
+     "meaningZh": "套装，诉讼；适合，使适应",
+     "example": "Red really suits you.",
+     "exampleZh": ""
+    },
+    {
+     "word": "match",
+     "pos": "v.",
+     "phonetic": "/mætʃ/",
+     "meaningZh": "比赛，火柴；使相配，使比赛",
+     "example": "Your bag matches your shoes.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "fit（v.）：适宜，合身；适宜的，对的 — be the right size",
+    "suit（v.）：套装，诉讼；适合，使适应 — look good on; be convenient",
+    "match（v.）：比赛，火柴；使相配，使比赛 — go well together",
+    "注意：Size → fit."
+   ],
+   "tip": "Fit = the right size; suit = looks good on a person, or is convenient; match = two things go together.",
+   "quizzes": [
+    {
+     "sentence": "This dress doesn't ___ me – it's too tight.",
+     "answer": "fit",
+     "explanationZh": "Size → fit."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "高考",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "fun-funny",
+   "words": [
+    {
+     "word": "fun",
+     "pos": "adj.",
+     "phonetic": "/fʌn/",
+     "meaningZh": "乐趣，玩笑；开玩笑",
+     "example": "The party was really fun.",
+     "exampleZh": ""
+    },
+    {
+     "word": "funny",
+     "pos": "adj.",
+     "phonetic": "/'fʌni/",
+     "meaningZh": "好笑的，有趣的；滑稽人物",
+     "example": "He told a funny joke.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "fun（adj.）：乐趣，玩笑；开玩笑 — enjoyable",
+    "funny（adj.）：好笑的，有趣的；滑稽人物 — making you laugh",
+    "注意：Enjoyable, not laugh-out-loud → fun."
+   ],
+   "tip": "Fun = enjoyable (a fun day); funny = makes you laugh (a funny joke).",
+   "quizzes": [
+    {
+     "sentence": "The trip was ___ – we enjoyed every minute.",
+     "answer": "fun",
+     "explanationZh": "Enjoyable, not laugh-out-loud → fun."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "hear-listen",
+   "words": [
+    {
+     "word": "hear",
+     "pos": "v.",
+     "phonetic": "/hiə/",
+     "meaningZh": "听到，倾听；听见，听",
+     "example": "Can you hear that noise?",
+     "exampleZh": ""
+    },
+    {
+     "word": "listen",
+     "pos": "v.",
+     "phonetic": "/'lisn/",
+     "meaningZh": "听，倾听；听，倾听",
+     "example": "Listen to me carefully.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "hear（v.）：听到，倾听；听见，听 — notice a sound",
+    "listen（v.）：听，倾听；听，倾听 — pay attention to a sound",
+    "注意：With an object → listen to."
+   ],
+   "tip": "Hear just happens; listen is on purpose. With an object it is always listen to.",
+   "quizzes": [
+    {
+     "sentence": "I ___ to music every day.",
+     "answer": "listen",
+     "explanationZh": "With an object → listen to."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "historic-historical",
+   "words": [
+    {
+     "word": "historic",
+     "pos": "adj.",
+     "phonetic": "/hi'stɒrik/",
+     "meaningZh": "历史上著名的，有历史性的",
+     "example": "It was a historic victory.",
+     "exampleZh": ""
+    },
+    {
+     "word": "historical",
+     "pos": "adj.",
+     "phonetic": "/hi'stɒrikəl/",
+     "meaningZh": "历史的，史实的",
+     "example": "She writes historical novels.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "historic（adj.）：历史上著名的，有历史性的 — important in history",
+    "historical（adj.）：历史的，史实的 — related to the past",
+    "注意：Set in the past (films, novels) → historical."
+   ],
+   "tip": "Historic = important in history (a historic day); historical = about the past (historical records).",
+   "quizzes": [
+    {
+     "sentence": "I enjoy ___ films about ancient China.",
+     "answer": "historical",
+     "explanationZh": "Set in the past (films, novels) → historical."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "六级",
+    "考研",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "hope-wish",
+   "words": [
+    {
+     "word": "hope",
+     "pos": "v.",
+     "phonetic": "/həup/",
+     "meaningZh": "希望，信心；希望，期望",
+     "example": "I hope you pass the exam.",
+     "exampleZh": ""
+    },
+    {
+     "word": "wish",
+     "pos": "v.",
+     "phonetic": "/wiʃ/",
+     "meaningZh": "希望，愿望；愿，想要",
+     "example": "I wish I were taller.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "hope（v.）：希望，信心；希望，期望 — want something possible",
+    "wish（v.）：希望，愿望；愿，想要 — want something unreal",
+    "注意：Something possible → hope."
+   ],
+   "tip": "Hope = something possible (hope + present/future); wish = something unreal (wish + past: I wish I were…).",
+   "quizzes": [
+    {
+     "sentence": "I ___ you pass the exam.",
+     "answer": "hope",
+     "explanationZh": "Something possible → hope."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "house-home",
+   "words": [
+    {
+     "word": "house",
+     "pos": "n.",
+     "phonetic": "/haus/",
+     "meaningZh": "房子，住宅；给...房子住，收藏",
+     "example": "They bought a big house by the sea.",
+     "exampleZh": ""
+    },
+    {
+     "word": "home",
+     "pos": "n.",
+     "phonetic": "/həum/",
+     "meaningZh": "家，避难所；家庭的，国内的",
+     "example": "I want to go home.",
+     "exampleZh": "我要回家。"
+    }
+   ],
+   "note": [
+    "house（n.）：房子，住宅；给...房子住，收藏 — a building to live in",
+    "home（n.）：家，避难所；家庭的，国内的 — the place where you live",
+    "注意：No to before home after verbs of movement."
+   ],
+   "tip": "House = the building; home = where you live and belong. go/come/get home – no to.",
+   "quizzes": [
+    {
+     "sentence": "I go ___ after school.",
+     "answer": "home",
+     "explanationZh": "No to before home after verbs of movement."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "imply-infer",
+   "words": [
+    {
+     "word": "imply",
+     "pos": "v.",
+     "phonetic": "/im'plai/",
+     "meaningZh": "暗示，意味",
+     "example": "Are you implying that I'm lying?",
+     "exampleZh": ""
+    },
+    {
+     "word": "infer",
+     "pos": "v.",
+     "phonetic": "/in'fə:/",
+     "meaningZh": "推论出，推断；作推论",
+     "example": "From his tone, I inferred that he was angry.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "imply（v.）：暗示，意味 — suggest without saying directly",
+    "infer（v.）：推论出，推断；作推论 — reach a conclusion",
+    "注意：The speaker suggests → imply."
+   ],
+   "tip": "The speaker implies; the listener infers. Meaning goes out of the speaker and into the listener.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "interested-interesting",
+   "words": [
+    {
+     "word": "interested",
+     "pos": "adj.",
+     "phonetic": "/'intristid/",
+     "meaningZh": "感兴趣的",
+     "example": "I'm interested in history.",
+     "exampleZh": ""
+    },
+    {
+     "word": "interesting",
+     "pos": "adj.",
+     "phonetic": "/'intristiŋ/",
+     "meaningZh": "有趣的",
+     "example": "History is interesting.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "interested（adj.）：感兴趣的 — wanting to know more",
+    "interesting（adj.）：有趣的 — catching your attention",
+    "注意：How you feel → interested in."
+   ],
+   "tip": "-ed = how you feel (interested in); -ing = what makes you feel it (an interesting book).",
+   "quizzes": [
+    {
+     "sentence": "I am ___ in music.",
+     "answer": "interested",
+     "explanationZh": "How you feel → interested in."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  },
+  {
+   "id": "its-it-s",
+   "words": [
+    {
+     "word": "its",
+     "pos": "det.",
+     "phonetic": "/its/",
+     "meaningZh": "它的",
+     "example": "The dog wagged its tail.",
+     "exampleZh": ""
+    },
+    {
+     "word": "it's",
+     "pos": "contraction",
+     "phonetic": "/its/",
+     "meaningZh": "it is的缩写，it has的缩写",
+     "example": "It's raining again.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "its（det.）：它的 — belonging to it",
+    "it's（contraction）：it is的缩写，it has的缩写 — it is; it has",
+    "注意：Possessive → its, no apostrophe."
+   ],
+   "tip": "Test: replace it with it is or it has. If that works, write it's; if not, write its (possessive, like his).",
+   "quizzes": [
+    {
+     "sentence": "The company changed ___ name.",
+     "answer": "its",
+     "explanationZh": "Possessive → its, no apostrophe."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  },
+  {
+   "id": "job-work",
+   "words": [
+    {
+     "word": "job",
+     "pos": "n.",
+     "phonetic": "/dʒɒb/",
+     "meaningZh": "工作，零活；做零工，打杂",
+     "example": "She got a new job at a bank.",
+     "exampleZh": ""
+    },
+    {
+     "word": "work",
+     "pos": "n.",
+     "phonetic": "/wə:k/",
+     "meaningZh": "工作，劳动；工作，劳动",
+     "example": "I have a lot of work to do today.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "job（n.）：工作，零活；做零工，打杂 — a paid position",
+    "work（n.）：工作，劳动；工作，劳动 — activity; the place you work",
+    "注意：work is uncountable – no a work."
+   ],
+   "tip": "Job is countable (a job, two jobs); work is uncountable and general (a lot of work, go to work).",
+   "quizzes": [
+    {
+     "sentence": "I'm looking for a ___. / I'm looking for work.",
+     "answer": "job",
+     "explanationZh": "work is uncountable – no a work."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "learn-study",
+   "words": [
+    {
+     "word": "learn",
+     "pos": "v.",
+     "phonetic": "/lə:n/",
+     "meaningZh": "学习，认识到",
+     "example": "I learnt to swim last summer.",
+     "exampleZh": ""
+    },
+    {
+     "word": "study",
+     "pos": "v.",
+     "phonetic": "/'stʌdi/",
+     "meaningZh": "学习，研究；学习，读书",
+     "example": "She is studying medicine at university.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "learn（v.）：学习，认识到 — gain knowledge or a skill",
+    "study（v.）：学习，研究；学习，读书 — spend time learning a subject",
+    "注意：Gaining a skill → learn to + verb."
+   ],
+   "tip": "Study is the effort (study for an exam); learn is the result – now you know it (learn to swim).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "lie-lay",
+   "words": [
+    {
+     "word": "lie",
+     "pos": "v.",
+     "phonetic": "/lai/",
+     "meaningZh": "谎言，假象；躺着，说谎",
+     "example": "I'm going to lie down for a bit.",
+     "exampleZh": ""
+    },
+    {
+     "word": "lay",
+     "pos": "v.",
+     "phonetic": "/lei/",
+     "meaningZh": "放置，产；下蛋，打赌",
+     "example": "Please lay the papers on the desk.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "lie（v.）：谎言，假象；躺着，说谎 — be in a flat position",
+    "lay（v.）：放置，产；下蛋，打赌 — put something down",
+    "注意：No object → lie – lay – lain; laid is the past of lay (put down)."
+   ],
+   "tip": "Trap: the past of lie is lay. lie (tell a lie) – lied – lied.",
+   "quizzes": [
+    {
+     "sentence": "Yesterday I ___ on the sofa all afternoon.",
+     "answer": "lay",
+     "explanationZh": "No object → lie – lay – lain; laid is the past of lay (put down)."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "like-as",
+   "words": [
+    {
+     "word": "like",
+     "pos": "prep.",
+     "phonetic": "/laik/",
+     "meaningZh": "相似的，同样的；喜欢，愿意",
+     "example": "She sings like an angel.",
+     "exampleZh": ""
+    },
+    {
+     "word": "as",
+     "pos": "prep.",
+     "phonetic": "/æz/",
+     "meaningZh": "同样地，例如；做为，当作",
+     "example": "He works as a nurse.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "like（prep.）：相似的，同样的；喜欢，愿意 — similar to",
+    "as（prep.）：同样地，例如；做为，当作 — in the role of",
+    "注意：A real job or role → as."
+   ],
+   "tip": "Like = similar to (not really); as = in the role of (really).",
+   "quizzes": [
+    {
+     "sentence": "She works ___ a teacher.",
+     "answer": "as",
+     "explanationZh": "A real job or role → as."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "little-a-little",
+   "words": [
+    {
+     "word": "a little",
+     "pos": "det.",
+     "meaningZh": "",
+     "example": "There's a little milk left – enough for your tea.",
+     "exampleZh": ""
+    },
+    {
+     "word": "little",
+     "pos": "det.",
+     "phonetic": "/'litl/",
+     "meaningZh": "一点点，少许；小的，很少的",
+     "example": "There's little hope of finding them now.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "a little（det.） — some, a small amount",
+    "little（det.）：一点点，少许；小的，很少的 — not much",
+    "注意：Almost none → little."
+   ],
+   "tip": "A little = some, enough (positive); little = almost none (negative). Both + uncountable nouns.",
+   "quizzes": [
+    {
+     "sentence": "Hurry up! We have ___ time left.",
+     "answer": "little",
+     "explanationZh": "Almost none → little."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "lose-loose",
+   "words": [
+    {
+     "word": "lose",
+     "pos": "v.",
+     "phonetic": "/lu:z/",
+     "meaningZh": "遗失，损失；受损失，失败",
+     "example": "Don't lose your passport.",
+     "exampleZh": ""
+    },
+    {
+     "word": "loose",
+     "pos": "adj.",
+     "phonetic": "/lu:s/",
+     "meaningZh": "发射，放任；宽松的，松的",
+     "example": "These jeans are too loose.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "lose（v.）：遗失，损失；受损失，失败 — stop having; fail to win",
+    "loose（adj.）：发射，放任；宽松的，松的 — not tight",
+    "注意：The verb → lose."
+   ],
+   "tip": "Lose /luːz/ is the verb and has lost an o; loose /luːs/ is the adjective, with room for two.",
+   "quizzes": [
+    {
+     "sentence": "I don't want to ___ my job.",
+     "answer": "lose",
+     "explanationZh": "The verb → lose."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "make-do",
+   "words": [
+    {
+     "word": "make",
+     "pos": "v.",
+     "phonetic": "/meik/",
+     "meaningZh": "制造，安排；开始，前进",
+     "example": "Can you make a cake for the party?",
+     "exampleZh": ""
+    },
+    {
+     "word": "do",
+     "pos": "v.",
+     "phonetic": "/du:/",
+     "meaningZh": "做，进行",
+     "example": "I need to do my homework.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "make（v.）：制造，安排；开始，前进 — create or produce",
+    "do（v.）：做，进行 — perform an activity or task",
+    "注意：do homework."
+   ],
+   "tip": "make = create (a decision, a mistake, money, progress); do = activities (homework, research, your best).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "maybe-may-be",
+   "words": [
+    {
+     "word": "maybe",
+     "pos": "adv.",
+     "phonetic": "/'meibi:/",
+     "meaningZh": "也许，大概；可能性",
+     "example": "Maybe we should leave.",
+     "exampleZh": ""
+    },
+    {
+     "word": "may be",
+     "pos": "modal + be",
+     "meaningZh": "也许，可能",
+     "example": "The shop may be closed today.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "maybe（adv.）：也许，大概；可能性 — perhaps",
+    "may be（modal + be）：也许，可能 — might be",
+    "注意：The sentence needs a verb → may be."
+   ],
+   "tip": "Maybe (one word) = perhaps, usually at the start; may be is a verb – if might be works, write two words.",
+   "quizzes": [
+    {
+     "sentence": "He ___ late today.",
+     "answer": "may be",
+     "explanationZh": "The sentence needs a verb → may be."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  },
+  {
+   "id": "much-many",
+   "words": [
+    {
+     "word": "many",
+     "pos": "det.",
+     "phonetic": "/'meni/",
+     "meaningZh": "多数，多数人；许多的",
+     "example": "How many books do you have?",
+     "exampleZh": ""
+    },
+    {
+     "word": "much",
+     "pos": "det.",
+     "phonetic": "/mʌtʃ/",
+     "meaningZh": "大量，许多；很多的，重要的",
+     "example": "How much water do you drink?",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "many（det.）：多数，多数人；许多的 — a large number of",
+    "much（det.）：大量，许多；很多的，重要的 — a large amount of",
+    "注意：friends is countable → many."
+   ],
+   "tip": "Many + plural countable nouns; much + uncountable nouns. In positive sentences a lot of sounds more natural.",
+   "quizzes": [
+    {
+     "sentence": "I don't have ___ friends.",
+     "answer": "many",
+     "explanationZh": "friends is countable → many."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "nature-the-nature",
+   "words": [
+    {
+     "word": "nature",
+     "pos": "n.",
+     "phonetic": "/'neitʃə/",
+     "meaningZh": "自然，大自然",
+     "example": "We should protect nature.",
+     "exampleZh": ""
+    },
+    {
+     "word": "the environment",
+     "pos": "n.",
+     "meaningZh": "",
+     "example": "Plastic harms the environment.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "nature（n.）：自然，大自然 — the natural world",
+    "the environment（n.） — the natural world around us",
+    "注意：Nature in general → no the."
+   ],
+   "tip": "Nature (the natural world) takes no the; the environment always takes the.",
+   "quizzes": [
+    {
+     "sentence": "We must protect ___.",
+     "answer": "nature",
+     "explanationZh": "Nature in general → no the."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "older-elder",
+   "words": [
+    {
+     "word": "older",
+     "pos": "adj.",
+     "meaningZh": "",
+     "example": "My brother is older than me.",
+     "exampleZh": ""
+    },
+    {
+     "word": "elder",
+     "pos": "adj.",
+     "phonetic": "/'eldə/",
+     "meaningZh": "年长者，老人；年长的，资深的",
+     "example": "My elder sister lives in Paris.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "older（adj.） — of greater age",
+    "elder（adj.）：年长者，老人；年长的，资深的 — older (family, before a noun)",
+    "注意：With than → older."
+   ],
+   "tip": "Elder is for family members, before a noun (my elder sister); with than always use older.",
+   "quizzes": [
+    {
+     "sentence": "My brother is two years ___ than me.",
+     "answer": "older",
+     "explanationZh": "With than → older."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "中考",
+    "高考",
+    "四级",
+    "考研",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "on-time-in-time",
+   "words": [
+    {
+     "word": "on time",
+     "pos": "phrase",
+     "meaningZh": "准时",
+     "example": "The train left on time.",
+     "exampleZh": ""
+    },
+    {
+     "word": "in time",
+     "pos": "phrase",
+     "meaningZh": "及时",
+     "example": "We got to the cinema just in time to see the start.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "on time（phrase）：准时 — at the planned time",
+    "in time（phrase）：及时 — early enough",
+    "注意：Early enough to do something → in time to."
+   ],
+   "tip": "On time = at the planned time; in time = early enough (in time for sth / to do).",
+   "quizzes": [
+    {
+     "sentence": "We arrived ___ to catch the last bus.",
+     "answer": "in time",
+     "explanationZh": "Early enough to do something → in time to."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1"
+   ]
+  },
+  {
+   "id": "people-person",
+   "words": [
+    {
+     "word": "person",
+     "pos": "n.",
+     "phonetic": "/'pə:sn/",
+     "meaningZh": "人，人身",
+     "example": "Only one person was late.",
+     "exampleZh": ""
+    },
+    {
+     "word": "people",
+     "pos": "n.",
+     "phonetic": "/'pi:pl/",
+     "meaningZh": "人，人民；使住满人，居住于",
+     "example": "Many people are waiting.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "person（n.）：人，人身 — one human",
+    "people（n.）：人，人民；使住满人，居住于 — more than one person",
+    "注意：people is already plural."
+   ],
+   "tip": "Person = one; people = more than one and already plural (people are). Peoples means 'nations'.",
+   "quizzes": [
+    {
+     "sentence": "There are many ___ in the room.",
+     "answer": "people",
+     "explanationZh": "people is already plural."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "percent-percentage",
+   "words": [
+    {
+     "word": "percent",
+     "pos": "n.",
+     "phonetic": "/pə'sent/",
+     "meaningZh": "百分比，百分数",
+     "example": "Sales rose by 20 percent.",
+     "exampleZh": ""
+    },
+    {
+     "word": "percentage",
+     "pos": "n.",
+     "phonetic": "/pə'sentidʒ/",
+     "meaningZh": "百分比，比率",
+     "example": "The percentage of women in work increased.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "percent（n.）：百分比，百分数 — out of a hundred (with a number)",
+    "percentage（n.）：百分比，比率 — a proportion, without a number",
+    "注意：No number → percentage."
+   ],
+   "tip": "With a number → percent (20 percent); without a number → percentage (a high percentage of…).",
+   "quizzes": [
+    {
+     "sentence": "The ___ of students who passed rose.",
+     "answer": "percentage",
+     "explanationZh": "No number → percentage."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "高考",
+    "四级",
+    "六级",
+    "考研",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "practice-practise",
+   "words": [
+    {
+     "word": "practice",
+     "pos": "n.",
+     "phonetic": "/'præktis/",
+     "meaningZh": "实践，练习；实践，实行",
+     "example": "Football practice is on Monday.",
+     "exampleZh": ""
+    },
+    {
+     "word": "practise",
+     "pos": "v.",
+     "phonetic": "/'præktis/",
+     "meaningZh": "实践，实行",
+     "example": "You need to practise every day.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "practice（n.）：实践，练习；实践，实行 — regular training",
+    "practise（v.）：实践，实行 — do regularly to improve",
+    "注意：The noun is always practice (UK and US)."
+   ],
+   "tip": "American English uses practice for both.",
+   "quizzes": [
+    {
+     "sentence": "We have football ___ on Monday.",
+     "answer": "practice",
+     "explanationZh": "The noun is always practice (UK and US)."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考"
+   ]
+  },
+  {
+   "id": "prevent-avoid",
+   "words": [
+    {
+     "word": "prevent",
+     "pos": "v.",
+     "phonetic": "/pri'vent/",
+     "meaningZh": "预防，防止",
+     "example": "Vaccines prevent disease.",
+     "exampleZh": ""
+    },
+    {
+     "word": "avoid",
+     "pos": "v.",
+     "phonetic": "/ə'vɒid/",
+     "meaningZh": "避免，防止",
+     "example": "I avoid eating fried food.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "prevent（v.）：预防，防止 — stop something happening",
+    "avoid（v.）：避免，防止 — keep away from",
+    "注意：Stopping someone → prevent sb from + -ing."
+   ],
+   "tip": "Prevent = stop something happening (prevent sb from doing); avoid = keep yourself away (avoid + -ing).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考",
+    "四级",
+    "考研",
+    "TOEFL"
+   ]
+  },
+  {
+   "id": "principal-principle",
+   "words": [
+    {
+     "word": "principal",
+     "pos": "n.",
+     "phonetic": "/'prinsipəl/",
+     "meaningZh": "校长，首长；主要的，最重要的",
+     "example": "The principal gave a speech.",
+     "exampleZh": ""
+    },
+    {
+     "word": "principle",
+     "pos": "n.",
+     "phonetic": "/'prinsipl/",
+     "meaningZh": "原则，原理",
+     "example": "It's against my principles.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "principal（n.）：校长，首长；主要的，最重要的 — head of a school; main",
+    "principle（n.）：原则，原理 — a basic rule or belief",
+    "注意：A rule or belief → principle."
+   ],
+   "tip": "The principal is your pal (head of a school; main); a principle is a rule (both end in -le).",
+   "quizzes": [
+    {
+     "sentence": "It's a matter of ___.",
+     "answer": "principle",
+     "explanationZh": "A rule or belief → principle."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "四级",
+    "六级",
+    "考研",
+    "GRE"
+   ]
+  },
+  {
+   "id": "quiet-quite",
+   "words": [
+    {
+     "word": "quiet",
+     "pos": "adj.",
+     "phonetic": "/'kwaiət/",
+     "meaningZh": "安静，闲适；安静的，静止的",
+     "example": "The library is very quiet.",
+     "exampleZh": ""
+    },
+    {
+     "word": "quite",
+     "pos": "adv.",
+     "phonetic": "/kwait/",
+     "meaningZh": "相当，完全",
+     "example": "The test was quite hard.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "quiet（adj.）：安静，闲适；安静的，静止的 — making little noise",
+    "quite（adv.）：相当，完全 — fairly",
+    "注意：No noise → quiet."
+   ],
+   "tip": "Quiet /ˈkwaɪət/ has two syllables = silent; quite /kwaɪt/ has one = fairly.",
+   "quizzes": [
+    {
+     "sentence": "Please be ___ in the library.",
+     "answer": "quiet",
+     "explanationZh": "No noise → quiet."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "remember-remind",
+   "words": [
+    {
+     "word": "remember",
+     "pos": "v.",
+     "phonetic": "/ri'membə/",
+     "meaningZh": "记得，回忆起；记得",
+     "example": "I can't remember his name.",
+     "exampleZh": ""
+    },
+    {
+     "word": "remind",
+     "pos": "v.",
+     "phonetic": "/ri'maind/",
+     "meaningZh": "提醒，使想起",
+     "example": "Please remind me to call Mum.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "remember（v.）：记得，回忆起；记得 — keep in your memory",
+    "remind（v.）：提醒，使想起 — make someone remember",
+    "注意：Make someone remember → remind sb."
+   ],
+   "tip": "Remind needs another person: remind sb to do / of sth; remember happens in your own head.",
+   "quizzes": [
+    {
+     "sentence": "___ me to call her.",
+     "answer": "remind",
+     "explanationZh": "Make someone remember → remind sb."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B1",
+    "高考"
+   ]
+  },
+  {
+   "id": "rise-raise",
+   "words": [
+    {
+     "word": "rise",
+     "pos": "v.",
+     "phonetic": "/raiz/",
+     "meaningZh": "上升，增加；升起，起身",
+     "example": "The sun rises in the east.",
+     "exampleZh": ""
+    },
+    {
+     "word": "raise",
+     "pos": "v.",
+     "phonetic": "/reiz/",
+     "meaningZh": "上升，高地；升起，举起",
+     "example": "The shop raised its prices.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "rise（v.）：上升，增加；升起，起身 — go up by itself",
+    "raise（v.）：上升，高地；升起，举起 — lift or increase something",
+    "注意：No object → rise – rose – risen."
+   ],
+   "tip": "Raise always takes an object (raise something); rise never does: prices rise, a shop raises prices.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "rob-steal",
+   "words": [
+    {
+     "word": "rob",
+     "pos": "v.",
+     "phonetic": "/rɒb/",
+     "meaningZh": "抢夺，抢掠",
+     "example": "Two men robbed the bank.",
+     "exampleZh": ""
+    },
+    {
+     "word": "steal",
+     "pos": "v.",
+     "phonetic": "/sti:l/",
+     "meaningZh": "剽窃，偷偷地做",
+     "example": "Someone stole my bike.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "rob（v.）：抢夺，抢掠 — take from a person or place",
+    "steal（v.）：剽窃，偷偷地做 — take a thing illegally",
+    "注意：The object is a thing → steal."
+   ],
+   "tip": "You rob a person or place (rob a bank); you steal a thing (steal a bike from sb).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "salary-wage",
+   "words": [
+    {
+     "word": "salary",
+     "pos": "n.",
+     "phonetic": "/'sæləri/",
+     "meaningZh": "薪水；给...加薪",
+     "example": "Teachers' salaries are paid monthly.",
+     "exampleZh": ""
+    },
+    {
+     "word": "wage",
+     "pos": "n.",
+     "phonetic": "/weidʒ/",
+     "meaningZh": "工资，报应；开展，进行",
+     "example": "The minimum wage rose this year.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "salary（n.）：薪水；给...加薪 — fixed yearly or monthly pay",
+    "wage（n.）：工资，报应；开展，进行 — pay per hour or week",
+    "注意：Fixed phrase: minimum wage."
+   ],
+   "tip": "Salary = fixed monthly or yearly pay; wage = paid by the hour or week (the minimum wage).",
+   "quizzes": [
+    {
+     "sentence": "The minimum ___ rose this year.",
+     "answer": "wage",
+     "explanationZh": "Fixed phrase: minimum wage."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "高考",
+    "四级",
+    "六级",
+    "考研"
+   ]
+  },
+  {
+   "id": "say-tell",
+   "words": [
+    {
+     "word": "say",
+     "pos": "v.",
+     "phonetic": "/sei/",
+     "meaningZh": "说，讲；说，讲",
+     "example": "She said that she was tired.",
+     "exampleZh": ""
+    },
+    {
+     "word": "tell",
+     "pos": "v.",
+     "phonetic": "/tel/",
+     "meaningZh": "告诉，说；讲述，泄密",
+     "example": "She told me the truth.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "say（v.）：说，讲；说，讲 — speak words",
+    "tell（v.）：告诉，说；讲述，泄密 — give information to a person",
+    "注意：A listener right after the verb → tell."
+   ],
+   "tip": "tell + person; say + words (or say to sb). Fixed: tell a story/the truth/a lie, say sorry.",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "see-look-watch",
+   "words": [
+    {
+     "word": "see",
+     "pos": "v.",
+     "phonetic": "/si:/",
+     "meaningZh": "看见，查看；看，观看",
+     "example": "Did you see that lightning?",
+     "exampleZh": ""
+    },
+    {
+     "word": "look",
+     "pos": "v.",
+     "phonetic": "/luk/",
+     "meaningZh": "一看，神色；看，注意",
+     "example": "Look at this picture!",
+     "exampleZh": ""
+    },
+    {
+     "word": "watch",
+     "pos": "v.",
+     "phonetic": "/wɒtʃ/",
+     "meaningZh": "观察，手表；看，注视",
+     "example": "We watched the match on TV.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "see（v.）：看见，查看；看，观看 — notice with your eyes",
+    "look（v.）：一看，神色；看，注意 — turn your eyes on purpose",
+    "watch（v.）：观察，手表；看，注视 — look at something for a time",
+    "注意：Following something for a time → watch."
+   ],
+   "tip": "See just happens; look at is on purpose (often still things); watch is for a while, usually something moving (TV, a match).",
+   "quizzes": [],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "sensible-sensitive",
+   "words": [
+    {
+     "word": "sensible",
+     "pos": "adj.",
+     "phonetic": "/'sensəbl/",
+     "meaningZh": "有感觉的，敏感的",
+     "example": "That's a sensible decision.",
+     "exampleZh": ""
+    },
+    {
+     "word": "sensitive",
+     "pos": "adj.",
+     "phonetic": "/'sensitiv/",
+     "meaningZh": "敏感的，易感的",
+     "example": "She is very sensitive to criticism.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "sensible（adj.）：有感觉的，敏感的 — showing good judgement",
+    "sensitive（adj.）：敏感的，易感的 — easily upset or affected",
+    "注意：Easily affected → sensitive to."
+   ],
+   "tip": "Sensible = showing good sense (not 'sensitive'); sensitive = easily hurt or affected.",
+   "quizzes": [
+    {
+     "sentence": "My skin is very ___ to the sun.",
+     "answer": "sensitive",
+     "explanationZh": "Easily affected → sensitive to."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2",
+    "四级",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS",
+    "GRE"
+   ]
+  },
+  {
+   "id": "since-for",
+   "words": [
+    {
+     "word": "for",
+     "pos": "prep.",
+     "phonetic": "/fɒ:/",
+     "meaningZh": "为，因为；因为",
+     "example": "I've lived here for ten years.",
+     "exampleZh": ""
+    },
+    {
+     "word": "since",
+     "pos": "prep.",
+     "phonetic": "/sins/",
+     "meaningZh": "自...以后，自...以来；自那时以后",
+     "example": "I've lived here since 2015.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "for（prep.）：为，因为；因为 — over a period of",
+    "since（prep.）：自...以后，自...以来；自那时以后 — from a point in time",
+    "注意：A period → for."
+   ],
+   "tip": "For + a period (for three years); since + a starting point (since 2015, since Monday).",
+   "quizzes": [
+    {
+     "sentence": "I have studied English ___ 5 years.",
+     "answer": "for",
+     "explanationZh": "A period → for."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "sometime-sometimes",
+   "words": [
+    {
+     "word": "sometimes",
+     "pos": "adv.",
+     "phonetic": "/'sʌmtaimz/",
+     "meaningZh": "有时，时常",
+     "example": "I sometimes cook dinner.",
+     "exampleZh": ""
+    },
+    {
+     "word": "sometime",
+     "pos": "adv.",
+     "phonetic": "/'sʌmtaim/",
+     "meaningZh": "以前的，某一时间的；改天，来日",
+     "example": "Let's meet sometime next week.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "sometimes（adv.）：有时，时常 — on some occasions",
+    "sometime（adv.）：以前的，某一时间的；改天，来日 — at an unknown time",
+    "注意：One unknown time → sometime."
+   ],
+   "tip": "With -s = several times → sometimes; without → sometime (at some point).",
+   "quizzes": [
+    {
+     "sentence": "Let's have dinner together ___ next week.",
+     "answer": "sometime",
+     "explanationZh": "One unknown time → sometime."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "B2"
+   ]
+  },
+  {
+   "id": "speak-talk",
+   "words": [
+    {
+     "word": "speak",
+     "pos": "v.",
+     "phonetic": "/spi:k/",
+     "meaningZh": "说，说话；说，讲",
+     "example": "Do you speak Japanese?",
+     "exampleZh": ""
+    },
+    {
+     "word": "talk",
+     "pos": "v.",
+     "phonetic": "/tɒ:k/",
+     "meaningZh": "谈话，交谈；讲话，演讲",
+     "example": "We talked about our plans for hours.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "speak（v.）：说，说话；说，讲 — use a language; talk formally",
+    "talk（v.）：谈话，交谈；讲话，演讲 — have a conversation",
+    "注意：Languages → speak."
+   ],
+   "tip": "Speak + a language (speak English) or formal speech; talk = have a conversation (talk to/with sb, about sth).",
+   "quizzes": [
+    {
+     "sentence": "She can ___ three languages.",
+     "answer": "speak",
+     "explanationZh": "Languages → speak."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "stationary-stationery",
+   "words": [
+    {
+     "word": "stationary",
+     "pos": "adj.",
+     "phonetic": "/'steiʃ(ə)nəri/",
+     "meaningZh": "不动的，静止的",
+     "example": "The traffic was stationary for an hour.",
+     "exampleZh": ""
+    },
+    {
+     "word": "stationery",
+     "pos": "n.",
+     "phonetic": "/'steiʃənəri/",
+     "meaningZh": "文具，信纸",
+     "example": "We sell stationery and books.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "stationary（adj.）：不动的，静止的 — not moving",
+    "stationery（n.）：文具，信纸 — paper, pens, etc.",
+    "注意：Paper and pens → stationery."
+   ],
+   "tip": "Stationary = standing still; stationery = envelopes, paper and pens.",
+   "quizzes": [
+    {
+     "sentence": "I bought some ___ for school.",
+     "answer": "stationery",
+     "explanationZh": "Paper and pens → stationery."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "六级",
+    "考研",
+    "TOEFL",
+    "IELTS"
+   ]
+  },
+  {
+   "id": "still-yet",
+   "words": [
+    {
+     "word": "still",
+     "pos": "adv.",
+     "phonetic": "/stil/",
+     "meaningZh": "蒸馏室，寂静；蒸馏，(使)平静",
+     "example": "It's still raining.",
+     "exampleZh": ""
+    },
+    {
+     "word": "yet",
+     "pos": "adv.",
+     "phonetic": "/jet/",
+     "meaningZh": "还，尚；然而",
+     "example": "It hasn't stopped yet.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "still（adv.）：蒸馏室，寂静；蒸馏，(使)平静 — continuing",
+    "yet（adv.）：还，尚；然而 — until now (negative)",
+    "注意：Something continuing → still."
+   ],
+   "tip": "Still = something continues (before the main verb); yet in negatives = it hasn't happened (at the end).",
+   "quizzes": [
+    {
+     "sentence": "It's ___ raining.",
+     "answer": "still",
+     "explanationZh": "Something continuing → still."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "than-then",
+   "words": [
+    {
+     "word": "than",
+     "pos": "conj.",
+     "phonetic": "/ðæn/",
+     "meaningZh": "比，除...外；比",
+     "example": "She is taller than me.",
+     "exampleZh": ""
+    },
+    {
+     "word": "then",
+     "pos": "adv.",
+     "phonetic": "/ðen/",
+     "meaningZh": "然后，当时；然后，当时",
+     "example": "We had lunch and then went shopping.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "than（conj.）：比，除...外；比 — used in comparisons",
+    "then（adv.）：然后，当时；然后，当时 — next; at that time",
+    "注意：Comparison → than."
+   ],
+   "tip": "Than is for comparing; then is for when and next.",
+   "quizzes": [
+    {
+     "sentence": "My sister is older ___ me.",
+     "answer": "than",
+     "explanationZh": "Comparison → than."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "their-there",
+   "words": [
+    {
+     "word": "their",
+     "pos": "det.",
+     "phonetic": "/ðєə/",
+     "meaningZh": "他们的",
+     "example": "The students left their bags here.",
+     "exampleZh": ""
+    },
+    {
+     "word": "there",
+     "pos": "adv.",
+     "phonetic": "/ðєə/",
+     "meaningZh": "在那里",
+     "example": "There are three reasons.",
+     "exampleZh": ""
+    },
+    {
+     "word": "they're",
+     "pos": "contraction",
+     "phonetic": "/ðeə(r)/",
+     "meaningZh": "they are 他们是",
+     "example": "They're coming tomorrow.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "their（det.）：他们的 — belonging to them",
+    "there（adv.）：在那里 — in that place",
+    "they're（contraction）：they are 他们是 — they are",
+    "注意：Saying something exists → There is/are."
+   ],
+   "tip": "Their contains heir (ownership); there contains here (place, there is); they're = they are.",
+   "quizzes": [
+    {
+     "sentence": "___ are many problems.",
+     "answer": "there",
+     "explanationZh": "Saying something exists → There is/are."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  },
+  {
+   "id": "travel-trip-journey",
+   "words": [
+    {
+     "word": "travel",
+     "pos": "n.",
+     "phonetic": "/'trævl/",
+     "meaningZh": "旅行，游历；旅行，行进",
+     "example": "Air travel is getting cheaper.",
+     "exampleZh": ""
+    },
+    {
+     "word": "trip",
+     "pos": "n.",
+     "phonetic": "/trip/",
+     "meaningZh": "旅行，绊倒；使跌倒，使犯错",
+     "example": "We went on a day trip to Ha Long.",
+     "exampleZh": ""
+    },
+    {
+     "word": "journey",
+     "pos": "n.",
+     "phonetic": "/'dʒə:ni/",
+     "meaningZh": "旅程，旅行；旅行",
+     "example": "The journey from Hanoi to Hue takes 12 hours.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "travel（n.）：旅行，游历；旅行，行进 — going to places in general",
+    "trip（n.）：旅行，绊倒；使跌倒，使犯错 — a short visit somewhere",
+    "journey（n.）：旅程，旅行；旅行 — the act of travelling from one place to another",
+    "注意：travel as a noun is usually uncountable."
+   ],
+   "tip": "Travel = travelling in general (usually uncountable); trip = a visit there and back (a business trip); journey = getting from A to B.",
+   "quizzes": [
+    {
+     "sentence": "I had a nice ___.",
+     "answer": "trip",
+     "explanationZh": "travel as a noun is usually uncountable."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1",
+    "高考"
+   ]
+  },
+  {
+   "id": "whose-who-s",
+   "words": [
+    {
+     "word": "whose",
+     "pos": "det.",
+     "phonetic": "/hu:z/",
+     "meaningZh": "谁的",
+     "example": "Whose phone is this?",
+     "exampleZh": ""
+    },
+    {
+     "word": "who's",
+     "pos": "contraction",
+     "phonetic": "/hu:z/",
+     "meaningZh": "who is 谁是…",
+     "example": "Who's coming to the party?",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "whose（det.）：谁的 — belonging to which person",
+    "who's（contraction）：who is 谁是… — who is; who has",
+    "注意：Ownership → whose."
+   ],
+   "tip": "Test: replace it with who is or who has. If that works, who's; if it means 'belonging to whom', whose.",
+   "quizzes": [
+    {
+     "sentence": "___ bag is this?",
+     "answer": "whose",
+     "explanationZh": "Ownership → whose."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2"
+   ]
+  },
+  {
+   "id": "win-beat",
+   "words": [
+    {
+     "word": "win",
+     "pos": "v.",
+     "phonetic": "/win/",
+     "meaningZh": "赢得，打胜；获胜，达到",
+     "example": "Vietnam won the match.",
+     "exampleZh": ""
+    },
+    {
+     "word": "beat",
+     "pos": "v.",
+     "phonetic": "/bi:t/",
+     "meaningZh": "心跳(声)，打；打，拍打",
+     "example": "Vietnam beat Thailand 2–0.",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "win（v.）：赢得，打胜；获胜，达到 — be first in a game",
+    "beat（v.）：心跳(声)，打；打，拍打 — defeat an opponent",
+    "注意：win a game/prize; beat an opponent."
+   ],
+   "tip": "Win + a game, prize or medal; beat + the opponent.",
+   "quizzes": [
+    {
+     "sentence": "We ___ them.",
+     "answer": "beat",
+     "explanationZh": "win a game/prize; beat an opponent."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A2",
+    "中考",
+    "高考"
+   ]
+  },
+  {
+   "id": "your-you-re",
+   "words": [
+    {
+     "word": "your",
+     "pos": "det.",
+     "phonetic": "/juə/",
+     "meaningZh": "你的，你们的",
+     "example": "Is this your coat?",
+     "exampleZh": ""
+    },
+    {
+     "word": "you're",
+     "pos": "contraction",
+     "phonetic": "/jʊə(r)/",
+     "meaningZh": "you are 你（你们）是",
+     "example": "You're welcome!",
+     "exampleZh": ""
+    }
+   ],
+   "note": [
+    "your（det.）：你的，你们的 — belonging to you",
+    "you're（contraction）：you are 你（你们）是 — you are",
+    "注意：You're welcome = you are welcome."
+   ],
+   "tip": "Test: replace it with you are. If that works, you're; if not, your (belonging to you).",
+   "quizzes": [
+    {
+     "sentence": "___ welcome!",
+     "answer": "you're",
+     "explanationZh": "You're welcome = you are welcome."
+    }
+   ],
+   "tags": [
+    "易混词",
+    "Lexkite",
+    "A1"
+   ]
+  }
+ ]
+}

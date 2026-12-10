@@ -13,6 +13,9 @@
 | `confusion_sets.txt` | 94K | 871 | 核心易混淆词对（以同音词、形近词为主，格式 `word1; word2; factor`） |
 | `word_definitions.txt` | 33K | 1,510 | 配套超精简英文释义（`< 40` 字符，与 `confusion_sets.txt` 配合使用） |
 | `confusion_sets_extended.txt` | 792K | 11,848 | 扩展版易混淆词对集合（词量更大，适合进阶检索） |
+| `lexkite_confused_words.csv` | 82 行 | 学习者常混词组（affect/effect、say/tell 等），来源 Lexkite Editorial Team 开源数据集（CC BY 4.0，见 `tools/build_lexkite_confusables.py`） |
+| `homophones_sts10_pairs.txt` | 8,339 行 | 同音词对（Wiktionary 派生列表，来源 sts10/homophones） |
+| `homophones_pimentel.csv` | 641 行 | 同音词组精选列表（来源 pimentel/homophones） |
 
 ---
 

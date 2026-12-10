@@ -1,3 +1,4 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/confusables/confusable_question.dart';
 import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/practice/practice_cards.dart';
@@ -41,39 +42,38 @@ ConfusableCardDraft confusableCardDraft(ConfusableGroup group) {
     final pos = q.pos.isEmpty ? '' : '（${q.pos}）';
     question = '哪个词表示「${q.meaningZh}$pos」？（$title）';
   }
-  final front = '辨析：$title\n\n$question';
-
-  final lines = <String>['答案：${q.answer}'];
-  if (isSentence && q.explanationZh.isNotEmpty) lines.add(q.explanationZh);
-  lines.add('');
-  for (var i = 0; i < group.words.length; i++) {
-    final w = group.words[i];
-    if (i > 0) lines.add('');
-    lines.add(_wordLine(w));
-    if (w.example.isNotEmpty) {
-      final zh = w.exampleZh.isEmpty ? '' : ' — ${w.exampleZh}';
-      lines.add('例：${w.example}$zh');
-    }
-  }
-  if (group.note.isNotEmpty) {
-    lines
-      ..add('')
-      ..add('辨析：')
-      ..addAll([for (final n in group.note) '· $n']);
-  }
   final tip = group.tip;
-  if (tip != null && tip.isNotEmpty) {
-    lines
-      ..add('')
-      ..add('口诀：$tip');
-  }
-
-  return PracticeCardDraft(
-    front: front,
-    back: lines.join('\n'),
+  return buildWordCardDraft(
+    front: '辨析：$title',
+    frontQuestion: question,
+    headerBackLines: [
+      '答案：${q.answer}',
+      if (isSentence && q.explanationZh.isNotEmpty) q.explanationZh,
+      '',
+      for (var i = 0; i < group.words.length; i++) ...[
+        if (i > 0) '',
+        _wordLine(group.words[i]),
+      ],
+    ],
+    examples: [
+      for (final w in group.words)
+        if (w.example.isNotEmpty)
+          WordCardExample(en: w.example, zh: w.exampleZh),
+    ],
+    // One example per word in the group, not the shared cap of two.
+    maxExamples: group.words.length,
+    extraBackLines: [
+      if (group.note.isNotEmpty) ...[
+        '辨析：',
+        for (final n in group.note) '· $n',
+      ],
+      if (tip != null && tip.isNotEmpty) ...['', '口诀：$tip'],
+    ],
     typingAnswer: q.answer,
     tags: [_cardTag, '$_groupTagPrefix${group.id}'],
     kind: 'confusable',
+    source: 'manual',
+    sourceLabel: _cardTag,
     originContext: group.title,
   );
 }

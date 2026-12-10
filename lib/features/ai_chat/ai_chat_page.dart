@@ -5,10 +5,9 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
-import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
-import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/chat_reply.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -802,6 +801,8 @@ class _AiChatPageState extends State<AiChatPage> {
 
     // The dictionary fills the meaning as the word is typed, but only an
     // empty meaning or the text it filled in last time is ever replaced.
+    // The hit itself is kept for the saved card (phonetic, senses, examples).
+    DictLookup? dictHit;
     var autoMeaning = '';
     var dialogOpen = true;
     Timer? lookupTimer;
@@ -814,6 +815,7 @@ class _AiChatPageState extends State<AiChatPage> {
         final hit = OfflineDictionary.looksLikeEnglishTerm(word)
             ? dict.lookup(word)
             : null;
+        dictHit = hit;
         final typed = meaningCtrl.text.trim();
         if (typed.isNotEmpty && typed != autoMeaning) return;
         autoMeaning = hit == null ? '' : dictSensesText(hit.entry);
@@ -865,21 +867,36 @@ class _AiChatPageState extends State<AiChatPage> {
                 final w = wordCtrl.text.trim();
                 final m = meaningCtrl.text.trim();
                 if (w.isEmpty || m.isEmpty) return;
-                try {
-                  await widget.controller.repository.addStudyCard(
-                    source: 'chat',
-                    sourceLabel: _activeSession?.title ?? _selectedScenario,
-                    category: WritingIssueCategory.vocabulary,
-                    front: w,
-                    back: contextSentence.trim().isEmpty
-                        ? m
-                        : '$m\n\n> ${contextSentence.trim()}',
-                    kind: textCardKind(w),
-                    originApp: 'LingoX',
-                    originTitle: _activeSession?.title ?? _selectedScenario,
-                    originContext: contextSentence.trim(),
-                  );
-                } on DuplicateStudyCardException {
+                // Resolve the dictionary hit at save time in case the
+                // debounced lookup has not fired yet.
+                final readyHit = dictionaryIfReady()?.lookup(w);
+                final hit =
+                    readyHit ??
+                    (dictHit != null &&
+                            dictHit!.entry.word.toLowerCase() ==
+                                w.toLowerCase()
+                        ? dictHit
+                        : null);
+                final draft = buildWordCardDraft(
+                  front: w,
+                  dict: hit,
+                  fallbackMeaning: m,
+                  // A meaning the user typed over the dictionary's wins
+                  // over the structured senses; an untouched auto-filled
+                  // meaning keeps the bullet list instead.
+                  preferFallbackMeaning:
+                      hit != null && m.isNotEmpty && m != autoMeaning,
+                  contextExample: contextSentence.trim().isEmpty
+                      ? null
+                      : WordCardExample(en: contextSentence.trim()),
+                  source: 'chat',
+                  sourceLabel: _activeSession?.title ?? _selectedScenario,
+                  originApp: 'LingoX',
+                  originTitle: _activeSession?.title ?? _selectedScenario,
+                  originContext: contextSentence.trim(),
+                );
+                if (await addWordCard(widget.controller.repository, draft) ==
+                    WordCardAddResult.exists) {
                   if (context.mounted) {
                     Navigator.of(context).pop();
                     showFToast(context: context, title: const Text('卡片已存在'));
@@ -1121,27 +1138,16 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _saveIssueAsCard(WritingIssue issue) async {
     if (_isIssueAdded(issue)) return;
     final qa = ensureIssueQa(issue);
-    try {
-      await widget.controller.repository.addStudyCard(
-        source: 'chat',
-        sourceLabel: _activeSession?.title ?? _selectedScenario,
-        category: issue.category,
-        front: qa.question,
-        back: qa.answer,
-        typingAnswer: qa.typingAnswer,
-        originalText: issue.original,
-        suggestionText: issue.suggestion,
-        tags: ['AI对话', _selectedScenario, issue.category.name],
-        kind: inferCardKindFrom(
-          source: 'chat',
-          category: issue.category,
-          front: qa.question,
-        ),
-        originApp: 'LingoX',
-        originTitle: _activeSession?.title ?? _selectedScenario,
-        originContext: issue.original,
-      );
-    } on DuplicateStudyCardException {
+    final added = await addIssueCard(
+      widget.controller.repository,
+      issue,
+      source: 'chat',
+      sourceLabel: _activeSession?.title ?? _selectedScenario,
+      tags: ['AI对话', _selectedScenario, issue.category.name],
+      originTitle: _activeSession?.title ?? _selectedScenario,
+      originContext: issue.original,
+    );
+    if (!added) {
       if (!mounted) return;
       setState(() {
         _addedIssueKeys.add(_issueKey(issue));
@@ -1181,29 +1187,17 @@ class _AiChatPageState extends State<AiChatPage> {
     var added = 0;
     for (final issue in pending) {
       final qa = ensureIssueQa(issue);
-      try {
-        await widget.controller.repository.addStudyCard(
-          source: 'chat',
-          sourceLabel: _activeSession?.title ?? _selectedScenario,
-          category: issue.category,
-          front: qa.question,
-          back: qa.answer,
-          typingAnswer: qa.typingAnswer,
-          originalText: issue.original,
-          suggestionText: issue.suggestion,
-          tags: ['AI对话', _selectedScenario, issue.category.name],
-          kind: inferCardKindFrom(
-            source: 'chat',
-            category: issue.category,
-            front: qa.question,
-          ),
-          originApp: 'LingoX',
-          originTitle: _activeSession?.title ?? _selectedScenario,
-          originContext: issue.original,
-        );
+      // Already a card: mark it as added without counting it.
+      if (await addIssueCard(
+        widget.controller.repository,
+        issue,
+        source: 'chat',
+        sourceLabel: _activeSession?.title ?? _selectedScenario,
+        tags: ['AI对话', _selectedScenario, issue.category.name],
+        originTitle: _activeSession?.title ?? _selectedScenario,
+        originContext: issue.original,
+      )) {
         added++;
-      } on DuplicateStudyCardException {
-        // Already a card: mark it as added without counting it.
       }
       _addedIssueKeys.add(_issueKey(issue));
       if (qa.question.trim().isNotEmpty) {

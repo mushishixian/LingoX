@@ -46,7 +46,14 @@ void main() {
       final cards = await repository.listStudyCards();
       expect(cards, hasLength(1));
       expect(cards.single.front, 'take off');
-      expect(cards.single.back, '起飞\n\n> The plane took off on time.');
+      // The shared word-card template: the typed meaning and the dialogue
+      // context sentence as the (first) example; dictionary sections are
+      // added when the hit was available.
+      expect(cards.single.back, contains('起飞'));
+      expect(
+        cards.single.back,
+        contains('> The plane took off on time.'),
+      );
       expect(cards.single.source, 'chat');
       expect(find.text('已加入卡片，可在卡片复习中复习'), findsOneWidget);
       expect(tester.takeException(), isNull);

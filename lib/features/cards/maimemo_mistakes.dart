@@ -1,7 +1,7 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
-import 'package:lingox/features/capture/capture_card.dart';
 
 /// Today's 墨墨 words first answered 忘记 (FORGET) or 模糊 (VAGUE): FORGET
 /// first, then VAGUE, each in 墨墨 order (`order`), de-duplicated
@@ -37,12 +37,18 @@ String? maimemoResponseLabel(String? response) => switch (response) {
 
 const kMaiMemoMistakeTag = '墨墨错词';
 
+/// Source marking for cards created by practicing a 墨墨 word in the
+/// 墨墨单词/墨墨顽固词 review (as opposed to the mistake-collection flow
+/// above): sourceLabel/tags keep the origin clear in the card list.
+const kMaiMemoPracticeTag = '墨墨背词';
+const kMaiMemoPracticeSourceLabel = '墨墨背词';
+
 /// Adds one word card per word: looked up in [dict] (`dict.lookup(word)`, a
-/// `DictLookup?`) and built with `captureCardDraftFromDict(hit)` from
-/// lib/features/capture/capture_card.dart. Saved with
-/// `repo.addStudyCard(source: 'maimemo', sourceLabel: '墨墨错词', ...)`.
-/// A `DuplicateStudyCardException` counts as skipped. A word with no
-/// dictionary hit goes to notFound (no card).
+/// `DictLookup?`) and built with the shared word-card template
+/// (`buildWordCardDraft` with `source: 'maimemo'`, `sourceLabel: '墨墨错词'`
+/// and the [kMaiMemoMistakeTag] tag), saved through `addWordCard`.
+/// A duplicate front counts as skipped. A word with no dictionary hit
+/// goes to notFound (no card).
 Future<({int added, int skipped, List<String> notFound})>
 addMaiMemoMistakeCards(
   LingoRepository repo,
@@ -58,22 +64,16 @@ addMaiMemoMistakeCards(
       notFound.add(word);
       continue;
     }
-    final draft = captureCardDraftFromDict(hit);
-    try {
-      await repo.addStudyCard(
-        source: 'maimemo',
-        sourceLabel: '墨墨错词',
-        category: draft.category,
-        front: draft.front,
-        back: draft.back,
-        typingAnswer: draft.typingAnswer,
-        kind: draft.kind,
-        tags: const [kMaiMemoMistakeTag],
-      );
-      added++;
-    } on DuplicateStudyCardException {
-      skipped++;
-    }
+    final draft = buildWordCardDraft(
+      front: hit.entry.word,
+      dict: hit,
+      source: 'maimemo',
+      sourceLabel: '墨墨错词',
+      tags: const [kMaiMemoMistakeTag],
+    );
+    (await addWordCard(repo, draft)) == WordCardAddResult.added
+        ? added++
+        : skipped++;
   }
   return (added: added, skipped: skipped, notFound: notFound);
 }

@@ -1,10 +1,14 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 
 /// A 划词翻译 result turned into a study card, before it is saved. The caller
-/// saves it with `source: 'capture'`, `sourceLabel: '划词翻译'`.
+/// saves it with `source: 'capture'`, `sourceLabel: '划词翻译'` (unless the
+/// draft carries its own, as query-popup cards do). Front/back assembly is
+/// the shared `buildWordCardDraft` template; this type is the popup/inbox
+/// transport shape and converts to [WordCardDraft] at save time.
 class CaptureCardDraft {
   const CaptureCardDraft({
     required this.front,
@@ -14,6 +18,10 @@ class CaptureCardDraft {
     this.kind,
     this.source = 'capture',
     this.originContext = '',
+    this.tags = const [],
+    this.sourceLabel = '',
+    this.originApp = '',
+    this.originTitle = '',
   });
 
   /// Markdown (rendered by LxMarkdown).
@@ -33,6 +41,18 @@ class CaptureCardDraft {
   /// The text the card came from (the AI query), when known.
   final String originContext;
 
+  /// Card tags; carried so popup-saved cards (AI查询) keep the same tags
+  /// the main-engine save path sets.
+  final List<String> tags;
+
+  /// Saved source label; '' = the save path derives it from [source].
+  final String sourceLabel;
+
+  /// Origin app/title when the creator knows them (AI查询 popup);
+  /// '' = the save path's capture-origin logic applies.
+  final String originApp;
+  final String originTitle;
+
   Map<String, dynamic> toJson() => {
     'front': front,
     'back': back,
@@ -41,6 +61,10 @@ class CaptureCardDraft {
     'kind': kind,
     'source': source,
     'originContext': originContext,
+    'tags': tags,
+    'sourceLabel': sourceLabel,
+    'originApp': originApp,
+    'originTitle': originTitle,
   };
 
   factory CaptureCardDraft.fromJson(Map<String, dynamic> m) {
@@ -55,8 +79,27 @@ class CaptureCardDraft {
           : null,
       source: m['source'] as String? ?? 'capture',
       originContext: m['originContext'] as String? ?? '',
+      tags: (m['tags'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+      sourceLabel: m['sourceLabel'] as String? ?? '',
+      originApp: m['originApp'] as String? ?? '',
+      originTitle: m['originTitle'] as String? ?? '',
     );
   }
+
+  /// The unified draft saved through `addWordCard`.
+  WordCardDraft toWordCardDraft() => WordCardDraft(
+    front: front,
+    back: back,
+    source: source,
+    sourceLabel: sourceLabel,
+    typingAnswer: typingAnswer,
+    category: category,
+    kind: kind,
+    tags: tags,
+    originApp: originApp,
+    originTitle: originTitle,
+    originContext: originContext,
+  );
 }
 
 /// Display name of a source app from its exe name (without .exe). Unknown
@@ -97,40 +140,33 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
     );
   }
 
-  final senses = _sensesList(t.senses);
-  final example = _exampleQuote(t);
-  final note = t.note.trim().isEmpty ? null : t.note.trim();
-
-  if (t.sourceLang == 'zh') {
-    final typing = translation.isNotEmpty && translation.length <= 40
-        ? translation
-        : null;
-    return CaptureCardDraft(
-      front: t.source,
-      back: _joinBlocks([translation, senses, example, note]),
-      typingAnswer: typing,
-      category: WritingIssueCategory.vocabulary,
-      kind: textCardKind(t.source),
-    );
-  }
-
-  final phonetic = _phoneticLine(t.phonetic);
-  return CaptureCardDraft(
+  final zh = t.sourceLang == 'zh';
+  final draft = buildWordCardDraft(
     front: t.source,
-    back: _joinBlocks([
-      phonetic,
-      // Without senses the translation is the only meaning we have.
-      senses ?? (translation.isEmpty ? null : translation),
-      example,
-      note,
-    ]),
-    category: WritingIssueCategory.vocabulary,
+    ai: t,
+    // Without senses the translation is the only meaning we have; for a
+    // Chinese term it leads the back, ahead of the English senses.
+    fallbackMeaning: translation,
+    meaningFirst: zh,
+    includePhonetic: !zh,
+    typingAnswer: zh && translation.isNotEmpty && translation.length <= 40
+        ? translation
+        : null,
     kind: textCardKind(t.source),
+    source: 'capture',
+    sourceLabel: '划词翻译',
+  );
+  return CaptureCardDraft(
+    front: draft.front,
+    back: draft.back,
+    typingAnswer: draft.typingAnswer,
+    category: draft.category,
+    kind: draft.kind,
   );
 }
 
 /// Builds the card for a dictionary hit: front is the word; back is phonetic,
-/// senses (one bullet per sense), then examples (max 2, AI 详解 example first
+/// senses (one bullet per sense), then examples (max 2, AI example first
 /// when [ai] is given, then dictionary examples) and note. An entry with no
 /// dictionary examples falls back to its phrasal example, so phrase entries
 /// (which have no [DictExample]s) still carry a marked example on the card.
@@ -139,98 +175,22 @@ CaptureCardDraft captureCardDraftFromDict(
   DictLookup d, {
   CaptureTranslation? ai,
 }) {
-  final entry = d.entry;
-  final extras = entry.extras;
-  final isNoun = entry.senses.any(
-    (s) => s.pos == 'n.' || s.pos.startsWith('n.'),
+  final draft = buildWordCardDraft(
+    front: d.entry.word,
+    dict: d,
+    ai: ai,
+    kind: textCardKind(d.entry.word),
+    source: 'capture',
+    sourceLabel: '划词翻译',
   );
-  final countabilityLine = extras == null || !isNoun
-      ? null
-      : (extras.countability == 'U'
-            ? 'n. 不可数 [U]'
-            : (extras.countability == 'CU' ? 'n. 可数/不可数 [C/U]' : null));
-  final confusablesLine = extras == null || extras.confusables.isEmpty
-      ? null
-      : '易混淆：${extras.confusables.take(3).map((c) => c.displayHint.isEmpty ? c.word : '${c.word} (${c.displayHint})').join(' · ')}';
-  final aiExample = ai == null ? null : _exampleQuote(ai);
-  final exampleBlocks = <String>[];
-  final seenEn = <String>{};
-  if (aiExample != null) {
-    exampleBlocks.add(aiExample);
-    final aiEn = ai?.exampleEn.trim().toLowerCase() ?? '';
-    if (aiEn.isNotEmpty) seenEn.add(aiEn);
-  }
-  // Phrase entries have no examples of their own; their phrasal example
-  // (shown in the popup when there are none) is written into the card too.
-  final dictExamples = <DictExample>[
-    ...(extras?.examples ?? const <DictExample>[]),
-    if ((extras?.examples.isEmpty ?? true) &&
-        (extras?.phrasalExample.isNotEmpty ?? false))
-      DictExample(en: extras!.phrasalExample, zh: ''),
-  ];
-  for (final ex in dictExamples) {
-    if (exampleBlocks.length >= 2) break;
-    final en = ex.en.trim();
-    if (en.isEmpty) continue;
-    final key = en.toLowerCase();
-    if (!seenEn.add(key)) continue;
-    exampleBlocks.add(
-      ex.zh.trim().isEmpty ? '> ${ex.en}' : '> ${ex.en}\n> ${ex.zh}',
-    );
-  }
-  final note = ai == null || ai.note.trim().isEmpty ? null : ai.note.trim();
   return CaptureCardDraft(
-    front: entry.word,
-    back: _joinBlocks([
-      _phoneticLine(entry.phonetic),
-      countabilityLine,
-      _dictSensesList(entry.senses),
-      confusablesLine,
-      ...exampleBlocks,
-      note,
-    ]),
-    category: WritingIssueCategory.vocabulary,
-    kind: textCardKind(entry.word),
+    front: draft.front,
+    back: draft.back,
+    typingAnswer: draft.typingAnswer,
+    category: draft.category,
+    kind: draft.kind,
+    source: draft.source,
+    sourceLabel: draft.sourceLabel,
   );
 }
 
-/// Bullet list of dictionary senses, e.g. `- *vt.* 放弃, 抛弃`.
-String? _dictSensesList(List<DictSense> senses) {
-  final lines = <String>[];
-  for (final s in senses) {
-    final meaning = s.meaning.trim();
-    if (meaning.isEmpty) continue;
-    final pos = s.pos.trim();
-    lines.add(pos.isEmpty ? '- $meaning' : '- *$pos* $meaning');
-  }
-  return lines.isEmpty ? null : lines.join('\n');
-}
-
-String _joinBlocks(List<String?> blocks) =>
-    blocks.where((b) => b != null && b.trim().isNotEmpty).join('\n\n');
-
-String? _phoneticLine(String raw) {
-  final p = raw.trim();
-  if (p.isEmpty) return null;
-  return p.startsWith('/') ? p : '/$p/';
-}
-
-/// Bullet list of senses, e.g. `- *v.* 起飞`. Null when there are none.
-String? _sensesList(List<CaptureSense> senses) {
-  final lines = <String>[];
-  for (final s in senses) {
-    final meaning = s.meaning.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
-    if (meaning.isEmpty) continue;
-    final pos = s.pos.trim();
-    lines.add(pos.isEmpty ? '- $meaning' : '- *$pos* $meaning');
-  }
-  return lines.isEmpty ? null : lines.join('\n');
-}
-
-/// `> example` and `> 译文` on consecutive lines. Null when there is no example.
-String? _exampleQuote(CaptureTranslation t) {
-  final en = t.exampleEn.trim();
-  final zh = t.exampleZh.trim();
-  final lines = [if (en.isNotEmpty) '> $en', if (zh.isNotEmpty) '> $zh'];
-  return lines.isEmpty ? null : lines.join('\n');
-}

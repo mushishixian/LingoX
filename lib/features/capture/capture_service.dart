@@ -3,6 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/platform/capture_channel.dart';
@@ -80,6 +84,8 @@ class CaptureService extends ChangeNotifier {
     CaptureChannel.onPopupSaveCard = _saveCardFromPopup;
     CaptureChannel.onPopupSaveQuery = _saveQueryFromPopup;
     CaptureChannel.onPopupFindCard = _findCardFromPopup;
+    CaptureChannel.onPopupLoadAiInfo = _loadAiInfoFromPopup;
+    CaptureChannel.onPopupSaveAiInfo = _saveAiInfoFromPopup;
     _hotkeySub = CaptureChannel.hotkeys.listen(_onHotkey);
     _doubleClickSub = CaptureChannel.doubleClicks.listen(
       (_) => unawaited(_translateDoubleClick()),
@@ -227,18 +233,25 @@ class CaptureService extends ChangeNotifier {
     // Cards from the AI查询 popup come through here too; they keep their own
     // source and origin, not the app the text was captured from.
     final fromQuery = d.source == 'query';
-    await controller.repository.addStudyCard(
-      source: d.source,
-      sourceLabel: fromQuery ? 'AI查询' : '划词翻译',
-      category: d.category,
-      front: d.front,
-      back: d.back,
-      typingAnswer: d.typingAnswer,
-      kind: d.kind,
-      originApp: fromQuery ? 'LingoX' : origin.app,
-      originTitle: fromQuery ? 'AI查询' : origin.title,
-      originContext: d.originContext,
+    final draft = d.toWordCardDraft().copyWith(
+      sourceLabel: d.sourceLabel.isNotEmpty
+          ? d.sourceLabel
+          : (fromQuery ? 'AI查询' : '划词翻译'),
+      originApp: fromQuery
+          ? (d.originApp.isNotEmpty ? d.originApp : 'LingoX')
+          : origin.app,
+      originTitle: fromQuery
+          ? (d.originTitle.isNotEmpty ? d.originTitle : 'AI查询')
+          : origin.title,
     );
+    // Duplicates still throw so popup callers can show “already a card”.
+    if (await addWordCard(controller.repository, draft) ==
+        WordCardAddResult.exists) {
+      final existing = await controller.repository.findStudyCardByFront(
+        d.front,
+      );
+      if (existing != null) throw DuplicateStudyCardException(existing);
+    }
     controller.notifyCardsChanged();
   }
 
@@ -272,6 +285,32 @@ class CaptureService extends ChangeNotifier {
     final card = await controller.repository.findStudyCardByFront(front);
     if (card == null) return null;
     return {'id': card.id, 'front': card.front, 'createdAt': card.createdAt};
+  }
+
+  /// The stored AI info for [word] as JSON, or null. Read by the popup
+  /// engine over the channel (it never touches the repository itself).
+  Future<String?> _loadAiInfoFromPopup(String word) async {
+    final info = await controller.repository.getAiWordInfo(word);
+    return info == null ? null : jsonEncode(info.toJson());
+  }
+
+  /// Saves AI info generated in the popup. Repeated saves overwrite only
+  /// the AI-sourced record; the enrich map is pruned against the dictionary
+  /// entry again here in the main engine, so AI data can never overwrite
+  /// categories the dictionary already provides.
+  Future<void> _saveAiInfoFromPopup(String infoJson) async {
+    final decoded = jsonDecode(infoJson) as Map<String, dynamic>;
+    final info = AiWordInfo.fromJson(decoded);
+    if (info.word.isEmpty) return;
+    DictEntry? entry;
+    try {
+      entry = (await OfflineDictionary.instance()).lookup(info.word)?.entry;
+    } catch (_) {
+      entry = null;
+    }
+    await controller.repository.saveAiWordInfo(
+      info.copyWith(enrich: pruneAiEnrichAgainstEntry(info.enrich, entry)),
+    );
   }
 
   /// Native has already hidden the popup and shown the main window. With a
@@ -406,6 +445,12 @@ class CaptureService extends ChangeNotifier {
     }
     if (CaptureChannel.onPopupFindCard == _findCardFromPopup) {
       CaptureChannel.onPopupFindCard = null;
+    }
+    if (CaptureChannel.onPopupLoadAiInfo == _loadAiInfoFromPopup) {
+      CaptureChannel.onPopupLoadAiInfo = null;
+    }
+    if (CaptureChannel.onPopupSaveAiInfo == _saveAiInfoFromPopup) {
+      CaptureChannel.onPopupSaveAiInfo = null;
     }
     _hotkeySub?.cancel();
     _doubleClickSub?.cancel();

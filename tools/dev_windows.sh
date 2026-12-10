@@ -128,7 +128,15 @@ relaunch() {
     app_running || break
     sleep 1
   done
-  app_running && log "WARNING: lingox.exe still running after 20s, relaunching anyway"
+  if app_running; then
+    # 'q' did not quit it (flutter run already dead, or the app is hung): an
+    # orphan lingox.exe holds the build exe lock (LNK1168) and every later
+    # relaunch then fails the same way, so kill it like cmd_start does.
+    log "lingox.exe still running after 20s, killing it"
+    taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
+    sleep 1
+  fi
+  clean_leaked_flutter_procs
   clean_msvc_locks
   tmux respawn-window -k -t "$SESSION:flutter" "$WINDOW_CMD"
 }
@@ -152,8 +160,17 @@ watch_loop() {
       log "rsync failed ($count file(s): $names), will retry on next change"
       continue
     fi
-    if grep -qE '^(pubspec\.yaml|windows/)' <<<"$files"; then
+    # Generated plugin files churn on every WSL-side pub get (line-ending
+    # flips); they need no relaunch — flutter regenerates them itself.
+    local trigger_files
+    trigger_files="$(grep -vE '^windows/flutter/generated_(plugin_registrant\.cc|plugins\.cmake)$' <<<"$files" || true)"
+    if grep -qE '^(pubspec\.yaml|windows/)' <<<"$trigger_files"; then
       log "$count changed [$names] -> full relaunch"
+      relaunch
+    elif ! app_running; then
+      # Flutter run died (e.g. a failed build): reload keys would land in the
+      # shell prompt and do nothing, so bring the session back instead.
+      log "$count changed [$names] -> app not running, relaunch"
       relaunch
     elif needs_hot_restart "$files"; then
       log "$count changed [$names] -> hot restart (Dart class/type structure changed)"

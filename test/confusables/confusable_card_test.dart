@@ -49,7 +49,7 @@ void main() {
     expect(d.back, startsWith('答案：a\n这里指名词。\n\n'));
     expect(d.back, contains('a /ˈeɪ/ n. 甲'));
     expect(d.back, contains('b v. 乙'));
-    expect(d.back, contains('例：a is first — 甲排第一'));
+    expect(d.back, contains('> a is first\n> 甲排第一'));
     expect(d.back, contains('辨析：\n· a 是名词\n· b 是动词'));
     expect(d.back, endsWith('口诀：名词a，动词b'));
     expect(d.tags, contains('易混词'));

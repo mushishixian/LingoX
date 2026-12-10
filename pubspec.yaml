@@ -28,6 +28,7 @@ dependencies:
   archive: ^4.0.7
   sherpa_onnx: 1.13.8 # last version with espeak-ng (removed in 2.0.0)
   audioplayers: ^6.8.1
+  animated_reorderable: ^2.10.1
 
 dev_dependencies:
   flutter_test:
@@ -46,6 +47,7 @@ flutter:
     - assets/dict/LICENSE_ECDICT.txt
     - assets/confusables/starter.json
     - assets/confusables/languagetool.json
+    - assets/confusables/lexkite.json
     - assets/phrases/phrasal_verbs.json
     - assets/phrases/oxford_phrases.json
     - assets/irregular/irregular_verbs.json

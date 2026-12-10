@@ -384,6 +384,10 @@ class _QueryPopupState extends State<QueryPopup> {
       category: category,
       kind: inferCardKindFrom(source: 'query', category: category, front: front),
       source: 'query',
+      sourceLabel: 'AI查询',
+      tags: ['AI查询', record.modeName],
+      originApp: 'LingoX',
+      originTitle: 'AI查询',
       originContext: record.question,
     );
     if (!await _saveDraft(draft)) return;
@@ -404,6 +408,10 @@ class _QueryPopupState extends State<QueryPopup> {
         front: card.question,
       ),
       source: 'query',
+      sourceLabel: 'AI查询',
+      tags: ['AI查询', _record!.modeName, card.category.name],
+      originApp: 'LingoX',
+      originTitle: 'AI查询',
       originContext: _record?.question ?? '',
     );
     if (!await _saveDraft(draft)) return;
@@ -572,7 +580,14 @@ class _QueryPopupState extends State<QueryPopup> {
         LxCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [const LxSectionTitle('词典'), DictEntryView(dict)],
+            children: [
+              const LxSectionTitle('词典'),
+              DictEntryView(
+                dict,
+                detailOrder: widget.settings.wordDetailOrder,
+                hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
+              ),
+            ],
           ),
         ),
       );

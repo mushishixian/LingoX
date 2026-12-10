@@ -332,6 +332,35 @@ void main() {
     });
   });
 
+  group('MaiMemoClient.getStudyProgress', () {
+    test('parses finished/total/study_time, defaults when absent', () async {
+      final requests = <http.Request>[];
+      final progress = await _runWithMock(
+        requests,
+        (req) => _ok({
+          'progress': {'finished': 12, 'total': 60, 'study_time': 3456},
+        }),
+        () => MaiMemoClient().getStudyProgress(_settings),
+      );
+      expect(progress.finished, 12);
+      expect(progress.total, 60);
+      expect(progress.studyTimeMs, 3456);
+      expect(
+        requests.single.url.path,
+        '/open/api/v1/memo/study/get_study_progress',
+      );
+
+      final empty = await _runWithMock(
+        <http.Request>[],
+        (req) => _ok({}),
+        () => MaiMemoClient().getStudyProgress(_settings),
+      );
+      expect(empty.finished, 0);
+      expect(empty.total, 0);
+      expect(empty.studyTimeMs, 0);
+    });
+  });
+
   group('MaiMemoClient.getPlanSummary', () {
     test('uses Beijing-time windows and maps counts', () async {
       final requests = <http.Request>[];

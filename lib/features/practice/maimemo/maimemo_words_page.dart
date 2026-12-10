@@ -1,39 +1,38 @@
 import 'dart:async';
-import 'dart:math' as math;
+import 'dart:math' show Random;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/maimemo_session_record.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/cards/maimemo_mistakes.dart';
+import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/shared/practice_scaffold.dart';
 
 /// Which 墨墨 word list a [MaiMemoWordsPage] shows.
 enum MaiMemoWordSource { today, sticking }
 
-class _MmWord {
-  const _MmWord({
-    required this.spelling,
-    required this.response,
-    required this.meta,
-  });
-
-  final String spelling;
-
-  /// 墨墨 response (today: first response, sticking: last response).
-  final String? response;
-
-  /// Short muted info shown next to the response pill; '' when none.
-  final String meta;
-}
-
 /// The 墨墨单词 / 墨墨顽固词 page: a 复习 flashcard tab and a 列表 tab over one
-/// word list. Reviewing here is session-only; 墨墨 keeps the real schedule.
+/// word list. The review tab offers 看词想义 and 听音默写 modes with
+/// four-grade self rating (忘记/模糊/认识/熟知) and spaced in-round
+/// requeueing of weak words (see [MaiMemoReviewSession]). Each rating also
+/// records into the word's study card (created on first practice, labelled
+/// 墨墨背词） so MaiMemo practice shares the cards' FSRS state, and the
+/// in-round session is snapshotted locally so an unfinished round resumes
+/// after a restart. The daily queue itself always comes from 墨墨.
 class MaiMemoWordsPage extends StatefulWidget {
   const MaiMemoWordsPage({
     super.key,
@@ -57,21 +56,202 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool _syncing = false;
   bool _addingCard = false;
   Object? _error;
-  List<_MmWord> _words = const [];
-  List<_MmWord> _session = const [];
-  int _index = 0;
-  Set<String> _known = {};
-  Set<String> _unknown = {};
+  List<MaiMemoWordEntry> _words = const [];
+  MaiMemoReviewSession? _session;
   bool _revealed = false;
+
+  /// Practice mode: false = 看词想义 (spelling shown, recall the meaning),
+  /// true = 听音默写 (spelling hidden, type what you hear, then rate).
+  bool _dictation = false;
+  final TextEditingController _spellCtrl = TextEditingController();
+  bool _spellChecked = false;
+  bool _spellCorrect = false;
   OfflineDictionary? _dict;
+  bool _dictFailed = false;
+
+  /// Stored AI info (AI完善 + AI助记） by normalized word, loaded with the
+  /// page and kept in sync with the repository after each generation.
+  Map<String, AiWordInfo> _aiInfoByWord = {};
+
+  /// Sticking keys (vocIds + a spelling key) for the 墨墨顽固词 badge on
+  /// today's words; the sticking source needs no lookup (always true).
+  Set<String> _stickingKeys = {};
+
+  /// The word/key currently generating AI info, and which kind.
+  String? _aiBusyWord;
+  String? _aiBusyKind;
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
+
+  // 顽固词分拣 (sticking source only): parked vocIds, the triage filter
+  // (0 = 全部未停放, 1 = 只练弱词 忘记/模糊, 2 = 停车场) and list sorting
+  // (0 = 下次复习, 1 = 学习次数, 2 = 最近反馈).
+  Set<String> _parked = {};
+  int _triage = 0;
+  int _sortMode = 0;
+
+  // 今日词筛选 (today source only): 0 = 全部今日 (incl. finished),
+  // 1 = 待复习 (unfinished in 墨墨 today), 2 = 今日错词 (忘记/模糊).
+  int _todayFilter = 0;
+
+  bool _isParked(MaiMemoWordEntry w) => _parked.contains(w.parkKey);
+
+  bool _isWeakWord(MaiMemoWordEntry w) =>
+      w.response == 'FORGET' || w.response == 'VAGUE';
+
+  /// Words the current filter shows (today: _todayFilter, sticking: triage).
+  List<MaiMemoWordEntry> get _visibleWords {
+    if (_isToday) {
+      return [
+        for (final w in _words)
+          if (_todayFilter == 0 ||
+              (_todayFilter == 1 ? !w.isFinished : _isWeakWord(w)))
+            w,
+      ];
+    }
+    return [
+      for (final w in _words)
+        if (_triage == 2
+            ? _isParked(w)
+            : !_isParked(w) && (_triage == 0 || _isWeakWord(w)))
+          w,
+    ];
+  }
+
+  int get _weakCount => [
+    for (final w in _words)
+      if (!_isParked(w) && _isWeakWord(w)) w,
+  ].length;
+
+  int get _parkedCount => [
+    for (final w in _words)
+      if (_isParked(w)) w,
+  ].length;
+
+  int get _todayUnfinishedCount => _words.where((w) => !w.isFinished).length;
+
+  int get _todayMistakeCount => _words.where(_isWeakWord).length;
+
+  /// List-tab ordering of the visible words.
+  List<MaiMemoWordEntry> get _sortedVisible {
+    if (_isToday) return _visibleWords;
+    final visible = [..._visibleWords];
+    int byNextDate(MaiMemoWordEntry a, MaiMemoWordEntry b) {
+      final da = (a.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(a.nextStudyDate!);
+      final db = (b.nextStudyDate?.isEmpty ?? true)
+          ? null
+          : DateTime.tryParse(b.nextStudyDate!);
+      if (da != null && db != null) return da.compareTo(db);
+      if (da != null) return -1;
+      if (db != null) return 1;
+      return b.studyCount.compareTo(a.studyCount);
+    }
+
+    visible.sort((a, b) {
+      final primary = switch (_sortMode) {
+        1 => b.studyCount.compareTo(a.studyCount),
+        2 => MaiMemoRating.responseRank(
+          a.response,
+        ).compareTo(MaiMemoRating.responseRank(b.response)),
+        _ => byNextDate(a, b),
+      };
+      if (primary != 0) return primary;
+      if (_sortMode == 1) return byNextDate(a, b);
+      return b.studyCount.compareTo(a.studyCount);
+    });
+    return visible;
+  }
+
+  void _setTriage(int value) {
+    if (value == _triage) return;
+    setState(() {
+      _triage = value;
+      _startSession(_visibleWords);
+    });
+  }
+
+  void _setTodayFilter(int value) {
+    if (value == _todayFilter) return;
+    setState(() {
+      _todayFilter = value;
+      _startSession(_visibleWords);
+    });
+  }
+
+  Future<void> _toggleParked(MaiMemoWordEntry word) async {
+    final parked = !_isParked(word);
+    await widget.controller.repository.setMaiMemoParked(word.parkKey, parked);
+    if (!mounted) return;
+    setState(() {
+      parked ? _parked.add(word.parkKey) : _parked.remove(word.parkKey);
+      _startSession(_visibleWords);
+    });
+  }
+
+  /// 全部 / 只练弱词 / 停车场 filter chips (sticking source only).
+  Widget _triageBar() {
+    final unparked = _words.length - _parkedCount;
+    Widget chip(String label, int? count, int value) => LxChip(
+      label: label,
+      count: count,
+      selected: _triage == value,
+      onTap: () => _setTriage(value),
+    );
+    return LxChipBar(
+      padding: EdgeInsets.zero,
+      children: [
+        chip('全部', unparked, 0),
+        chip('只练弱词', _weakCount, 1),
+        chip('停车场', _parkedCount, 2),
+      ],
+    );
+  }
+
+  /// 全部今日 / 待复习 / 今日错词 chips (today source only).
+  Widget _todayFilterBar() {
+    Widget chip(String label, int count, int value) => LxChip(
+      label: label,
+      count: count,
+      selected: _todayFilter == value,
+      onTap: () => _setTodayFilter(value),
+    );
+    return LxChipBar(
+      padding: EdgeInsets.zero,
+      children: [
+        chip('全部今日', _words.length, 0),
+        chip('待复习', _todayUnfinishedCount, 1),
+        chip('今日错词', _todayMistakeCount, 2),
+      ],
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _spellCtrl.addListener(_onSpellChanged);
     unawaited(_load());
     unawaited(_loadDict());
+  }
+
+  @override
+  void dispose() {
+    _spellCtrl.removeListener(_onSpellChanged);
+    _spellCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSpellChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Per-card transient state, reset whenever the current card changes.
+  void _resetCardTransient() {
+    _revealed = false;
+    _spellChecked = false;
+    _spellCorrect = false;
+    _spellCtrl.clear();
   }
 
   Future<void> _loadDict() async {
@@ -80,7 +260,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!mounted) return;
       setState(() => _dict = dict);
     } catch (_) {
-      // No dictionary: lookups simply miss.
+      // No dictionary: lookups miss and the AI fallback takes over.
+      if (!mounted) return;
+      setState(() => _dictFailed = true);
     }
   }
 
@@ -90,6 +272,270 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final dict = await OfflineDictionary.instance();
     if (mounted) setState(() => _dict = dict);
     return dict;
+  }
+
+  AiWordInfo? _aiInfoFor(String word) =>
+      _aiInfoByWord[normalizeAiWordKey(word)];
+
+  bool _isStickingWord(MaiMemoWordEntry word) =>
+      !_isToday ||
+      _stickingKeys.contains(word.vocId) ||
+      _stickingKeys.contains('spelling:${word.spelling.trim().toLowerCase()}');
+
+  String? _busyKindFor(String spelling) =>
+      _aiBusyWord == normalizeAiWordKey(spelling) ? _aiBusyKind : null;
+
+  void _toastAi(String title, [String? description]) {
+    showFToast(
+      context: context,
+      title: Text(title),
+      description: description == null ? null : Text(description),
+    );
+  }
+
+  /// The word's first known Chinese meaning (dictionary, else AI senses),
+  /// used as the hint/meaning for AI generation.
+  String _firstMeaning(String word, DictLookup? lookup) {
+    if (lookup != null && lookup.entry.senses.isNotEmpty) {
+      return lookup.entry.senses.first.meaning;
+    }
+    final senses = _aiInfoFor(word)?.enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          return s['meaning'].toString().trim();
+        }
+      }
+    }
+    return '';
+  }
+
+  /// AI完善： generates the detail categories for [word] in one request and
+  /// persists them (cloud-synced) merged over any existing AI info. Only the
+  /// categories the dictionary entry does not already provide are requested;
+  /// when none are missing AI is not called at all, and whatever comes back
+  /// is pruned against the entry before saving so it never duplicates the
+  /// dictionary part of the detail.
+  Future<void> _runAiEnrich(
+    String word,
+    DictLookup? lookup, {
+    bool silent = false,
+  }) async {
+    if (_aiBusyWord != null) return;
+    final entry = lookup?.entry;
+    final missing = missingAiEnrichCategories(entry);
+    if (entry != null && missing.isEmpty) {
+      if (!silent) _toastAi('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+      return;
+    }
+    final settings = widget.controller.settings;
+    if (!widget.controller.aiClient.isConfigured(settings)) {
+      if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'enrich';
+    });
+    try {
+      final raw = await widget.controller.aiClient.enrichWord(
+        settings: settings,
+        word: word,
+        meaningZhHint: _firstMeaning(word, lookup),
+        existingContext: aiEnrichExistingContext(entry),
+        missingCategories: missing,
+      );
+      if (!mounted) return;
+      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
+      if (enrich == null || enrich.isEmpty) {
+        if (!silent) {
+          if (entry != null) {
+            _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
+          } else {
+            _toastAi('AI 完善失败', '检查 AI 设置后重试');
+          }
+        }
+        return;
+      }
+      final existing = _aiInfoByWord[key];
+      final info = AiWordInfo(
+        word: key,
+        enrich: enrich,
+        mnemonics: existing?.mnemonics ?? const [],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await widget.controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      if (!silent) _toastAi('AI 完善已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (!mounted || silent) return;
+      _toastAi('AI 完善失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// AI助记： generates one memory hook for [word] and replaces the stored
+  /// mnemonics with it (synced). When the current mnemonics carry manual
+  /// edits, asks first — generating overwrites them.
+  Future<void> _runAiMnemonic(String word, DictLookup? lookup) async {
+    if (_aiBusyWord != null) return;
+    final settings = widget.controller.settings;
+    if (!widget.controller.aiClient.isConfigured(settings)) {
+      _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
+      return;
+    }
+    final key = normalizeAiWordKey(word);
+    final before = _aiInfoByWord[key];
+    if (before != null &&
+        before.mnemonicsManual &&
+        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      final ok = await showMnemonicOverwriteConfirm(context);
+      if (!ok || !mounted) return;
+    }
+    setState(() {
+      _aiBusyWord = key;
+      _aiBusyKind = 'mnemonic';
+    });
+    try {
+      final result = await widget.controller.aiClient.generateMnemonic(
+        settings: settings,
+        word: word,
+        meaningZh: _firstMeaning(word, lookup),
+        confusables: lookup == null
+            ? const []
+            : dictConfusableWords(lookup.entry),
+      );
+      if (!mounted) return;
+      final mnemonic = result.mnemonic.trim();
+      if (mnemonic.isEmpty) {
+        _toastAi('AI 助记失败', '检查 AI 设置后重试');
+        return;
+      }
+      final existing = _aiInfoByWord[key];
+      final info = AiWordInfo(
+        word: key,
+        enrich: pruneAiEnrichAgainstEntry(
+          existing?.enrich ?? const {},
+          lookup?.entry,
+        ),
+        mnemonics: [mnemonic],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+      await widget.controller.repository.saveAiWordInfo(info);
+      if (!mounted) return;
+      setState(() => _aiInfoByWord[key] = info);
+      _toastAi('AI 助记已保存', '已云同步，其他设备也能看到');
+    } catch (e) {
+      if (!mounted) return;
+      _toastAi('AI 助记失败', '$e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _aiBusyWord = null;
+          _aiBusyKind = null;
+        });
+      }
+    }
+  }
+
+  /// Manual mnemonic edit from the pencil on a mnemonic line: saves through
+  /// the repository (synced) and marks the record manually edited, so the
+  /// next AI助记 asks before overwriting. Empty text deletes the line.
+  Future<void> _editMnemonic(String word, int index, String current) async {
+    final info = _aiInfoFor(word);
+    if (info == null || index < 0 || index >= info.mnemonics.length) return;
+    final saved = await showMnemonicEditor(context, current);
+    if (saved == null || !mounted) return;
+    final next = [...info.mnemonics];
+    final trimmed = saved.trim();
+    if (trimmed.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = trimmed;
+    }
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: next,
+      mnemonicsManual: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    try {
+      await widget.controller.repository.saveAiWordInfo(updated);
+    } catch (e) {
+      if (mounted) _toastAi('助记保存失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _aiInfoByWord[info.word] = updated);
+    _toastAi('助记已保存', '已云同步，其他设备也能看到');
+  }
+
+  /// Shown when the dictionary misses a word (review and word sheet): any
+  /// stored AI info, plus the AI完善/AI助记 actions that can create it.
+  Widget _dictMissPanel(
+    BuildContext context,
+    MaiMemoWordEntry word, {
+    Future<void> Function()? onEnrich,
+    Future<void> Function()? onMnemonic,
+    bool showActions = true,
+  }) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final spelling = word.spelling;
+    final info = _aiInfoFor(spelling);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_isStickingWord(word)) ...[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: lx.dangerSoft,
+              borderRadius: BorderRadius.circular(LxRadius.pill),
+            ),
+            child: Text(
+              '墨墨顽固词',
+              style: typography.sm.copyWith(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: lx.danger,
+              ),
+            ),
+          ),
+          const SizedBox(height: LxSpace.sm),
+        ],
+        Text(
+          '词典未收录',
+          style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+        ),
+        if (info != null && !info.isEmpty) ...[
+          const SizedBox(height: LxSpace.md),
+          AiWordInfoSections(
+            info: info,
+            order: widget.controller.settings.wordDetailOrder,
+            hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
+            onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
+          ),
+        ],
+        if (showActions) ...[
+          const SizedBox(height: LxSpace.md),
+          AiWordActionRow(
+            onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
+            onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
+            busyKind: _busyKindFor(spelling),
+          ),
+        ],
+      ],
+    );
   }
 
   Future<void> _load({bool refresh = false}) async {
@@ -104,10 +550,49 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     });
     try {
       final words = _isToday ? await _loadToday() : await _loadSticking();
+      final parked = _isToday
+          ? const <String>{}
+          : await widget.controller.repository.listMaiMemoParkedVocIds();
+      var aiInfos = const <AiWordInfo>[];
+      try {
+        aiInfos = await widget.controller.repository.listAiWordInfos();
+      } catch (_) {}
+      MaiMemoSessionSnapshot? savedSession;
+      try {
+        savedSession = await widget.controller.repository.getMaiMemoSession(
+          _isToday ? 'today' : 'sticking',
+        );
+      } catch (_) {}
+      final localVisible = _visibleFromLoaded(words, parked);
+      var restored = _restorableSession(localVisible, savedSession);
+      final fromSnapshot = restored != null;
+      restored ??= await _sessionFromCardLogs(localVisible);
+      var stickingKeys = const <String>{};
+      if (_isToday) {
+        try {
+          final records = await widget.controller.repository
+              .listMaiMemoStickingWords();
+          stickingKeys = {
+            for (final r in records) ...[
+              if (r.vocId.isNotEmpty) r.vocId,
+              'spelling:${r.spelling.trim().toLowerCase()}',
+            ],
+          };
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _words = words;
-        _startSession(words);
+        _aiInfoByWord = {for (final i in aiInfos) i.word: i};
+        if (_isToday) _stickingKeys = stickingKeys;
+        if (!_isToday) _parked = Set.of(parked);
+        if (restored != null) {
+          _session = restored;
+          if (fromSnapshot) _dictation = savedSession!.dictation;
+          _resetCardTransient();
+        } else {
+          _startSession(_visibleWords);
+        }
         _loading = false;
         _refreshing = false;
         _error = null;
@@ -122,41 +607,239 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
-  Future<List<_MmWord>> _loadToday() async {
+  /// Today's planned 墨墨 queue (finished and unfinished), in 墨墨 order,
+  /// de-duplicated by spelling. The due pool can exceed today's plan (the
+  /// daily cap in 墨墨 settings, reported as progress `total`); only the
+  /// first `total` words are today's plan and the overflow rolls to later
+  /// days, so the list is sliced to `total` (falling back to the whole due
+  /// pool when progress is unavailable or zero). The filter chips narrow
+  /// the plan; 顽固词 live on the separate sticking source.
+  Future<List<MaiMemoWordEntry>> _loadToday() async {
+    var planTotal = 0;
+    try {
+      planTotal = (await widget.controller.maimemoClient.getStudyProgress(
+        widget.controller.settings,
+      )).total;
+    } catch (_) {
+      // No progress: fall back to the whole due pool below.
+    }
     final items = await widget.controller.maimemoClient.getTodayItems(
       widget.controller.settings,
       limit: 1000,
       onlyUnfinished: false,
     );
-    return [
-      for (final item in maimemoMistakes(items))
-        _MmWord(
-          spelling: item.spelling,
-          response: item.firstResponse,
-          meta: '',
-        ),
+    final sorted = [...items]..sort((a, b) => a.order.compareTo(b.order));
+    final seen = <String>{};
+    final entries = [
+      for (final item in sorted)
+        if (seen.add(item.spelling.trim().toLowerCase()))
+          MaiMemoWordEntry(
+            spelling: item.spelling,
+            response: item.firstResponse,
+            meta: _todayMeta(item),
+            vocId: item.vocId,
+            isNew: item.isNew,
+            isFinished: item.isFinished,
+          ),
     ];
+    return (planTotal > 0 && entries.length > planTotal)
+        ? entries.sublist(0, planTotal)
+        : entries;
   }
 
-  Future<List<_MmWord>> _loadSticking() async {
+  /// Muted status suffix for a today word: 新词 and/or 未完成.
+  String _todayMeta(MaiMemoTodayItem item) =>
+      [if (item.isNew) '新词', if (!item.isFinished) '未完成'].join(' · ');
+
+  Future<List<MaiMemoWordEntry>> _loadSticking() async {
     final records = await widget.controller.repository
         .listMaiMemoStickingWords();
     return [
       for (final r in records)
-        _MmWord(
+        MaiMemoWordEntry(
           spelling: r.spelling,
           response: r.lastResponse,
           meta: '学习 ${r.studyCount} 次',
+          vocId: r.vocId,
+          studyCount: r.studyCount,
+          nextStudyDate: r.nextStudyDate,
         ),
     ];
   }
 
-  void _startSession(List<_MmWord> words) {
-    _session = [...words]..shuffle(math.Random());
-    _index = 0;
-    _known = {};
-    _unknown = {};
-    _revealed = false;
+  void _startSession(List<MaiMemoWordEntry> words) {
+    _session = MaiMemoReviewSession(words);
+    _resetCardTransient();
+    unawaited(
+      widget.controller.repository
+          .deleteMaiMemoSession(_isToday ? 'today' : 'sticking')
+          .catchError((Object e) {
+            debugPrint('[maimemo] session clear failed: $e');
+          }),
+    );
+  }
+
+  MaiMemoReviewSession? _restorableSession(
+    List<MaiMemoWordEntry> words,
+    MaiMemoSessionSnapshot? snap,
+  ) {
+    if (snap == null) return null;
+    if (_isToday && snap.dayKey != _studyDayKey()) return null;
+    final byKey = <String, MaiMemoWordEntry>{
+      for (final w in words) w.parkKey: w,
+    };
+    // Legacy snapshots (saved before session keys unified on parkKey) kept
+    // finished/latest/repeats under lower-cased spellings; translate them.
+    final parkKeyBySpelling = {
+      for (final w in words) w.spelling.trim().toLowerCase(): w.parkKey,
+    };
+    String normKey(String k) =>
+        byKey.containsKey(k) ? k : (parkKeyBySpelling[k] ?? k);
+    final queueKeys = [for (final k in snap.queueKeys) normKey(k)];
+    final finishedKeys = [for (final k in snap.finishedKeys) normKey(k)];
+    final snapKeys = {...queueKeys, ...finishedKeys};
+    if (snapKeys.length != byKey.length ||
+        !snapKeys.containsAll(byKey.keys)) {
+      return null;
+    }
+    final queue = [
+      for (final k in queueKeys)
+        if (byKey[k] != null) byKey[k]!,
+    ];
+    final latest = <String, MaiMemoRating>{
+      for (final e in snap.latestRatings.entries)
+        if (byKey.containsKey(normKey(e.key)) &&
+            MaiMemoRating.fromResponseCode(e.value) != null)
+          normKey(e.key): MaiMemoRating.fromResponseCode(e.value)!,
+    };
+    final repeats = {
+      for (final e in snap.repeats.entries)
+        if (byKey.containsKey(normKey(e.key))) normKey(e.key): e.value,
+    };
+    final finished = {
+      for (final k in finishedKeys)
+        if (byKey.containsKey(k)) k,
+    };
+    return MaiMemoReviewSession.restored(
+      queue,
+      total: words.length,
+      latest: latest,
+      repeats: repeats,
+      finished: finished,
+    );
+  }
+
+  /// Visible words for a freshly loaded list + parked set (the _load-time
+  /// twin of [_visibleWords], computed before state is assigned).
+  List<MaiMemoWordEntry> _visibleFromLoaded(
+    List<MaiMemoWordEntry> all,
+    Set<String> parkedSet,
+  ) {
+    if (_isToday) {
+      return [
+        for (final w in all)
+          if (_todayFilter == 0 ||
+              (_todayFilter == 1 ? !w.isFinished : _isWeakWord(w)))
+            w,
+      ];
+    }
+    return [
+      for (final w in all)
+        if (_triage == 2
+            ? parkedSet.contains(w.parkKey)
+            : !parkedSet.contains(w.parkKey) &&
+                  (_triage == 0 || _isWeakWord(w)))
+          w,
+    ];
+  }
+
+  /// Rebuilds today's round from card review logs when no usable snapshot
+  /// exists (e.g. a legacy snapshot was discarded): words rated in LingoX
+  /// today — MaiMemo practice and card review write the same shared card
+  /// logs — count as already practiced today.
+  Future<MaiMemoReviewSession?> _sessionFromCardLogs(
+    List<MaiMemoWordEntry> visible,
+  ) async {
+    if (visible.isEmpty) return null;
+    final day = SrsDay.of(
+      DateTime.now(),
+      widget.controller.settings.srsDayStartHour,
+    );
+    final repo = widget.controller.repository;
+    final latest = <String, MaiMemoRating>{};
+    final repeats = <String, int>{};
+    final finished = <String>{};
+    final queue = <MaiMemoWordEntry>[];
+    try {
+      for (final w in visible) {
+        final card = await repo.findStudyCardByFront(w.spelling);
+        final logs = [
+          for (final l in card?.reviewLogs ?? const <CardReviewLog>[])
+            if (day.contains(l.reviewedAt)) l,
+        ]..sort((a, b) => a.reviewedAt.compareTo(b.reviewedAt));
+        if (logs.isEmpty) {
+          queue.add(w);
+          continue;
+        }
+        final rating = switch (logs.last.rating) {
+          CardRating.again => MaiMemoRating.forget,
+          CardRating.hard => MaiMemoRating.vague,
+          CardRating.good => MaiMemoRating.familiar,
+          CardRating.easy => MaiMemoRating.wellFamiliar,
+        };
+        latest[w.parkKey] = rating;
+        if (rating.isWeak && logs.length <= rating.maxRepeats) {
+          repeats[w.parkKey] = logs.length - 1;
+          queue.add(w);
+        } else {
+          finished.add(w.parkKey);
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    if (latest.isEmpty) return null;
+    return MaiMemoReviewSession.restored(
+      queue,
+      total: visible.length,
+      latest: latest,
+      repeats: repeats,
+      finished: finished,
+    );
+  }
+
+  /// Today's study-day key (FSRS day boundary from settings).
+  String _studyDayKey() => SrsDay.of(
+    DateTime.now(),
+    widget.controller.settings.srsDayStartHour,
+  ).start.toIso8601String();
+
+  /// Persists the current in-round session (device-local) so an unfinished
+  /// round resumes after an app restart.
+  void _saveSessionSnapshot() {
+    final session = _session;
+    if (session == null) return;
+    final snapshot = MaiMemoSessionSnapshot(
+      source: _isToday ? 'today' : 'sticking',
+      dayKey: _isToday ? _studyDayKey() : '',
+      queueKeys: [for (final w in session.queue) w.parkKey],
+      latestRatings: {
+        for (final e in session.latestRatings.entries)
+          e.key: e.value.responseCode,
+      },
+      repeats: session.repeats,
+      finishedKeys: session.finishedKeys.toList(),
+      total: session.total,
+      dictation: _dictation,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    unawaited(
+      widget.controller.repository
+          .saveMaiMemoSession(snapshot)
+          .catchError((Object e) {
+            debugPrint('[maimemo] session save failed: $e');
+          }),
+    );
   }
 
   Future<void> _syncSticking() async {
@@ -183,18 +866,74 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
+  /// Card draft built from the stored AI info for a dictionary-miss word
+  /// (first AI sense as meaning, AI examples), or null when no AI senses
+  /// are stored. Shared by manual add and practice recording.
+  WordCardDraft? _aiInfoDraft(
+    String word, {
+    String sourceLabel = '墨墨错词',
+    List<String> tags = const [kMaiMemoMistakeTag],
+  }) {
+    final enrich = _aiInfoFor(word)?.enrich ?? const {};
+    if (enrich.isEmpty) return null;
+    String? firstMeaning;
+    final senses = enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          firstMeaning = s['meaning'].toString().trim();
+          break;
+        }
+      }
+    }
+    final examples = <WordCardExample>[];
+    final rawExamples = enrich['examples'];
+    if (rawExamples is List) {
+      for (final e in rawExamples) {
+        if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
+          examples.add(
+            WordCardExample(
+              en: e['en'].toString().trim(),
+              zh: e['zh']?.toString().trim() ?? '',
+            ),
+          );
+        }
+      }
+    }
+    return buildWordCardDraft(
+      front: word,
+      fallbackMeaning: firstMeaning,
+      examples: examples,
+      source: 'maimemo',
+      sourceLabel: sourceLabel,
+      tags: tags,
+    );
+  }
+
   /// Adds [word] as a card and returns the toast title for the outcome.
+  /// When the offline dictionary misses the word, the stored AI完善 info
+  /// (generated on the spot when absent) provides the meaning and example.
   Future<String> _addWordCard(String word) async {
     final dict = await _ensureDict();
-    final result = await addMaiMemoMistakeCards(
-      widget.controller.repository,
-      dict,
-      [word],
-    );
+    if (dict.lookup(word) != null) {
+      final result = await addMaiMemoMistakeCards(
+        widget.controller.repository,
+        dict,
+        [word],
+      );
+      widget.controller.notifyCardsChanged();
+      if (result.added > 0) return '已加入卡片';
+      if (result.skipped > 0) return '卡片已存在';
+      return '词典未收录';
+    }
+    if ((_aiInfoFor(word)?.enrich.isEmpty ?? true)) {
+      await _runAiEnrich(word, null, silent: true);
+    }
+    final draft = _aiInfoDraft(word);
+    if (draft == null) return '词典未收录';
+    final added = await addWordCard(widget.controller.repository, draft);
     widget.controller.notifyCardsChanged();
-    if (result.added > 0) return '已加入卡片';
-    if (result.skipped > 0) return '卡片已存在';
-    return '词典未收录';
+    return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
   }
 
   Future<void> _addCardFromReview(String word) async {
@@ -221,36 +960,113 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   void _reveal() {
-    if (_revealed || _index >= _session.length) return;
+    if (_revealed || _session?.current == null) return;
     setState(() => _revealed = true);
   }
 
-  void _answer(bool known) {
-    if (!_revealed || _index >= _session.length) return;
-    final spelling = _session[_index].spelling;
+  /// Rates the current word (only once its answer is showing) and advances
+  /// the round; weak ratings requeue the word a few cards later. The rating
+  /// also lands in the word's study card FSRS (see [_recordPractice]) and
+  /// the round snapshot is persisted for resume.
+  void _rate(MaiMemoRating rating) {
+    final session = _session;
+    final rated = session?.current;
+    if (rated == null) return;
+    if (_dictation ? !_spellChecked : !_revealed) return;
     setState(() {
-      if (known) {
-        _known.add(spelling);
-        _unknown.remove(spelling);
-      } else {
-        _unknown.add(spelling);
-        _known.remove(spelling);
+      session!.rate(rating);
+      _resetCardTransient();
+    });
+    unawaited(_recordPractice(rated, rating));
+    _saveSessionSnapshot();
+  }
+
+  /// Records one practice rating into the shared card FSRS: finds the
+  /// word's card (front match), creating it labelled with the 墨墨背词
+  /// source when missing, then advances its schedule with the mapped
+  /// rating. Fire-and-forget from [_rate]; failures only log.
+  Future<void> _recordPractice(
+    MaiMemoWordEntry word,
+    MaiMemoRating rating,
+  ) async {
+    try {
+      final repo = widget.controller.repository;
+      var card = await repo.findStudyCardByFront(word.spelling);
+      if (card == null) {
+        final dict = _dict ?? await _ensureDict();
+        final lookup = dict.lookup(word.spelling);
+        final draft = lookup != null
+            ? buildWordCardDraft(
+                front: lookup.entry.word,
+                dict: lookup,
+                source: 'maimemo',
+                sourceLabel: kMaiMemoPracticeSourceLabel,
+                tags: const [kMaiMemoPracticeTag],
+              )
+            : _aiInfoDraft(
+                word.spelling,
+                sourceLabel: kMaiMemoPracticeSourceLabel,
+                tags: const [kMaiMemoPracticeTag],
+              );
+        if (draft == null) return;
+        await addWordCard(repo, draft);
+        card = await repo.findStudyCardByFront(word.spelling);
+        if (card == null) return;
       }
-      _index++;
-      _revealed = false;
+      final cardRating = switch (rating) {
+        MaiMemoRating.forget => CardRating.again,
+        MaiMemoRating.vague => CardRating.hard,
+        MaiMemoRating.familiar => CardRating.good,
+        MaiMemoRating.wellFamiliar => CardRating.easy,
+      };
+      final now = DateTime.now();
+      final result = FsrsScheduler(
+        FsrsConfig.fromSettings(widget.controller.settings),
+      ).review(card.srs, cardRating, now);
+      await repo.saveCardReview(
+        card.id,
+        schedule: result.schedule,
+        log: CardReviewLog(
+          id: 'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}',
+          rating: cardRating,
+          stateBefore: card.srs?.state ?? CardSrsState.newCard,
+          reviewedAt: now.toUtc(),
+          elapsedDays: result.elapsedDays,
+          scheduledSeconds: result.interval.inSeconds,
+        ),
+      );
+      widget.controller.notifyCardsChanged();
+    } catch (e) {
+      debugPrint('[maimemo] practice record failed: $e');
+    }
+  }
+
+  void _checkSpelling(MaiMemoWordEntry word) {
+    if (_spellChecked) return;
+    setState(() {
+      _spellChecked = true;
+      _spellCorrect =
+          _spellCtrl.text.trim().toLowerCase() ==
+          word.spelling.trim().toLowerCase();
     });
   }
 
-  void _retryUnknown() {
-    final subset = [
-      for (final w in _words)
-        if (_unknown.contains(w.spelling)) w,
-    ];
+  void _setDictation(bool value) {
+    if (value == _dictation) return;
+    setState(() {
+      _dictation = value;
+      _resetCardTransient();
+    });
+    _saveSessionSnapshot();
+  }
+
+  void _retryWeak() {
+    final subset = _session?.weakWordsFrom(_visibleWords) ?? const [];
     if (subset.isEmpty) return;
     setState(() => _startSession(subset));
   }
 
-  void _restartAll() => setState(() => _startSession(_words));
+  void _restartAll() => setState(() => _startSession(_visibleWords));
 
   @override
   Widget build(BuildContext context) {
@@ -287,10 +1103,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   Widget _buildEmpty(BuildContext context) {
     if (_isToday) {
-      return const LxEmptyState(
-        icon: FIcons.bookOpenCheck,
-        title: '今天还没有忘记或模糊的单词',
-      );
+      return const LxEmptyState(icon: FIcons.bookOpenCheck, title: '今天没有要复习的词');
     }
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
@@ -324,24 +1137,147 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
   }
 
+  /// Four-grade self rating: 忘记 / 模糊 / 认识 / 熟知 (keys 1–4), using
+  /// the same rating buttons as card review.
+  Widget _ratingRow() {
+    LxRatingTone toneOf(MaiMemoRating rating) => switch (rating) {
+      MaiMemoRating.forget => LxRatingTone.again,
+      MaiMemoRating.vague => LxRatingTone.hard,
+      MaiMemoRating.familiar => LxRatingTone.good,
+      MaiMemoRating.wellFamiliar => LxRatingTone.easy,
+    };
+    return Row(
+      children: [
+        for (final rating in MaiMemoRating.values)
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: rating == MaiMemoRating.forget ? 0 : 8,
+              ),
+              child: LxRatingButton(
+                label: rating.label,
+                tone: toneOf(rating),
+                onPress: () => _rate(rating),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Pinned bottom controls for the review tab: the reveal/check button
+  /// before answering, then the compact AI actions above the rating row
+  /// once the word is revealed. Fixed while the detail scrolls above it.
+  Widget _reviewBottomBar(
+    BuildContext context, {
+    required MaiMemoWordEntry word,
+    required DictLookup? lookup,
+  }) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final pad = compact ? 16.0 : 28.0;
+    return Container(
+      decoration: BoxDecoration(
+        color: lx.canvas,
+        border: Border(top: BorderSide(color: lx.border)),
+      ),
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_dictation && !_revealed)
+                SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: _reveal,
+                    child: Text(compact ? '显示释义' : '显示释义 (空格)'),
+                  ),
+                )
+              else if (_dictation && !_spellChecked)
+                SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: FButton(
+                    onPress: () => _checkSpelling(word),
+                    child: const Text('核对拼写'),
+                  ),
+                )
+              else ...[
+                if (_dict != null || _dictFailed) ...[
+                  AiWordActionRow(
+                    compact: true,
+                    busyKind: _busyKindFor(word.spelling),
+                    onEnrich: () => _runAiEnrich(word.spelling, lookup),
+                    onMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _ratingRow(),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildReview(BuildContext context) {
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
-    final finished = _index >= _session.length;
+    final session = _session;
+    final word = session?.current;
+    final finished = word == null;
 
+    Widget? bottomBar;
     final Widget content;
-    if (finished) {
+    if (finished && (session == null || session.total == 0)) {
+      // A triage filter with nothing in it (e.g. no weak words left).
+      content = LxCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '这个筛选下没有单词',
+              textAlign: TextAlign.center,
+              style: typography.sm.copyWith(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: lx.text,
+              ),
+            ),
+            const SizedBox(height: LxSpace.md),
+            SizedBox(
+              height: 48,
+              width: double.infinity,
+              child: FButton(
+                variant: FButtonVariant.outline,
+                onPress: () => setState(() => _tab = 1),
+                child: const Text('去列表看看'),
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (finished) {
       content = _buildSummary(context);
     } else {
-      final word = _session[_index];
-      final lookup = _revealed ? _dict?.lookup(word.spelling) : null;
+      final answered = _dictation ? _spellChecked : _revealed;
+      final lookup = answered ? _dict?.lookup(word.spelling) : null;
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${_index + 1} / ${_session.length} · 认识 ${_known.length} · 不认识 ${_unknown.length}',
+            '已完成 ${session!.completedDistinct} / ${session.total} · 还剩 ${session.remainingExposures} 次'
+            '${session.repeatsOfCurrent > 0 ? ' · 第 ${session.repeatsOfCurrent + 1} 次出现' : ''}',
             style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
           ),
           const SizedBox(height: LxSpace.md),
@@ -358,11 +1294,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                           Flexible(
                             child: LxSelectable(
                               child: Text(
-                                word.spelling,
+                                _dictation && !_spellChecked
+                                    ? '听发音，拼出这个词'
+                                    : word.spelling,
                                 style: typography.sm.copyWith(
-                                  fontSize: 30,
+                                  fontSize: _dictation && !_spellChecked
+                                      ? 18
+                                      : 30,
                                   fontWeight: FontWeight.w700,
-                                  color: lx.text,
+                                  color: _dictation && !_spellChecked
+                                      ? lx.textMuted
+                                      : lx.text,
                                 ),
                               ),
                             ),
@@ -402,11 +1344,35 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                   ],
                 ),
-                if (_revealed) ...[
+                if (_dictation && !_spellChecked) ...[
+                  const SizedBox(height: LxSpace.md),
+                  FTextField(
+                    control: FTextFieldControl.managed(controller: _spellCtrl),
+                    label: const Text('拼写'),
+                    hint: '输入听到的单词',
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.none,
+                    onSubmit: (_) => _checkSpelling(word),
+                  ),
+                ],
+                if (answered) ...[
                   const SizedBox(height: LxSpace.md),
                   Container(height: 1, color: lx.border),
                   const SizedBox(height: LxSpace.md),
-                  if (_dict == null)
+                  if (_dictation) ...[
+                    Text(
+                      _spellCorrect
+                          ? '拼写正确'
+                          : '拼写不对，你写的是「${_spellCtrl.text.trim()}」',
+                      style: typography.sm.copyWith(
+                        fontSize: 13,
+                        color: _spellCorrect ? lx.success : lx.danger,
+                      ),
+                    ),
+                    const SizedBox(height: LxSpace.md),
+                  ],
+                  if (_dict == null && !_dictFailed)
                     Text(
                       '正在加载词典…',
                       style: typography.sm.copyWith(
@@ -415,79 +1381,88 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     )
                   else if (lookup == null)
-                    Text(
-                      '词典未收录',
-                      style: typography.sm.copyWith(
-                        fontSize: 13,
-                        color: lx.textMuted,
-                      ),
-                    )
+                    _dictMissPanel(context, word, showActions: false)
                   else
-                    DictEntryView(lookup),
+                    DictEntryView(
+                      lookup,
+                      aiInfo: _aiInfoFor(word.spelling),
+                      isSticking: _isStickingWord(word),
+                      aiBusyKind: _busyKindFor(word.spelling),
+                      showAiActions: false,
+                      detailOrder: widget.controller.settings.wordDetailOrder,
+                      hiddenBlocks:
+                          widget.controller.settings.wordDetailHiddenBlocks,
+                      onAiEnrich: () => _runAiEnrich(word.spelling, lookup),
+                      onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                      onEditMnemonic: (i, t) =>
+                          _editMnemonic(word.spelling, i, t),
+                    ),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: LxSpace.md),
-          if (!_revealed)
-            SizedBox(
-              height: 48,
-              width: double.infinity,
-              child: FButton(
-                variant: FButtonVariant.outline,
-                onPress: _reveal,
-                child: Text(compact ? '显示释义' : '显示释义 (空格)'),
-              ),
-            )
-          else
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: SizedBox(
-                      height: 48,
-                      child: FButton(
-                        variant: FButtonVariant.outline,
-                        onPress: () => _answer(false),
-                        child: Text(compact ? '不认识' : '不认识 (1)'),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: LxSpace.md),
-                  Expanded(
-                    child: SizedBox(
-                      height: 48,
-                      child: FButton(
-                        onPress: () => _answer(true),
-                        child: Text(compact ? '认识' : '认识 (2)'),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
         ],
       );
+      bottomBar = _reviewBottomBar(context, word: word, lookup: lookup);
     }
 
     return CallbackShortcuts(
       bindings: {
-        const SingleActivator(LogicalKeyboardKey.space): _reveal,
-        const SingleActivator(LogicalKeyboardKey.digit1): () => _answer(false),
-        const SingleActivator(LogicalKeyboardKey.digit2): () => _answer(true),
+        const SingleActivator(LogicalKeyboardKey.space): () {
+          if (!_dictation) _reveal();
+        },
+        const SingleActivator(LogicalKeyboardKey.digit1): () =>
+            _rate(MaiMemoRating.forget),
+        const SingleActivator(LogicalKeyboardKey.digit2): () =>
+            _rate(MaiMemoRating.vague),
+        const SingleActivator(LogicalKeyboardKey.digit3): () =>
+            _rate(MaiMemoRating.familiar),
+        const SingleActivator(LogicalKeyboardKey.digit4): () =>
+            _rate(MaiMemoRating.wellFamiliar),
       },
       child: Focus(
         autofocus: true,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: content,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(pad, 4, pad, LxSpace.md),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!finished && _isToday) ...[
+                          _todayFilterBar(),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        if (!finished && !_isToday) ...[
+                          _triageBar(),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        if (!finished) ...[
+                          LxSegmented<bool>(
+                            segments: const [
+                              LxSegment(false, '看词想义'),
+                              LxSegment(true, '听音默写'),
+                            ],
+                            value: _dictation,
+                            onChanged: _setDictation,
+                          ),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        content,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-          ),
+            if (bottomBar != null) bottomBar,
+          ],
         ),
       ),
     );
@@ -496,6 +1471,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   Widget _buildSummary(BuildContext context) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
+    final session = _session;
+    final weak = session == null
+        ? 0
+        : session.countOf(MaiMemoRating.forget) +
+              session.countOf(MaiMemoRating.vague);
     return LxCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -511,19 +1491,27 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           ),
           const SizedBox(height: LxSpace.sm),
           Text(
-            '认识 ${_known.length} · 不认识 ${_unknown.length}',
+            '忘记 ${session?.countOf(MaiMemoRating.forget) ?? 0} · '
+            '模糊 ${session?.countOf(MaiMemoRating.vague) ?? 0} · '
+            '认识 ${session?.countOf(MaiMemoRating.familiar) ?? 0} · '
+            '熟知 ${session?.countOf(MaiMemoRating.wellFamiliar) ?? 0}',
             textAlign: TextAlign.center,
             style: typography.sm.copyWith(fontSize: 14, color: lx.textMuted),
           ),
+          const SizedBox(height: LxSpace.sm),
+          Text(
+            weak > 0
+                ? '评为忘记/模糊的词已在本轮间隔重练，仍未掌握的建议加入卡片长期复习。'
+                : '本轮词都达到了认识以上，明天在卡片复习里再抽查一次即可。',
+            textAlign: TextAlign.center,
+            style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+          ),
           const SizedBox(height: LxSpace.lg),
-          if (_unknown.isNotEmpty) ...[
+          if (weak > 0) ...[
             SizedBox(
               height: 48,
               width: double.infinity,
-              child: FButton(
-                onPress: _retryUnknown,
-                child: Text('重练不认识的（${_unknown.length}）'),
-              ),
+              child: FButton(onPress: _retryWeak, child: Text('重练没掌握的（$weak）')),
             ),
             const SizedBox(height: LxSpace.md),
           ],
@@ -533,7 +1521,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             child: FButton(
               variant: FButtonVariant.outline,
               onPress: _restartAll,
-              child: const Text('重新开始'),
+              child: const Text('全部重练'),
             ),
           ),
         ],
@@ -546,6 +1534,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final pad = compact ? 16.0 : 28.0;
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
+    final visible = _sortedVisible;
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -559,7 +1548,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 children: [
                   Expanded(
                     child: Text(
-                      '共 ${_words.length} 个',
+                      '共 ${visible.length} 个',
                       style: typography.sm.copyWith(
                         fontSize: 13,
                         color: lx.textMuted,
@@ -576,90 +1565,149 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 ],
               ),
             ),
-            Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
-                itemCount: _words.length,
-                itemBuilder: (context, i) {
-                  final word = _words[i];
-                  final lookup = _dict?.lookup(word.spelling);
-                  final senses = lookup == null
-                      ? ''
-                      : dictSensesText(lookup.entry, max: 2);
-                  final pill = _pillFor(context, word);
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: LxSpace.sm),
-                    child: LxCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      onTap: () => unawaited(_openWord(word)),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 160),
-                            child: Text(
-                              word.spelling,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.sm.copyWith(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: lx.text,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: LxSpace.xs),
-                          LxSpeakButton(
-                            text: word.spelling,
-                            id: 'maimemo:${word.spelling}',
-                          ),
-                          const SizedBox(width: LxSpace.sm),
-                          Expanded(
-                            child: Text(
-                              senses,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: typography.sm.copyWith(
-                                fontSize: 13,
-                                color: lx.textMuted,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: LxSpace.sm),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (pill case final p?) p,
-                              if (word.meta.isNotEmpty) ...[
-                                if (pill != null) const SizedBox(height: 2),
-                                Text(
-                                  word.meta,
-                                  style: typography.sm.copyWith(
-                                    fontSize: 12,
-                                    color: lx.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
+            if (_isToday)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: _todayFilterBar(),
               ),
-            ),
+            if (!_isToday) ...[
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: _triageBar(),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
+                child: LxChipBar(
+                  children: [
+                    LxChip(
+                      label: '下次复习',
+                      selected: _sortMode == 0,
+                      onTap: () => setState(() => _sortMode = 0),
+                    ),
+                    LxChip(
+                      label: '学习次数',
+                      selected: _sortMode == 1,
+                      onTap: () => setState(() => _sortMode = 1),
+                    ),
+                    LxChip(
+                      label: '最近反馈',
+                      selected: _sortMode == 2,
+                      onTap: () => setState(() => _sortMode = 2),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            if (visible.isEmpty)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pad, 24, pad, pad),
+                child: Text(
+                  _triage == 2 ? '停车场是空的。在列表里打开单词可以停放。' : '没有符合筛选的单词。',
+                  textAlign: TextAlign.center,
+                  style: typography.sm.copyWith(
+                    fontSize: 13,
+                    color: lx.textMuted,
+                  ),
+                ),
+              )
+            else
+              Expanded(
+                child: ListView.builder(
+                  padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
+                  itemCount: visible.length,
+                  itemBuilder: (context, i) {
+                    final word = visible[i];
+                    final lookup = _dict?.lookup(word.spelling);
+                    final senses = lookup == null
+                        ? ''
+                        : dictSensesText(lookup.entry, max: 2);
+                    final pill = _pillFor(context, word);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: LxSpace.sm),
+                      child: LxCard(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        onTap: () => unawaited(_openWord(word)),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 160),
+                              child: Text(
+                                word.spelling,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: typography.sm.copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: _isParked(word)
+                                      ? lx.textMuted
+                                      : lx.text,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: LxSpace.xs),
+                            LxSpeakButton(
+                              text: word.spelling,
+                              id: 'maimemo:${word.spelling}',
+                            ),
+                            const SizedBox(width: LxSpace.sm),
+                            Expanded(
+                              child: Text(
+                                senses,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: typography.sm.copyWith(
+                                  fontSize: 13,
+                                  color: lx.textMuted,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: LxSpace.sm),
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                if (_isParked(word)) ...[
+                                  Text(
+                                    '停车场',
+                                    style: typography.xs.copyWith(
+                                      fontSize: 12,
+                                      color: lx.textMuted,
+                                    ),
+                                  ),
+                                  if (pill != null || word.meta.isNotEmpty)
+                                    const SizedBox(height: 2),
+                                ],
+                                if (pill case final p?) p,
+                                if (word.meta.isNotEmpty) ...[
+                                  if (pill != null) const SizedBox(height: 2),
+                                  Text(
+                                    word.meta,
+                                    style: typography.sm.copyWith(
+                                      fontSize: 12,
+                                      color: lx.textMuted,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _openWord(_MmWord word) async {
+  Future<void> _openWord(MaiMemoWordEntry word) async {
     try {
       await _ensureDict();
     } catch (_) {
@@ -672,25 +1720,49 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       title: word.spelling,
       builder: (sheetContext) {
         var adding = false;
+        var parking = false;
         return StatefulBuilder(
           builder: (ctx, setSheet) {
-            final lx = LxColors.of(ctx);
-            final typography = ctx.theme.typography;
             final lookup = _dict?.lookup(word.spelling);
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (lookup == null)
-                  Text(
-                    '词典未收录',
-                    style: typography.sm.copyWith(
-                      fontSize: 13,
-                      color: lx.textMuted,
-                    ),
+                  _dictMissPanel(
+                    ctx,
+                    word,
+                    onEnrich: () async {
+                      await _runAiEnrich(word.spelling, null);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onMnemonic: () async {
+                      await _runAiMnemonic(word.spelling, null);
+                      if (sheetOpen) setSheet(() {});
+                    },
                   )
                 else
-                  DictEntryView(lookup),
+                  DictEntryView(
+                    lookup,
+                    aiInfo: _aiInfoFor(word.spelling),
+                    isSticking: _isStickingWord(word),
+                    aiBusyKind: _busyKindFor(word.spelling),
+                    detailOrder: widget.controller.settings.wordDetailOrder,
+                    hiddenBlocks:
+                        widget.controller.settings.wordDetailHiddenBlocks,
+                    onEditMnemonic: (i, t) async {
+                      await _editMnemonic(word.spelling, i, t);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onAiEnrich: () async {
+                      await _runAiEnrich(word.spelling, lookup);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onAiMnemonic: () async {
+                      await _runAiMnemonic(word.spelling, lookup);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                  ),
                 const SizedBox(height: LxSpace.lg),
                 SizedBox(
                   height: 48,
@@ -729,6 +1801,38 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     child: const Text('加入卡片'),
                   ),
                 ),
+                if (!_isToday) ...[
+                  const SizedBox(height: LxSpace.md),
+                  SizedBox(
+                    height: 48,
+                    width: double.infinity,
+                    child: FButton(
+                      variant: FButtonVariant.outline,
+                      onPress: parking
+                          ? null
+                          : () async {
+                              setSheet(() => parking = true);
+                              final parked = !_isParked(word);
+                              await _toggleParked(word);
+                              if (!mounted || !sheetContext.mounted) return;
+                              Navigator.of(sheetContext).pop();
+                              showFToast(
+                                context: context,
+                                title: Text(parked ? '已停放这个词' : '已取消停放'),
+                                description: Text(
+                                  parked ? '已移入停车场，不再参与练习' : '已恢复参与练习',
+                                ),
+                              );
+                            },
+                      prefix: parking
+                          ? const FCircularProgress(
+                              size: FCircularProgressSizeVariant.sm,
+                            )
+                          : null,
+                      child: Text(_isParked(word) ? '取消停放' : '停放这个词'),
+                    ),
+                  ),
+                ],
               ],
             );
           },
@@ -739,7 +1843,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   /// The 墨墨 response as a small soft pill, or null when there is no label.
-  Widget? _pillFor(BuildContext context, _MmWord word) {
+  Widget? _pillFor(BuildContext context, MaiMemoWordEntry word) {
     final label = maimemoResponseLabel(word.response);
     if (label == null) return null;
     final lx = LxColors.of(context);

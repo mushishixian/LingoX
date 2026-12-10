@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
+import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/models/models.dart';
@@ -87,6 +89,28 @@ abstract class LingoRepository {
     List<MaiMemoStudyRecord> words, {
     required DateTime fetchedAt,
   });
+
+  /// 墨墨难词停车场 (sticking triage): vocIds parked out of practice,
+  /// cloud-synced via PocketBase (maimemo_parked) like the sticking list.
+  Future<Set<String>> listMaiMemoParkedVocIds();
+  Future<void> setMaiMemoParked(String vocId, bool parked);
+
+  // AI word info (AI完善 categories + AI助记 mnemonics) — cloud-synced via
+  // PocketBase (word_ai_info), keyed by the normalized word.
+  Future<AiWordInfo?> getAiWordInfo(String word);
+  Future<List<AiWordInfo>> listAiWordInfos();
+
+  /// Saves (replaces) the AI info for its word and syncs it.
+  Future<void> saveAiWordInfo(AiWordInfo info);
+
+  /// Deletes a word's AI info locally and syncs the deletion (tombstone).
+  Future<void> deleteAiWordInfo(String word);
+
+  // MaiMemo practice session snapshots — device-local only (never synced):
+  // an unfinished review round resumes after an app restart.
+  Future<MaiMemoSessionSnapshot?> getMaiMemoSession(String source);
+  Future<void> saveMaiMemoSession(MaiMemoSessionSnapshot snapshot);
+  Future<void> deleteMaiMemoSession(String source);
 
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
@@ -232,6 +256,9 @@ class LocalFallbackRepository implements LingoRepository {
   final List<PracticeProgress> _irregularProgress = [];
   final List<PracticeProgress> _grammarProgress = [];
   final List<MaiMemoStudyRecord> _maimemoSticking = [];
+  final Set<String> _maimemoParked = {};
+  final Map<String, AiWordInfo> _aiWordInfo = {};
+  final List<MaiMemoSessionSnapshot> _maimemoSessions = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -332,6 +359,15 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.maimemoSticking: [
         for (final w in _maimemoSticking) w.toJson(),
       ],
+      LocalCollection.maimemoParked: [
+        for (final vocId in _maimemoParked) {'id': vocId},
+      ],
+      LocalCollection.wordAiInfo: [
+        for (final info in _aiWordInfo.values) info.toJson(),
+      ],
+      LocalCollection.maimemoSessions: [
+        for (final s in _maimemoSessions) s.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -366,6 +402,9 @@ class LocalFallbackRepository implements LingoRepository {
     _irregularProgress.clear();
     _grammarProgress.clear();
     _maimemoSticking.clear();
+    _maimemoParked.clear();
+    _aiWordInfo.clear();
+    _maimemoSessions.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -452,6 +491,34 @@ class LocalFallbackRepository implements LingoRepository {
       MaiMemoStudyRecord.fromJson,
       _maimemoSticking,
     );
+    _maimemoParked
+      ..clear()
+      ..addAll(
+        snap
+            .rows(LocalCollection.maimemoParked)
+            .map((r) => r['id']?.toString() ?? '')
+            .where((id) => id.isNotEmpty),
+      );
+    loadRows(
+      LocalCollection.maimemoSessions,
+      MaiMemoSessionSnapshot.fromJson,
+      _maimemoSessions,
+    );
+    if (snap.collections.containsKey(LocalCollection.wordAiInfo)) {
+      try {
+        final parsed = [
+          for (final r in snap.rows(LocalCollection.wordAiInfo))
+            AiWordInfo.fromJson(r),
+        ];
+        _aiWordInfo
+          ..clear()
+          ..addEntries(
+            parsed
+                .where((i) => i.word.isNotEmpty)
+                .map((i) => MapEntry(i.word, i)),
+          );
+      } catch (_) {}
+    }
 
     _ankiDeletions
       ..clear()
@@ -890,6 +957,101 @@ class LocalFallbackRepository implements LingoRepository {
       ..addAll(deduped);
     _saveAll();
     if (changed) _notifyMutation();
+  }
+
+  @override
+  Future<Set<String>> listMaiMemoParkedVocIds() async =>
+      Set.unmodifiable(_maimemoParked);
+
+  @override
+  Future<void> setMaiMemoParked(String vocId, bool parked) async {
+    if (vocId.trim().isEmpty) return;
+    final changed = parked
+        ? _maimemoParked.add(vocId)
+        : _maimemoParked.remove(vocId);
+    if (!changed) return;
+    // Cloud-synced like the sticking list itself: parking writes a
+    // maimemo_parked record, unparking leaves a tombstone.
+    final comp = _composite(SyncEntityType.maimemoParked, vocId);
+    if (parked) {
+      _entityUpdatedAt[comp] = _nowIso();
+      _tombstones.remove(comp);
+    } else {
+      _entityUpdatedAt.remove(comp);
+      _tombstones[comp] = _nowIso();
+    }
+    _saveAll();
+    _notifyMutation();
+  }
+
+  @override
+  Future<AiWordInfo?> getAiWordInfo(String word) async =>
+      _aiWordInfo[normalizeAiWordKey(word)];
+
+  @override
+  Future<List<AiWordInfo>> listAiWordInfos() async =>
+      List.unmodifiable(_aiWordInfo.values);
+
+  @override
+  Future<void> saveAiWordInfo(AiWordInfo info) async {
+    final key = normalizeAiWordKey(info.word);
+    if (key.isEmpty) return;
+    final stored = info.word == key
+        ? info
+        : AiWordInfo(
+            word: key,
+            enrich: info.enrich,
+            mnemonics: info.mnemonics,
+            updatedAt: info.updatedAt,
+          );
+    _aiWordInfo[key] = stored;
+    final comp = _composite(SyncEntityType.wordAiInfo, key);
+    _entityUpdatedAt[comp] = stored.updatedAt.isNotEmpty
+        ? stored.updatedAt
+        : _nowIso();
+    _tombstones.remove(comp);
+    _saveAll();
+    _notifyMutation();
+  }
+
+  @override
+  Future<void> deleteAiWordInfo(String word) async {
+    final key = normalizeAiWordKey(word);
+    if (key.isEmpty || !_aiWordInfo.containsKey(key)) return;
+    _aiWordInfo.remove(key);
+    final comp = _composite(SyncEntityType.wordAiInfo, key);
+    _entityUpdatedAt.remove(comp);
+    _tombstones[comp] = _nowIso();
+    _saveAll();
+    _notifyMutation();
+  }
+
+  @override
+  Future<MaiMemoSessionSnapshot?> getMaiMemoSession(String source) async {
+    for (final s in _maimemoSessions) {
+      if (s.source == source) return s;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveMaiMemoSession(MaiMemoSessionSnapshot snapshot) async {
+    if (snapshot.source.isEmpty) return;
+    final idx = _maimemoSessions.indexWhere((s) => s.source == snapshot.source);
+    if (idx != -1) {
+      _maimemoSessions[idx] = snapshot;
+    } else {
+      _maimemoSessions.add(snapshot);
+    }
+    // Device-local only: persist without notifying mutation (no sync arm).
+    _saveAll();
+  }
+
+  @override
+  Future<void> deleteMaiMemoSession(String source) async {
+    final before = _maimemoSessions.length;
+    _maimemoSessions.removeWhere((s) => s.source == source);
+    if (_maimemoSessions.length != before) _saveAll();
   }
 
   @override
@@ -1543,6 +1705,41 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
+    for (final vocId in _maimemoParked) {
+      final comp = _composite(SyncEntityType.maimemoParked, vocId);
+      // Parked before sync existed: no timestamp yet, epoch pushes it once.
+      final ts = _entityUpdatedAt[comp] ??= '1970-01-01T00:00:00.000Z';
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.maimemoParked,
+          syncKey: vocId,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: {'vocId': vocId},
+          deviceId: devId,
+        ),
+      );
+    }
+
+    for (final info in _aiWordInfo.values) {
+      final comp = _composite(SyncEntityType.wordAiInfo, info.word);
+      final ts =
+          _entityUpdatedAt[comp] ??=
+              info.updatedAt.isNotEmpty
+                  ? info.updatedAt
+                  : '1970-01-01T00:00:00.000Z';
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.wordAiInfo,
+          syncKey: info.word,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: info.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final entry in _tombstones.entries) {
       final sep = entry.key.indexOf('|');
       if (sep <= 0) continue;
@@ -1852,6 +2049,24 @@ class LocalFallbackRepository implements LingoRepository {
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
             pulled++;
+          case SyncEntityType.maimemoParked:
+            _maimemoParked.add(item.syncKey);
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
+          case SyncEntityType.wordAiInfo:
+            final payload = {...item.payload};
+            if ((payload['word']?.toString() ?? '').isEmpty) {
+              payload['word'] = item.syncKey;
+            }
+            payload['id'] = item.syncKey;
+            final remote = AiWordInfo.fromJson(payload);
+            if (remote.word.isNotEmpty) {
+              _aiWordInfo[remote.word] = remote;
+              _entityUpdatedAt[comp] = item.clientUpdatedAt;
+              _tombstones.remove(comp);
+              pulled++;
+            }
         }
         _syncedVersions[comp] = item.clientUpdatedAt;
       }
@@ -1904,6 +2119,12 @@ class LocalFallbackRepository implements LingoRepository {
       final before = _maimemoSticking.length;
       _maimemoSticking.removeWhere((w) => w.vocId == syncKey);
       return _maimemoSticking.length < before;
+    }
+    if (type == SyncEntityType.maimemoParked) {
+      return _maimemoParked.remove(syncKey);
+    }
+    if (type == SyncEntityType.wordAiInfo) {
+      return _aiWordInfo.remove(normalizeAiWordKey(syncKey)) != null;
     }
     final localId = _findLocalIdBySyncKey(type, syncKey);
     if (localId == null) return false;

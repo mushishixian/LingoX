@@ -1,9 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
-import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
-import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -1396,30 +1394,15 @@ class _TranslationPageState extends State<TranslationPage> {
     required String direction,
   }) async {
     final qa = ensureIssueQa(issue);
-    var added = true;
-    try {
-      await widget.controller.repository.addStudyCard(
-        source: 'translation',
-        sourceLabel: sourceText,
-        category: issue.category,
-        front: qa.question,
-        back: qa.answer,
-        typingAnswer: qa.typingAnswer,
-        originalText: issue.original,
-        suggestionText: issue.suggestion,
-        tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
-        kind: inferCardKindFrom(
-          source: 'translation',
-          category: issue.category,
-          front: qa.question,
-        ),
-        originApp: 'LingoX',
-        originTitle: '翻译练习',
-        originContext: sourceText,
-      );
-    } on DuplicateStudyCardException {
-      added = false;
-    }
+    final added = await addIssueCard(
+      widget.controller.repository,
+      issue,
+      source: 'translation',
+      sourceLabel: sourceText,
+      tags: ['翻译练习', direction == 'zh2en' ? '中译英' : '英译中', issue.category.name],
+      originTitle: '翻译练习',
+      originContext: sourceText,
+    );
     _addedIssueKeys.add(_issueKey(issue));
     if (qa.question.trim().isNotEmpty) {
       _addedIssueKeys.add(qa.question.trim());

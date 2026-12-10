@@ -1,3 +1,4 @@
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/phrases/phrase_models.dart';
 import 'package:lingox/core/practice/practice_cards.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -41,32 +42,30 @@ PracticeCardDraft phraseCardDraft(PhraseItem item) {
     question = '「${item.meaningForQuiz}」用哪个短语表达？';
     answer = item.phrase;
   }
-  final front = '短语：${item.phrase}\n\n$question';
-
-  final lines = <String>['答案：$answer'];
-  if (quiz != null && quiz.explanationZh.isNotEmpty) {
-    lines.add(quiz.explanationZh);
-  }
-  lines
-    ..add('')
-    ..add(
+  return buildWordCardDraft(
+    front: '短语：${item.phrase}',
+    frontQuestion: question,
+    headerBackLines: [
+      '答案：$answer',
+      if (quiz != null && quiz.explanationZh.isNotEmpty) quiz.explanationZh,
+      '',
       item.meaningZh.isEmpty
           ? item.phrase
           : '${item.phrase} — ${item.meaningZh}',
-    );
-  if (item.meaningEn.isNotEmpty) lines.add(item.meaningEn);
-  for (final e in item.examples.take(2)) {
-    lines.add(e.zh.isEmpty ? '例：${e.en}' : '例：${e.en} — ${e.zh}');
-  }
-  if (item.forms.isNotEmpty) lines.add('形式：${item.forms.join(', ')}');
-  if (item.synonyms.isNotEmpty) lines.add('近义：${item.synonyms.join(', ')}');
-
-  return PracticeCardDraft(
-    front: front,
-    back: lines.join('\n'),
+      if (item.meaningEn.isNotEmpty) item.meaningEn,
+    ],
+    examples: [
+      for (final e in item.examples) WordCardExample(en: e.en, zh: e.zh),
+    ],
+    extraBackLines: [
+      if (item.forms.isNotEmpty) '形式：${item.forms.join(', ')}',
+      if (item.synonyms.isNotEmpty) '近义：${item.synonyms.join(', ')}',
+    ],
     typingAnswer: answer,
     tags: [phraseCardTag, '$phraseTagPrefix${item.id}'],
     kind: 'phrase',
+    source: 'manual',
+    sourceLabel: phraseCardTag,
     originContext: item.phrase,
   );
 }

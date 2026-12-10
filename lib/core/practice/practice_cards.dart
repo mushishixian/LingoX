@@ -1,29 +1,11 @@
-import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 
-/// The study card a practice module adds: front, back, typed answer and tags.
-class PracticeCardDraft {
-  final String front;
-  final String back;
-  final String typingAnswer;
-  final List<String> tags;
-
-  /// Card kind (see `kCardKinds`), set by the module that builds the draft.
-  final String kind;
-
-  /// The item the card is about (a phrase, a group title, a verb), shown as
-  /// the card's origin context.
-  final String originContext;
-
-  const PracticeCardDraft({
-    required this.front,
-    required this.back,
-    required this.typingAnswer,
-    required this.tags,
-    required this.kind,
-    this.originContext = '',
-  });
-}
+/// The study card a practice module adds. Practice drafts are
+/// [WordCardDraft]s (the shared template in `core/cards/`): modules set the
+/// front question, typing answer, tags and kind; the back is assembled by
+/// `buildWordCardDraft` like every other word card.
+typedef PracticeCardDraft = WordCardDraft;
 
 enum PracticeCardResult { added, exists }
 
@@ -48,22 +30,12 @@ Future<PracticeCardResult> addPracticeCard(
   required PracticeCardDraft draft,
   required String sourceLabel,
 }) async {
-  try {
-    await repo.addStudyCard(
-      source: 'manual',
-      sourceLabel: sourceLabel,
-      category: WritingIssueCategory.vocabulary,
-      front: draft.front,
-      back: draft.back,
-      typingAnswer: draft.typingAnswer,
-      tags: draft.tags,
-      kind: draft.kind,
-      originApp: 'LingoX',
-      originTitle: sourceLabel,
-      originContext: draft.originContext,
-    );
-    return PracticeCardResult.added;
-  } on DuplicateStudyCardException {
-    return PracticeCardResult.exists;
-  }
+  final effective = draft.copyWith(
+    sourceLabel: sourceLabel,
+    originApp: 'LingoX',
+    originTitle: sourceLabel,
+  );
+  return await addWordCard(repo, effective) == WordCardAddResult.added
+      ? PracticeCardResult.added
+      : PracticeCardResult.exists;
 }

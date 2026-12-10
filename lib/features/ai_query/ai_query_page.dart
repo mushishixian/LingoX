@@ -5,10 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
-import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -464,28 +464,25 @@ class _AiQueryPageState extends State<AiQueryPage> {
       final hit = _lookupDict(record.question);
       front = hit?.entry.word ?? record.question.trim();
     }
-    try {
-      await widget.controller.repository.addStudyCard(
-        source: 'query',
-        sourceLabel: _sourceLabelFor(record.question),
-        category: defaultCategoryForAiQueryMode(record.modeId),
-        front: front,
-        back: [
-          record.answer,
-          _mnemonicsText(record.mnemonics),
-        ].where((part) => part.isNotEmpty).join('\n\n'),
-        originalText: record.question,
-        tags: ['AI查询', record.modeName],
-        kind: inferCardKindFrom(
-          source: 'query',
-          category: defaultCategoryForAiQueryMode(record.modeId),
-          front: front,
-        ),
-        originApp: 'LingoX',
-        originTitle: 'AI查询',
-        originContext: record.question,
-      );
-    } on DuplicateStudyCardException {
+    final category = defaultCategoryForAiQueryMode(record.modeId);
+    final draft = WordCardDraft(
+      front: front,
+      back: [
+        record.answer,
+        _mnemonicsText(record.mnemonics),
+      ].where((part) => part.isNotEmpty).join('\n\n'),
+      source: 'query',
+      sourceLabel: _sourceLabelFor(record.question),
+      category: category,
+      kind: inferCardKindFrom(source: 'query', category: category, front: front),
+      tags: ['AI查询', record.modeName],
+      originalText: record.question,
+      originApp: 'LingoX',
+      originTitle: 'AI查询',
+      originContext: record.question,
+    );
+    if (await addWordCard(widget.controller.repository, draft) ==
+        WordCardAddResult.exists) {
       await _persistRecord(record.copyWith(wholeAdded: true));
       if (!mounted) return;
       showFToast(context: context, title: const Text('卡片已存在'));
@@ -509,27 +506,27 @@ class _AiQueryPageState extends State<AiQueryPage> {
     for (final entry in drafts.entries) {
       if (added.contains(entry.key)) continue;
       final card = record.cards[entry.key];
-      try {
-        await repo.addStudyCard(
+      final draft = WordCardDraft(
+        front: entry.value.front,
+        back: entry.value.back,
+        source: 'query',
+        sourceLabel: _sourceLabelFor(record.question),
+        category: card.category,
+        typingAnswer: card.typingAnswer,
+        kind: inferCardKindFrom(
           source: 'query',
-          sourceLabel: _sourceLabelFor(record.question),
           category: card.category,
           front: entry.value.front,
-          back: entry.value.back,
-          typingAnswer: card.typingAnswer,
-          originalText: record.question,
-          tags: ['AI查询', record.modeName, card.category.name],
-          kind: inferCardKindFrom(
-            source: 'query',
-            category: card.category,
-            front: entry.value.front,
-          ),
-          originApp: 'LingoX',
-          originTitle: 'AI查询',
-          originContext: record.question,
-        );
+        ),
+        tags: ['AI查询', record.modeName, card.category.name],
+        originalText: record.question,
+        originApp: 'LingoX',
+        originTitle: 'AI查询',
+        originContext: record.question,
+      );
+      if (await addWordCard(repo, draft) == WordCardAddResult.added) {
         newCount++;
-      } on DuplicateStudyCardException {
+      } else {
         skipped++;
       }
       added.add(entry.key);
@@ -728,7 +725,11 @@ class _AiQueryPageState extends State<AiQueryPage> {
         if (_loading) ...[
           const SizedBox(height: 12),
           if (_pendingDict != null) ...[
-            _DictCard(lookup: _pendingDict!),
+            _DictCard(
+              lookup: _pendingDict!,
+              detailOrder: widget.controller.settings.wordDetailOrder,
+              hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
+            ),
             const SizedBox(height: 12),
           ],
           _StreamingQueryCard(
@@ -752,7 +753,12 @@ class _AiQueryPageState extends State<AiQueryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _DictForQuestion(question: current.question),
+                _DictForQuestion(
+                  question: current.question,
+                  detailOrder: widget.controller.settings.wordDetailOrder,
+                  hiddenBlocks:
+                      widget.controller.settings.wordDetailHiddenBlocks,
+                ),
                 _ResultCard(
                   record: current,
                   dictOnly: _isDictOnly(current),

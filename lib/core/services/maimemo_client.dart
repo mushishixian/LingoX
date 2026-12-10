@@ -119,6 +119,24 @@ class MaiMemoClient {
     return (decoded['data'] as Map<String, dynamic>?) ?? <String, dynamic>{};
   }
 
+  /// Today's planned study quota (`finished`/`total`). The daily review/new
+  /// cap in 墨墨 settings drives `total`; the due pool from [getTodayItems]
+  /// can be much larger (the overflow rolls to later days).
+  Future<MaiMemoStudyProgress> getStudyProgress(AppSettings settings) async {
+    final data = await _request(
+      settings,
+      'POST',
+      '/open/api/v1/memo/study/get_study_progress',
+      body: {},
+    );
+    final p = data['progress'] as Map<String, dynamic>? ?? {};
+    return MaiMemoStudyProgress(
+      finished: (p['finished'] as num?)?.toInt() ?? 0,
+      total: (p['total'] as num?)?.toInt() ?? 0,
+      studyTimeMs: (p['study_time'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   Future<MaiMemoTestResult> testConnection(AppSettings settings) async {
     if (settings.maimemoToken.trim().isEmpty) {
       return const MaiMemoTestResult(
@@ -129,19 +147,8 @@ class MaiMemoClient {
     }
     final sw = Stopwatch()..start();
     try {
-      final data = await _request(
-        settings,
-        'POST',
-        '/open/api/v1/memo/study/get_study_progress',
-        body: {},
-      );
+      final progress = await getStudyProgress(settings);
       sw.stop();
-      final p = data['progress'] as Map<String, dynamic>? ?? {};
-      final progress = MaiMemoStudyProgress(
-        finished: (p['finished'] as num?)?.toInt() ?? 0,
-        total: (p['total'] as num?)?.toInt() ?? 0,
-        studyTimeMs: (p['study_time'] as num?)?.toInt() ?? 0,
-      );
       return MaiMemoTestResult(
         ok: true,
         latencyMs: sw.elapsedMilliseconds,
@@ -159,6 +166,10 @@ class MaiMemoClient {
     }
   }
 
+  /// All words due today (the due pool, in 墨墨 queue order). This can far
+  /// exceed today's planned quota ([getStudyProgress] `total`, driven by the
+  /// daily cap in settings); callers wanting today's plan take the first
+  /// `total` items.
   Future<List<MaiMemoTodayItem>> getTodayItems(
     AppSettings settings, {
     int limit = 20,
@@ -568,13 +579,7 @@ class MaiMemoClient {
     AppSettings settings, {
     DateTime? now,
   }) async {
-    final progressData = await _request(
-      settings,
-      'POST',
-      '/open/api/v1/memo/study/get_study_progress',
-      body: {},
-    );
-    final p = progressData['progress'] as Map<String, dynamic>? ?? {};
+    final progress = await getStudyProgress(settings);
 
     final today = _beijingDay(now ?? DateTime.now());
     final tomorrow = today.add(const Duration(days: 1));
@@ -595,8 +600,8 @@ class MaiMemoClient {
     });
 
     return MaiMemoPlanSummary(
-      todayFinished: (p['finished'] as num?)?.toInt() ?? 0,
-      todayTotal: (p['total'] as num?)?.toInt() ?? 0,
+      todayFinished: progress.finished,
+      todayTotal: progress.total,
       dueTomorrow: dueTomorrow,
       dueNext7Days: dueNext7Days,
       planTotal: planTotal,
