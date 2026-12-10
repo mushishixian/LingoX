@@ -37,6 +37,12 @@ String? maimemoResponseLabel(String? response) => switch (response) {
 
 const kMaiMemoMistakeTag = '墨墨错词';
 
+/// Source marking for cards created by practicing a 墨墨 word in the
+/// 墨墨单词/墨墨顽固词 review (as opposed to the mistake-collection flow
+/// above): sourceLabel/tags keep the origin clear in the card list.
+const kMaiMemoPracticeTag = '墨墨背词';
+const kMaiMemoPracticeSourceLabel = '墨墨背词';
+
 /// Adds one word card per word: looked up in [dict] (`dict.lookup(word)`, a
 /// `DictLookup?`) and built with the shared word-card template
 /// (`buildWordCardDraft` with `source: 'maimemo'`, `sourceLabel: '墨墨错词'`

@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
+import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/confusable_models.dart';
 import 'package:lingox/core/practice/practice_progress.dart';
 import 'package:lingox/core/models/models.dart';
@@ -104,6 +105,12 @@ abstract class LingoRepository {
 
   /// Deletes a word's AI info locally and syncs the deletion (tombstone).
   Future<void> deleteAiWordInfo(String word);
+
+  // MaiMemo practice session snapshots — device-local only (never synced):
+  // an unfinished review round resumes after an app restart.
+  Future<MaiMemoSessionSnapshot?> getMaiMemoSession(String source);
+  Future<void> saveMaiMemoSession(MaiMemoSessionSnapshot snapshot);
+  Future<void> deleteMaiMemoSession(String source);
 
   // Vocabulary (MaiMemo-style SRS)
   Future<List<VocabWord>> getTodayVocabQueue({int limit = 20});
@@ -251,6 +258,7 @@ class LocalFallbackRepository implements LingoRepository {
   final List<MaiMemoStudyRecord> _maimemoSticking = [];
   final Set<String> _maimemoParked = {};
   final Map<String, AiWordInfo> _aiWordInfo = {};
+  final List<MaiMemoSessionSnapshot> _maimemoSessions = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
   AppSettings _settings = const AppSettings();
@@ -357,6 +365,9 @@ class LocalFallbackRepository implements LingoRepository {
       LocalCollection.wordAiInfo: [
         for (final info in _aiWordInfo.values) info.toJson(),
       ],
+      LocalCollection.maimemoSessions: [
+        for (final s in _maimemoSessions) s.toJson(),
+      ],
     },
     ankiDeletions: _ankiDeletions,
     deviceId: _ensureDeviceId(),
@@ -393,6 +404,7 @@ class LocalFallbackRepository implements LingoRepository {
     _maimemoSticking.clear();
     _maimemoParked.clear();
     _aiWordInfo.clear();
+    _maimemoSessions.clear();
     _reviewedTodayIds.clear();
     _ankiDeletions.clear();
     _settings = const AppSettings();
@@ -487,6 +499,11 @@ class LocalFallbackRepository implements LingoRepository {
             .map((r) => r['id']?.toString() ?? '')
             .where((id) => id.isNotEmpty),
       );
+    loadRows(
+      LocalCollection.maimemoSessions,
+      MaiMemoSessionSnapshot.fromJson,
+      _maimemoSessions,
+    );
     if (snap.collections.containsKey(LocalCollection.wordAiInfo)) {
       try {
         final parsed = [
@@ -1007,6 +1024,34 @@ class LocalFallbackRepository implements LingoRepository {
     _tombstones[comp] = _nowIso();
     _saveAll();
     _notifyMutation();
+  }
+
+  @override
+  Future<MaiMemoSessionSnapshot?> getMaiMemoSession(String source) async {
+    for (final s in _maimemoSessions) {
+      if (s.source == source) return s;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> saveMaiMemoSession(MaiMemoSessionSnapshot snapshot) async {
+    if (snapshot.source.isEmpty) return;
+    final idx = _maimemoSessions.indexWhere((s) => s.source == snapshot.source);
+    if (idx != -1) {
+      _maimemoSessions[idx] = snapshot;
+    } else {
+      _maimemoSessions.add(snapshot);
+    }
+    // Device-local only: persist without notifying mutation (no sync arm).
+    _saveAll();
+  }
+
+  @override
+  Future<void> deleteMaiMemoSession(String source) async {
+    final before = _maimemoSessions.length;
+    _maimemoSessions.removeWhere((s) => s.source == source);
+    if (_maimemoSessions.length != before) _saveAll();
   }
 
   @override

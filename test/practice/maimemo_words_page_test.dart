@@ -54,6 +54,7 @@ class _FakeAiClient extends AiClient {
     required AppSettings settings,
     required String word,
     required String meaningZh,
+    List<String> confusables = const [],
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
   }) async => const AiMnemonicResult(
@@ -249,6 +250,39 @@ void main() {
     await _tapText(tester, '重练没掌握的（1）');
     expect(find.text('abandon'), findsOneWidget);
     expect(find.text('显示释义'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unfinished round resumes after leaving and re-entering', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    final items = [
+      _item('alpha', null, 0, isFinished: false),
+      _item('beta', null, 1, isFinished: false),
+      _item('gamma', null, 2, isFinished: false),
+    ];
+    await _pumpPage(tester, items: items, repository: repository);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    expect(find.textContaining('已完成 1 / 3'), findsOneWidget);
+
+    // Leave the page entirely (back to the hub), then re-enter it: the
+    // persisted snapshot should resume at 1/3, not restart from zero.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await _pumpPage(tester, items: items, repository: repository);
+
+    expect(find.textContaining('已完成 1 / 3'), findsOneWidget);
+
+    // Even with the snapshot gone, today's card review log (written by the
+    // rating above) rebuilds the round at 1/3 on the next entry.
+    await repository.deleteMaiMemoSession('today');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await _pumpPage(tester, items: items, repository: repository);
+    expect(find.textContaining('已完成 1 / 3'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -460,7 +494,9 @@ void main() {
     await _tapText(tester, 'AI 完善');
     expect(find.text('AI 生成'), findsWidgets);
     expect(find.text('n. 旗袍'), findsOneWidget);
-    expect(find.text('She wore a cheongsam.'), findsOneWidget);
+    // Example sentences render token-by-token (hover words), so the whole
+    // sentence is not a single Text widget anymore.
+    expect(find.textContaining('wore'), findsOneWidget);
 
     // AI助记 is a separate action with its own stored list.
     await _tapText(tester, 'AI 助记');

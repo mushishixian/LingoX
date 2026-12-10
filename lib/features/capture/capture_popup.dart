@@ -468,6 +468,7 @@ class _CapturePopupState extends State<CapturePopup> {
         settings: widget.settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
+        confusables: dictConfusableWords(lookup.entry),
       );
       if (!mounted) return;
       final mnemonic = result.mnemonic.trim();

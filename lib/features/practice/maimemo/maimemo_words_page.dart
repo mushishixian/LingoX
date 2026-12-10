@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -7,7 +8,10 @@ import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/srs/fsrs.dart';
+import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
@@ -24,8 +28,11 @@ enum MaiMemoWordSource { today, sticking }
 /// The 墨墨单词 / 墨墨顽固词 page: a 复习 flashcard tab and a 列表 tab over one
 /// word list. The review tab offers 看词想义 and 听音默写 modes with
 /// four-grade self rating (忘记/模糊/认识/熟知) and spaced in-round
-/// requeueing of weak words (see [MaiMemoReviewSession]). Reviewing here
-/// is session-only; 墨墨 keeps the real schedule.
+/// requeueing of weak words (see [MaiMemoReviewSession]). Each rating also
+/// records into the word's study card (created on first practice, labelled
+/// 墨墨背词） so MaiMemo practice shares the cards' FSRS state, and the
+/// in-round session is snapshotted locally so an unfinished round resumes
+/// after a restart. The daily queue itself always comes from 墨墨.
 class MaiMemoWordsPage extends StatefulWidget {
   const MaiMemoWordsPage({
     super.key,
@@ -402,6 +409,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         settings: settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
+        confusables: lookup == null
+            ? const []
+            : dictConfusableWords(lookup.entry),
       );
       if (!mounted) return;
       final mnemonic = result.mnemonic.trim();
@@ -547,6 +557,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       try {
         aiInfos = await widget.controller.repository.listAiWordInfos();
       } catch (_) {}
+      MaiMemoSessionSnapshot? savedSession;
+      try {
+        savedSession = await widget.controller.repository.getMaiMemoSession(
+          _isToday ? 'today' : 'sticking',
+        );
+      } catch (_) {}
+      final localVisible = _visibleFromLoaded(words, parked);
+      var restored = _restorableSession(localVisible, savedSession);
+      final fromSnapshot = restored != null;
+      restored ??= await _sessionFromCardLogs(localVisible);
       var stickingKeys = const <String>{};
       if (_isToday) {
         try {
@@ -566,7 +586,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _aiInfoByWord = {for (final i in aiInfos) i.word: i};
         if (_isToday) _stickingKeys = stickingKeys;
         if (!_isToday) _parked = Set.of(parked);
-        _startSession(_visibleWords);
+        if (restored != null) {
+          _session = restored;
+          if (fromSnapshot) _dictation = savedSession!.dictation;
+          _resetCardTransient();
+        } else {
+          _startSession(_visibleWords);
+        }
         _loading = false;
         _refreshing = false;
         _error = null;
@@ -644,6 +670,176 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   void _startSession(List<MaiMemoWordEntry> words) {
     _session = MaiMemoReviewSession(words);
     _resetCardTransient();
+    unawaited(
+      widget.controller.repository
+          .deleteMaiMemoSession(_isToday ? 'today' : 'sticking')
+          .catchError((Object e) {
+            debugPrint('[maimemo] session clear failed: $e');
+          }),
+    );
+  }
+
+  MaiMemoReviewSession? _restorableSession(
+    List<MaiMemoWordEntry> words,
+    MaiMemoSessionSnapshot? snap,
+  ) {
+    if (snap == null) return null;
+    if (_isToday && snap.dayKey != _studyDayKey()) return null;
+    final byKey = <String, MaiMemoWordEntry>{
+      for (final w in words) w.parkKey: w,
+    };
+    // Legacy snapshots (saved before session keys unified on parkKey) kept
+    // finished/latest/repeats under lower-cased spellings; translate them.
+    final parkKeyBySpelling = {
+      for (final w in words) w.spelling.trim().toLowerCase(): w.parkKey,
+    };
+    String normKey(String k) =>
+        byKey.containsKey(k) ? k : (parkKeyBySpelling[k] ?? k);
+    final queueKeys = [for (final k in snap.queueKeys) normKey(k)];
+    final finishedKeys = [for (final k in snap.finishedKeys) normKey(k)];
+    final snapKeys = {...queueKeys, ...finishedKeys};
+    if (snapKeys.length != byKey.length ||
+        !snapKeys.containsAll(byKey.keys)) {
+      return null;
+    }
+    final queue = [
+      for (final k in queueKeys)
+        if (byKey[k] != null) byKey[k]!,
+    ];
+    final latest = <String, MaiMemoRating>{
+      for (final e in snap.latestRatings.entries)
+        if (byKey.containsKey(normKey(e.key)) &&
+            MaiMemoRating.fromResponseCode(e.value) != null)
+          normKey(e.key): MaiMemoRating.fromResponseCode(e.value)!,
+    };
+    final repeats = {
+      for (final e in snap.repeats.entries)
+        if (byKey.containsKey(normKey(e.key))) normKey(e.key): e.value,
+    };
+    final finished = {
+      for (final k in finishedKeys)
+        if (byKey.containsKey(k)) k,
+    };
+    return MaiMemoReviewSession.restored(
+      queue,
+      total: words.length,
+      latest: latest,
+      repeats: repeats,
+      finished: finished,
+    );
+  }
+
+  /// Visible words for a freshly loaded list + parked set (the _load-time
+  /// twin of [_visibleWords], computed before state is assigned).
+  List<MaiMemoWordEntry> _visibleFromLoaded(
+    List<MaiMemoWordEntry> all,
+    Set<String> parkedSet,
+  ) {
+    if (_isToday) {
+      return [
+        for (final w in all)
+          if (_todayFilter == 0 ||
+              (_todayFilter == 1 ? !w.isFinished : _isWeakWord(w)))
+            w,
+      ];
+    }
+    return [
+      for (final w in all)
+        if (_triage == 2
+            ? parkedSet.contains(w.parkKey)
+            : !parkedSet.contains(w.parkKey) &&
+                  (_triage == 0 || _isWeakWord(w)))
+          w,
+    ];
+  }
+
+  /// Rebuilds today's round from card review logs when no usable snapshot
+  /// exists (e.g. a legacy snapshot was discarded): words rated in LingoX
+  /// today — MaiMemo practice and card review write the same shared card
+  /// logs — count as already practiced today.
+  Future<MaiMemoReviewSession?> _sessionFromCardLogs(
+    List<MaiMemoWordEntry> visible,
+  ) async {
+    if (visible.isEmpty) return null;
+    final day = SrsDay.of(
+      DateTime.now(),
+      widget.controller.settings.srsDayStartHour,
+    );
+    final repo = widget.controller.repository;
+    final latest = <String, MaiMemoRating>{};
+    final repeats = <String, int>{};
+    final finished = <String>{};
+    final queue = <MaiMemoWordEntry>[];
+    try {
+      for (final w in visible) {
+        final card = await repo.findStudyCardByFront(w.spelling);
+        final logs = [
+          for (final l in card?.reviewLogs ?? const <CardReviewLog>[])
+            if (day.contains(l.reviewedAt)) l,
+        ]..sort((a, b) => a.reviewedAt.compareTo(b.reviewedAt));
+        if (logs.isEmpty) {
+          queue.add(w);
+          continue;
+        }
+        final rating = switch (logs.last.rating) {
+          CardRating.again => MaiMemoRating.forget,
+          CardRating.hard => MaiMemoRating.vague,
+          CardRating.good => MaiMemoRating.familiar,
+          CardRating.easy => MaiMemoRating.wellFamiliar,
+        };
+        latest[w.parkKey] = rating;
+        if (rating.isWeak && logs.length <= rating.maxRepeats) {
+          repeats[w.parkKey] = logs.length - 1;
+          queue.add(w);
+        } else {
+          finished.add(w.parkKey);
+        }
+      }
+    } catch (_) {
+      return null;
+    }
+    if (latest.isEmpty) return null;
+    return MaiMemoReviewSession.restored(
+      queue,
+      total: visible.length,
+      latest: latest,
+      repeats: repeats,
+      finished: finished,
+    );
+  }
+
+  /// Today's study-day key (FSRS day boundary from settings).
+  String _studyDayKey() => SrsDay.of(
+    DateTime.now(),
+    widget.controller.settings.srsDayStartHour,
+  ).start.toIso8601String();
+
+  /// Persists the current in-round session (device-local) so an unfinished
+  /// round resumes after an app restart.
+  void _saveSessionSnapshot() {
+    final session = _session;
+    if (session == null) return;
+    final snapshot = MaiMemoSessionSnapshot(
+      source: _isToday ? 'today' : 'sticking',
+      dayKey: _isToday ? _studyDayKey() : '',
+      queueKeys: [for (final w in session.queue) w.parkKey],
+      latestRatings: {
+        for (final e in session.latestRatings.entries)
+          e.key: e.value.responseCode,
+      },
+      repeats: session.repeats,
+      finishedKeys: session.finishedKeys.toList(),
+      total: session.total,
+      dictation: _dictation,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    unawaited(
+      widget.controller.repository
+          .saveMaiMemoSession(snapshot)
+          .catchError((Object e) {
+            debugPrint('[maimemo] session save failed: $e');
+          }),
+    );
   }
 
   Future<void> _syncSticking() async {
@@ -670,27 +866,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
-  /// Adds [word] as a card and returns the toast title for the outcome.
-  /// When the offline dictionary misses the word, the stored AI完善 info
-  /// (generated on the spot when absent) provides the meaning and example.
-  Future<String> _addWordCard(String word) async {
-    final dict = await _ensureDict();
-    if (dict.lookup(word) != null) {
-      final result = await addMaiMemoMistakeCards(
-        widget.controller.repository,
-        dict,
-        [word],
-      );
-      widget.controller.notifyCardsChanged();
-      if (result.added > 0) return '已加入卡片';
-      if (result.skipped > 0) return '卡片已存在';
-      return '词典未收录';
-    }
-    if ((_aiInfoFor(word)?.enrich.isEmpty ?? true)) {
-      await _runAiEnrich(word, null, silent: true);
-    }
+  /// Card draft built from the stored AI info for a dictionary-miss word
+  /// (first AI sense as meaning, AI examples), or null when no AI senses
+  /// are stored. Shared by manual add and practice recording.
+  WordCardDraft? _aiInfoDraft(
+    String word, {
+    String sourceLabel = '墨墨错词',
+    List<String> tags = const [kMaiMemoMistakeTag],
+  }) {
     final enrich = _aiInfoFor(word)?.enrich ?? const {};
-    if (enrich.isEmpty) return '词典未收录';
+    if (enrich.isEmpty) return null;
     String? firstMeaning;
     final senses = enrich['senses'];
     if (senses is List) {
@@ -715,14 +900,37 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
       }
     }
-    final draft = buildWordCardDraft(
+    return buildWordCardDraft(
       front: word,
       fallbackMeaning: firstMeaning,
       examples: examples,
       source: 'maimemo',
-      sourceLabel: '墨墨错词',
-      tags: const [kMaiMemoMistakeTag],
+      sourceLabel: sourceLabel,
+      tags: tags,
     );
+  }
+
+  /// Adds [word] as a card and returns the toast title for the outcome.
+  /// When the offline dictionary misses the word, the stored AI完善 info
+  /// (generated on the spot when absent) provides the meaning and example.
+  Future<String> _addWordCard(String word) async {
+    final dict = await _ensureDict();
+    if (dict.lookup(word) != null) {
+      final result = await addMaiMemoMistakeCards(
+        widget.controller.repository,
+        dict,
+        [word],
+      );
+      widget.controller.notifyCardsChanged();
+      if (result.added > 0) return '已加入卡片';
+      if (result.skipped > 0) return '卡片已存在';
+      return '词典未收录';
+    }
+    if ((_aiInfoFor(word)?.enrich.isEmpty ?? true)) {
+      await _runAiEnrich(word, null, silent: true);
+    }
+    final draft = _aiInfoDraft(word);
+    if (draft == null) return '词典未收录';
     final added = await addWordCard(widget.controller.repository, draft);
     widget.controller.notifyCardsChanged();
     return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
@@ -757,15 +965,80 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   /// Rates the current word (only once its answer is showing) and advances
-  /// the round; weak ratings requeue the word a few cards later.
+  /// the round; weak ratings requeue the word a few cards later. The rating
+  /// also lands in the word's study card FSRS (see [_recordPractice]) and
+  /// the round snapshot is persisted for resume.
   void _rate(MaiMemoRating rating) {
     final session = _session;
-    if (session?.current == null) return;
+    final rated = session?.current;
+    if (rated == null) return;
     if (_dictation ? !_spellChecked : !_revealed) return;
     setState(() {
       session!.rate(rating);
       _resetCardTransient();
     });
+    unawaited(_recordPractice(rated, rating));
+    _saveSessionSnapshot();
+  }
+
+  /// Records one practice rating into the shared card FSRS: finds the
+  /// word's card (front match), creating it labelled with the 墨墨背词
+  /// source when missing, then advances its schedule with the mapped
+  /// rating. Fire-and-forget from [_rate]; failures only log.
+  Future<void> _recordPractice(
+    MaiMemoWordEntry word,
+    MaiMemoRating rating,
+  ) async {
+    try {
+      final repo = widget.controller.repository;
+      var card = await repo.findStudyCardByFront(word.spelling);
+      if (card == null) {
+        final dict = _dict ?? await _ensureDict();
+        final lookup = dict.lookup(word.spelling);
+        final draft = lookup != null
+            ? buildWordCardDraft(
+                front: lookup.entry.word,
+                dict: lookup,
+                source: 'maimemo',
+                sourceLabel: kMaiMemoPracticeSourceLabel,
+                tags: const [kMaiMemoPracticeTag],
+              )
+            : _aiInfoDraft(
+                word.spelling,
+                sourceLabel: kMaiMemoPracticeSourceLabel,
+                tags: const [kMaiMemoPracticeTag],
+              );
+        if (draft == null) return;
+        await addWordCard(repo, draft);
+        card = await repo.findStudyCardByFront(word.spelling);
+        if (card == null) return;
+      }
+      final cardRating = switch (rating) {
+        MaiMemoRating.forget => CardRating.again,
+        MaiMemoRating.vague => CardRating.hard,
+        MaiMemoRating.familiar => CardRating.good,
+        MaiMemoRating.wellFamiliar => CardRating.easy,
+      };
+      final now = DateTime.now();
+      final result = FsrsScheduler(
+        FsrsConfig.fromSettings(widget.controller.settings),
+      ).review(card.srs, cardRating, now);
+      await repo.saveCardReview(
+        card.id,
+        schedule: result.schedule,
+        log: CardReviewLog(
+          id: 'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}',
+          rating: cardRating,
+          stateBefore: card.srs?.state ?? CardSrsState.newCard,
+          reviewedAt: now.toUtc(),
+          elapsedDays: result.elapsedDays,
+          scheduledSeconds: result.interval.inSeconds,
+        ),
+      );
+      widget.controller.notifyCardsChanged();
+    } catch (e) {
+      debugPrint('[maimemo] practice record failed: $e');
+    }
   }
 
   void _checkSpelling(MaiMemoWordEntry word) {
@@ -784,6 +1057,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _dictation = value;
       _resetCardTransient();
     });
+    _saveSessionSnapshot();
   }
 
   void _retryWeak() {

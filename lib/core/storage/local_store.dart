@@ -22,6 +22,7 @@ abstract final class LocalCollection {
   static const maimemoSticking = 'maimemo_sticking';
   static const maimemoParked = 'maimemo_parked';
   static const wordAiInfo = 'word_ai_info';
+  static const maimemoSessions = 'maimemo_sessions';
 
   static const all = <String>[
     sessions,
@@ -38,6 +39,7 @@ abstract final class LocalCollection {
     maimemoSticking,
     maimemoParked,
     wordAiInfo,
+    maimemoSessions,
   ];
 
   /// The kv key the JSON file (and web localStorage) stores a collection under.

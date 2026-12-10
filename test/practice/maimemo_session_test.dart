@@ -59,10 +59,10 @@ void main() {
 
     test('familiar rating leaves the round immediately', () {
       final session = MaiMemoReviewSession([_w('a'), _w('b')]);
-      final first = session.current!.spelling;
+      final first = session.current!;
       session.rate(MaiMemoRating.familiar);
-      expect(session.current!.spelling, isNot(first));
-      expect(session.ratingOf(first), MaiMemoRating.familiar);
+      expect(session.current!.spelling, isNot(first.spelling));
+      expect(session.ratingOfEntry(first), MaiMemoRating.familiar);
       expect(session.countOf(MaiMemoRating.familiar), 1);
     });
 
@@ -70,20 +70,20 @@ void main() {
       final session = MaiMemoReviewSession([
         for (var i = 0; i < 5; i++) _w('w$i'),
       ], random: Random(3));
-      final first = session.current!.spelling;
+      final first = session.current!;
       session.rate(MaiMemoRating.forget);
-      expect(session.current!.spelling, isNot(first));
-      expect(session.ratingOf(first), MaiMemoRating.forget);
+      expect(session.current!.spelling, isNot(first.spelling));
+      expect(session.ratingOfEntry(first), MaiMemoRating.forget);
       expect(session.completedDistinct, 0);
       // Walk the queue with familiar ratings until the word returns.
       var seen = 0;
       while (session.current != null && seen < 10) {
         final cur = session.current!.spelling;
-        if (cur == first) break;
+        if (cur == first.spelling) break;
         seen++;
         session.rate(MaiMemoRating.familiar);
       }
-      expect(session.current!.spelling, first);
+      expect(session.current!.spelling, first.spelling);
       expect(seen, 3, reason: 'three other cards in between');
       expect(session.repeatsOfCurrent, 1);
     });

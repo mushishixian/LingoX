@@ -1110,10 +1110,15 @@ class AiClient {
     required AppSettings settings,
     required String word,
     required String meaningZh,
+    List<String> confusables = const [],
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
   }) async {
     final emitter = AiUpdateEmitter(onUpdate, textKey: 'mnemonic');
+    final confusableList = [
+      for (final c in confusables)
+        if (c.trim().isNotEmpty) c.trim(),
+    ];
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1123,11 +1128,24 @@ class AiClient {
         {
           'role': 'system',
           'content':
-              'Create a concise Chinese memory hook (词根词缀/谐音/场景联想) and one practical bilingual example '
-              'for the given English word. Respond ONLY in JSON: '
-              '{"mnemonic": "...", "example_en": "...", "example_zh": "..."}',
+              '为给定英文单词生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
+              '（example_en/example_zh 用目标词造句；策略1时就用那句对比句）。'
+              '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
+              '策略优先级（从高到低选一条，不要混用）：\n'
+              '1. 易混词组句：若该词有易混词（用户消息给出「已知易混词」时用它；没给出可用你熟知的常用易混词，但不要编造不存在的词），'
+              '把本词与易混词放进同一个句子里，用语境对比各自含义，让句子本身帮学习者区分（如一句话里同时出现本词和易混词、含义对照鲜明），'
+              'mnemonic 写清这句和区别。能成立时必须选这条。\n'
+              '2. 词根词缀拆解或具体场景联想：拆词根/前缀/后缀讲组合，或把词义编进具体生活画面、故事。\n'
+              '3. 谐音法：只是最后兜底。仅当既没有可用易混词组句、也没有词根或场景关联时，才用中文谐音编口诀。'
+              '不要默认用谐音。\n'
+              'mnemonic 开头用【】标注所用策略：【易混词组句】【词根拆解】【场景联想】【谐音】，谐音仅在兜底时标注。',
         },
-        {'role': 'user', 'content': 'Word: $word\nMeaning: $meaningZh'},
+        {
+          'role': 'user',
+          'content':
+              'Word: $word\nMeaning: $meaningZh'
+              '${confusableList.isEmpty ? '' : '\n已知易混词：${confusableList.join('、')}' }',
+        },
       ],
     );
 

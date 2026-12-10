@@ -45,8 +45,8 @@ void main() {
       final stamp = fetchedAt.toUtc().toIso8601String();
       final path = '${tmp.path}/lingox.db';
       final store = SqliteLocalStore.open(path)..ensureSchema();
-      expect(kLocalDbSchemaVersion, 8);
-      expect(store.schemaVersion, 8);
+      expect(kLocalDbSchemaVersion, 9);
+      expect(store.schemaVersion, 9);
       final repo = LocalFallbackRepository(store: store);
       await repo.init();
       await repo.replaceMaiMemoStickingWords([

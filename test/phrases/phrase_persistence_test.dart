@@ -58,7 +58,7 @@ void main() {
 
       final reopened = SqliteLocalStore.open(path)..ensureSchema();
       expect(reopened.schemaVersion, kLocalDbSchemaVersion);
-      expect(kLocalDbSchemaVersion, 8);
+      expect(kLocalDbSchemaVersion, 9);
       final repo2 = LocalFallbackRepository(store: reopened);
       await repo2.init();
       final rows = await repo2.listPhraseProgress();
@@ -85,7 +85,7 @@ void main() {
     final opened = openLocalStorage();
     expect(opened.warning, isNull);
     final store = opened.store as SqliteLocalStore;
-    expect(store.schemaVersion, 8);
+    expect(store.schemaVersion, 9);
     final repo = LocalFallbackRepository(store: store);
     await repo.init();
     await repo.savePhraseProgress(_progress('look-after'));

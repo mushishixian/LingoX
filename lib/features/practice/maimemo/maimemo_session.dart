@@ -96,21 +96,38 @@ enum MaiMemoRating {
 class MaiMemoReviewSession {
   MaiMemoReviewSession(List<MaiMemoWordEntry> words, {Random? random})
     : _total = words.length,
-      _queue = _grouped(words, random ?? Random());
+      _queue = _grouped(words, random ?? Random()),
+      _latest = {},
+      _repeats = {},
+      _finished = {};
+
+  /// A session resumed from a persisted snapshot: [queue] is the remaining
+  /// words in their saved order; [total] is the round's distinct word count.
+  MaiMemoReviewSession.restored(
+    List<MaiMemoWordEntry> queue, {
+    required int total,
+    Map<String, MaiMemoRating> latest = const {},
+    Map<String, int> repeats = const {},
+    Set<String> finished = const {},
+  }) : _total = total,
+       _queue = List.of(queue),
+       _latest = Map.of(latest),
+       _repeats = Map.of(repeats),
+       _finished = Set.of(finished);
 
   final int _total;
   final List<MaiMemoWordEntry> _queue;
 
-  /// Latest rating per word (lower-cased spelling).
-  final Map<String, MaiMemoRating> _latest = {};
+  /// Latest rating per park key.
+  final Map<String, MaiMemoRating> _latest;
 
   /// How many times each word has been requeued so far.
-  final Map<String, int> _repeats = {};
+  final Map<String, int> _repeats;
 
   /// Words that left the round for good (rated familiar+, or repeats spent).
-  final Set<String> _finished = {};
+  final Set<String> _finished;
 
-  static String _key(String spelling) => spelling.trim().toLowerCase();
+  static String _key(MaiMemoWordEntry word) => word.parkKey;
 
   /// Session rank: today's unfinished due words first (bucket 0), then
   /// forget-first by the pulled 墨墨 response, unknown responses last.
@@ -156,9 +173,21 @@ class MaiMemoReviewSession {
 
   /// Extra exposures already granted to the current word (0 on first sight).
   int get repeatsOfCurrent =>
-      current == null ? 0 : (_repeats[_key(current!.spelling)] ?? 0);
+      current == null ? 0 : (_repeats[_key(current!)] ?? 0);
 
-  MaiMemoRating? ratingOf(String spelling) => _latest[_key(spelling)];
+  MaiMemoRating? ratingOfEntry(MaiMemoWordEntry word) => _latest[_key(word)];
+
+  /// Remaining queue in order (for persistence snapshots).
+  List<MaiMemoWordEntry> get queue => List.unmodifiable(_queue);
+
+  /// Latest rating per park key (for persistence snapshots).
+  Map<String, MaiMemoRating> get latestRatings => Map.unmodifiable(_latest);
+
+  /// Requeues granted per park key (for persistence snapshots).
+  Map<String, int> get repeats => Map.unmodifiable(_repeats);
+
+  /// Words that left the round for good (for persistence snapshots).
+  Set<String> get finishedKeys => Set.unmodifiable(_finished);
 
   /// Distinct words whose latest rating is [rating].
   int countOf(MaiMemoRating rating) =>
@@ -167,7 +196,7 @@ class MaiMemoReviewSession {
   /// Words from [all] whose latest rating is weak, in [all] order.
   List<MaiMemoWordEntry> weakWordsFrom(List<MaiMemoWordEntry> all) => [
     for (final w in all)
-      if (_latest[_key(w.spelling)]?.isWeak ?? false) w,
+      if (_latest[_key(w)]?.isWeak ?? false) w,
   ];
 
   /// Rates the current word and advances the round, requeueing it spaced
@@ -175,7 +204,7 @@ class MaiMemoReviewSession {
   void rate(MaiMemoRating rating) {
     if (_queue.isEmpty) return;
     final word = _queue.removeAt(0);
-    final key = _key(word.spelling);
+    final key = _key(word);
     _latest[key] = rating;
     final repeats = _repeats[key] ?? 0;
     if (rating.isWeak && repeats < rating.maxRepeats) {

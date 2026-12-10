@@ -41,6 +41,30 @@ String dictSensesText(DictEntry entry, {int max = 3}) {
   return entry.senses.take(max).map(_senseLine).join('；');
 }
 
+/// Confusable words for [entry] (the extras 易混淆 line plus the 易混词
+/// group members), deduped with the headword excluded. Fed to AI助记 so
+/// it can prefer a confusable-sentence hook over a homophone one.
+List<String> dictConfusableWords(DictEntry entry) {
+  final out = <String>[];
+  final seen = {entry.word.trim().toLowerCase()};
+  void add(String word) {
+    final trimmed = word.trim();
+    if (trimmed.isNotEmpty && seen.add(trimmed.toLowerCase())) {
+      out.add(trimmed);
+    }
+  }
+
+  for (final c in entry.extras?.confusables ?? const <DictConfusable>[]) {
+    add(c.word);
+  }
+  for (final group in entry.resources.confusableGroups) {
+    for (final other in group.others) {
+      add(other);
+    }
+  }
+  return out;
+}
+
 bool _hasNounSense(DictEntry entry) =>
     entry.senses.any((s) => s.pos == 'n.' || s.pos.startsWith('n.'));
 
