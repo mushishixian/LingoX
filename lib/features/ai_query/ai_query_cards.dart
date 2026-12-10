@@ -161,8 +161,9 @@ class _QueryInputCard extends StatelessWidget {
 /// The offline dictionary entry for a query, shown above the AI answer.
 class _DictCard extends StatelessWidget {
   final DictLookup lookup;
+  final List<String>? detailOrder;
 
-  const _DictCard({required this.lookup});
+  const _DictCard({required this.lookup, this.detailOrder});
 
   @override
   Widget build(BuildContext context) {
@@ -171,7 +172,7 @@ class _DictCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const LxSectionTitle('词典'),
-          DictEntryView(lookup),
+          DictEntryView(lookup, detailOrder: detailOrder),
         ],
       ),
     );
@@ -182,8 +183,9 @@ class _DictCard extends StatelessWidget {
 /// nothing when it is not a hit (the lookup is cheap, so nothing is stored).
 class _DictForQuestion extends StatelessWidget {
   final String question;
+  final List<String>? detailOrder;
 
-  const _DictForQuestion({required this.question});
+  const _DictForQuestion({required this.question, this.detailOrder});
 
   @override
   Widget build(BuildContext context) {
@@ -196,7 +198,7 @@ class _DictForQuestion extends StatelessWidget {
     if (hit == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: _DictCard(lookup: hit),
+      child: _DictCard(lookup: hit, detailOrder: detailOrder),
     );
   }
 }

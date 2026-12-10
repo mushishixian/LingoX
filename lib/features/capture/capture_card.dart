@@ -166,7 +166,7 @@ CaptureCardDraft captureCardDraft(CaptureTranslation t) {
 }
 
 /// Builds the card for a dictionary hit: front is the word; back is phonetic,
-/// senses (one bullet per sense), then examples (max 2, AI 详解 example first
+/// senses (one bullet per sense), then examples (max 2, AI example first
 /// when [ai] is given, then dictionary examples) and note. An entry with no
 /// dictionary examples falls back to its phrasal example, so phrase entries
 /// (which have no [DictExample]s) still carry a marked example on the card.

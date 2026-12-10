@@ -2,11 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lingox/core/cards/word_card_draft.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 import 'package:path_provider/path_provider.dart';
 
 const _inboxName = 'capture_inbox.json';
+const _aiInboxName = 'capture_ai_inbox.json';
 const _claimedSuffix = '.importing';
 
 /// The inbox lives in the app support directory, next to the kv store on
@@ -27,6 +31,31 @@ List<dynamic> _readEntries(File file) {
   } catch (_) {
     return [];
   }
+}
+
+Future<File> _aiInboxFile(String? dirPath) async {
+  final dir = dirPath != null
+      ? Directory(dirPath)
+      : await getApplicationSupportDirectory();
+  return File('${dir.path}${Platform.pathSeparator}$_aiInboxName');
+}
+
+/// Appends [info] to the AI inbox. Called by the Android popup engine,
+/// which must not use the kv store or the repository.
+Future<void> appendCaptureAiInbox(
+  AiWordInfo info, {
+  String? dirPath,
+}) async {
+  final file = await _aiInboxFile(dirPath);
+  final entries = _readEntries(file)
+    ..add({
+      ...info.toJson(),
+      'savedAt': DateTime.now().toUtc().toIso8601String(),
+    });
+  file.parent.createSync(recursive: true);
+  final tmp = File('${file.path}.tmp');
+  tmp.writeAsStringSync(jsonEncode(entries), flush: true);
+  tmp.renameSync(file.path);
 }
 
 /// Appends [draft] to the inbox. Called by the popup engine, which must not
@@ -95,6 +124,78 @@ Future<int> importCaptureInbox(
     );
     if (added == WordCardAddResult.added) count++;
     // Duplicates are already a card; drop the entry silently.
+  }
+  return count;
+}
+
+/// Imports AI info saved from the Android popup engine into [repo] and
+/// returns how many records were merged. Merge rule (mirrors the popup's
+/// own save rule): the enrich map replaces the stored one only when the
+/// imported record is newer — it is AI-sourced data replacing AI data, and
+/// it is pruned against the dictionary entry here so it can never overwrite
+/// dictionary-present categories. Mnemonics are unioned (latest five), so
+/// hooks generated on either side survive. Same claim dance as the card
+/// inbox. Only active on Android unless [force] is set (tests).
+Future<int> importCaptureAiInbox(
+  LingoRepository repo, {
+  String? dirPath,
+  bool force = false,
+}) async {
+  if (!force && !Platform.isAndroid) return 0;
+  final file = await _aiInboxFile(dirPath);
+  final claim = File('${file.path}$_claimedSuffix');
+
+  if (file.existsSync()) {
+    if (claim.existsSync()) {
+      final merged = [..._readEntries(claim), ..._readEntries(file)];
+      claim.writeAsStringSync(jsonEncode(merged), flush: true);
+      file.deleteSync();
+    } else {
+      file.renameSync(claim.path);
+    }
+  }
+  if (!claim.existsSync()) return 0;
+
+  final entries = _readEntries(claim);
+  claim.deleteSync();
+
+  OfflineDictionary? dict;
+  try {
+    dict = await OfflineDictionary.instance();
+  } catch (_) {
+    dict = null;
+  }
+
+  var count = 0;
+  for (final entry in entries) {
+    if (entry is! Map) continue;
+    final AiWordInfo info;
+    try {
+      info = AiWordInfo.fromJson(Map<String, dynamic>.from(entry));
+    } catch (_) {
+      continue; // malformed entry
+    }
+    if (info.word.isEmpty) continue;
+    final existing = await repo.getAiWordInfo(info.word);
+    final dictEntry = dict?.lookup(info.word)?.entry;
+    final pruned = pruneAiEnrichAgainstEntry(info.enrich, dictEntry);
+    final incomingNewer =
+        existing == null || info.updatedAt.compareTo(existing.updatedAt) >= 0;
+    final mnemonics = [...(existing?.mnemonics ?? const <String>[])];
+    for (final m in info.mnemonics) {
+      if (!mnemonics.contains(m)) mnemonics.add(m);
+    }
+    await repo.saveAiWordInfo(
+      AiWordInfo(
+        word: info.word,
+        enrich: incomingNewer ? pruned : existing.enrich,
+        mnemonics: mnemonics.length > 5
+            ? mnemonics.sublist(mnemonics.length - 5)
+            : mnemonics,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
+    count++;
   }
   return count;
 }

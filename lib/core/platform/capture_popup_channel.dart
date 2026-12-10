@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 
 /// One `show` from native: the text to translate ('' = input mode), the
 /// settings as JSON (`jsonEncode(AppSettings.toJson())`) and the popup mode:
@@ -114,6 +116,30 @@ abstract final class CapturePopupChannel {
     } on MissingPluginException {
       return null;
     }
+  }
+
+  /// The stored AI info for [word] from the main engine, or null (none
+  /// stored, or no popup channel). Errors count as none.
+  static Future<AiWordInfo?> loadAiInfo(String word) async {
+    if (!isSupported) return null;
+    try {
+      final json = await _channel.invokeMethod<String>('loadAiInfo', {
+        'word': word,
+      });
+      if (json == null || json.isEmpty) return null;
+      return AiWordInfo.fromJson(jsonDecode(json) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Saves AI info generated in the popup ([info]) via the main engine;
+  /// throws a [PlatformException] if it failed, like [saveCard].
+  static Future<void> saveAiInfo(AiWordInfo info) async {
+    if (!isSupported) return;
+    await _channel.invokeMethod<void>('saveAiInfo', {
+      'info': jsonEncode(info.toJson()),
+    });
   }
 
   /// Saves an AI query record ([recordJson] = `jsonEncode(record.toJson())`)

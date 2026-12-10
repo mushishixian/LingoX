@@ -11,6 +11,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/tts_service.dart';
@@ -59,6 +60,7 @@ Future<void> runCaptureApp() async {
       onFinish: finish,
       onSaveCard: appendCaptureInbox,
       onFindCard: findStoredCardByFront,
+      onSaveAiInfo: appendCaptureAiInbox,
     ),
   );
 }
@@ -84,6 +86,7 @@ class CaptureSheetApp extends StatelessWidget {
     required this.onFinish,
     required this.onSaveCard,
     this.onFindCard,
+    this.onSaveAiInfo,
   });
 
   final AppSettings settings;
@@ -94,6 +97,11 @@ class CaptureSheetApp extends StatelessWidget {
   final VoidCallback onFinish;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
+
+  /// Saves AI info to the capture AI inbox for the main app to import.
+  /// There is no loader: this engine never reads the repository, so stored
+  /// AI info from the main app is not shown here.
+  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
 
   @override
   Widget build(BuildContext context) {
@@ -196,6 +204,7 @@ class CaptureSheetApp extends StatelessWidget {
                           onClose: onFinish,
                           onSaveCard: onSaveCard,
                           onFindCard: onFindCard,
+                          onSaveAiInfo: onSaveAiInfo,
                         ),
                       ),
                     ),

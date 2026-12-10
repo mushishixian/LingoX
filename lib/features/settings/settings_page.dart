@@ -1,7 +1,20 @@
+import 'dart:async' show Timer;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart'
+    show
+        GestureDisposition,
+        GestureMultiDragStartCallback,
+        MultiDragGestureRecognizer,
+        MultiDragPointerState,
+        PointerDeviceKind,
+        PointerDownEvent,
+        computeHitSlop;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:animated_reorderable/animated_reorderable.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/word_detail_blocks.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/tts/local_tts_backend.dart';
 import 'package:lingox/core/tts/local_tts_catalog.dart';
@@ -1010,6 +1023,7 @@ class _SettingsPageState extends State<SettingsPage> {
     ('Anki 同步', FIcons.layers),
     ('云同步', FIcons.cloud),
     ('卡片复习', FIcons.calendarClock),
+    ('卡片设置', FIcons.listOrdered),
     ('划词翻译', FIcons.textCursorInput),
     ('关于软件', FIcons.info),
   ];
@@ -1018,12 +1032,13 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _ankiTab = 5;
   static const _syncTab = 6;
   static const _reviewTab = 7;
-  static const _captureTab = 8;
-  static const _aboutTab = 9;
+  static const _cardTab = 8;
+  static const _captureTab = 9;
+  static const _aboutTab = 10;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
-    ('学习', [0, 3, _reviewTab, _captureTab]),
+    ('学习', [0, 3, _reviewTab, _cardTab, _captureTab]),
     ('连接', [1, _ankiTab, _syncTab]),
     ('通用', [2, 4, _aboutTab]),
   ];
@@ -1089,6 +1104,8 @@ class _SettingsPageState extends State<SettingsPage> {
           _ => '干净浅色',
         }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
+      _cardTab =>
+        '详情区块 ${resolveWordDetailOrder(s.wordDetailOrder).length} 项',
       _aboutTab => _appInfo == null ? '' : 'v${_appInfo!.version}',
       _captureTab =>
         '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
@@ -1332,6 +1349,7 @@ class _SettingsPageState extends State<SettingsPage> {
       4 => _storageCards(context),
       _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
       _reviewTab => _reviewCards(context),
+      _cardTab => _cardSettingsCards(context),
       _captureTab => _captureCards(context),
       _aboutTab => _aboutCards(context),
       _ => [_AnkiSettingsSection(controller: widget.controller)],
@@ -2105,6 +2123,115 @@ class _SettingsPageState extends State<SettingsPage> {
               mainAxisSize: MainAxisSize.min,
               onPress: _saveLearningGoals,
               child: const Text('保存学习目标'),
+            ),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  /// 卡片设置： the word-detail block order. Each move saves immediately
+  /// (synced), so the detail pages pick the new order up on next display.
+  List<Widget> _cardSettingsCards(BuildContext context) {
+    final lx = LxColors.of(context);
+    final settings = widget.controller.settings;
+    final order = resolveWordDetailOrder(settings.wordDetailOrder);
+
+    return [
+      _FormCard(
+        title: '单词详情区块顺序',
+        description:
+            '单词详情（墨墨复习揭晓、单词详情弹窗、AI 查询词典卡等）中区块的显示顺序，从上到下排列；'
+            '单词标题、变形说明固定在最上方，AI 完善/AI 助记按钮固定在最下方。'
+            '拖动整行调整顺序（鼠标直接拖动，触摸设备上长按拖动）。同一类别不分词典/AI 来源，合并为一项；'
+            '词形、搭配、近义、反义、词族相邻时共用一个面板，分开后各自成面板。调整立即生效并同步到其他设备。',
+        children: [
+          AnimatedReorderable.list(
+            keyGetter: (index) => ValueKey(order[index]),
+            reorder: ReorderOptions(
+              onReorder: (moves) {
+                final next = List.of(order);
+                moves.apply(next);
+                _saveSettings(
+                  settings.copyWith(wordDetailOrder: next),
+                  showToast: false,
+                );
+              },
+              gestureRecognizerFactory: (context) =>
+                  _KindAwareReorderDragRecognizer()
+                    ..gestureSettings =
+                        MediaQuery.maybeGestureSettingsOf(context),
+            ),
+            listView: ListView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: order.length,
+              itemBuilder: (context, index) {
+                final key = order[index];
+                return MouseRegion(
+                  cursor: SystemMouseCursors.grab,
+                  child: Container(
+                    margin: EdgeInsets.only(
+                      bottom: index == order.length - 1 ? 0 : 8,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      color: lx.surface,
+                      borderRadius: BorderRadius.circular(LxRadius.md),
+                      border: Border.all(color: lx.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 26,
+                          height: 26,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: lx.surfaceMuted,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Text(
+                            '${index + 1}',
+                            style: _ts(
+                              context,
+                              size: 12,
+                              color: lx.textMuted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            wordDetailBlockLabel(key),
+                            style: _ts(context, size: 14, color: lx.text),
+                          ),
+                        ),
+                        Icon(
+                          FIcons.gripVertical,
+                          size: 18,
+                          color: lx.textSubtle,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FButton(
+              variant: FButtonVariant.outline,
+              size: FButtonSizeVariant.sm,
+              onPress: () => _saveSettings(
+                settings.copyWith(wordDetailOrder: const <String>[]),
+                showToast: false,
+              ),
+              child: const Text('恢复默认顺序'),
             ),
           ),
         ],
@@ -4815,5 +4942,107 @@ class _AboutCard extends StatelessWidget {
         );
       },
     );
+  }
+}
+
+/// Reorder drag recognizer for the 卡片设置 list: a mouse drags as soon as
+/// it moves past the slop, while touch/stylus wait a short long-press so
+/// scrolling the settings page by finger still works. (The package
+/// default is a long-press delay for every pointer kind.)
+class _KindAwareReorderDragRecognizer extends MultiDragGestureRecognizer {
+  _KindAwareReorderDragRecognizer({super.debugOwner});
+
+  @override
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse) {
+      return _ImmediateReorderPointerState(
+        event.position,
+        event.kind,
+        gestureSettings,
+      );
+    }
+    return _DelayedReorderPointerState(
+      event.position,
+      event.kind,
+      gestureSettings,
+    );
+  }
+
+  @override
+  String get debugDescription => 'kind-aware reorder multidrag';
+}
+
+/// Mouse: accept as soon as the pointer moves past the touch slop.
+class _ImmediateReorderPointerState extends MultiDragPointerState {
+  _ImmediateReorderPointerState(
+    super.initialPosition,
+    super.kind,
+    super.gestureSettings,
+  );
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > computeHitSlop(kind, gestureSettings)) {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) {
+    starter(initialPosition);
+  }
+}
+
+/// Touch/stylus: accept after a short long-press; moving too far first
+/// rejects so the page scroll wins.
+class _DelayedReorderPointerState extends MultiDragPointerState {
+  _DelayedReorderPointerState(
+    super.initialPosition,
+    super.kind,
+    super.gestureSettings,
+  ) {
+    _timer = Timer(_delay, _delayPassed);
+  }
+
+  static const _delay = Duration(milliseconds: 250);
+
+  Timer? _timer;
+  GestureMultiDragStartCallback? _starter;
+
+  void _delayPassed() {
+    _timer = null;
+    final starter = _starter;
+    _starter = null;
+    if (starter != null) {
+      starter(initialPosition);
+    } else {
+      resolve(GestureDisposition.accepted);
+    }
+  }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) {
+    if (_timer == null) {
+      starter(initialPosition);
+    } else {
+      _starter = starter;
+    }
+  }
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (_timer == null) return;
+    if (pendingDelta!.distance > computeHitSlop(kind, gestureSettings)) {
+      resolve(GestureDisposition.rejected);
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    super.dispose();
   }
 }

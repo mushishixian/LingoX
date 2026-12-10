@@ -580,7 +580,10 @@ class _QueryPopupState extends State<QueryPopup> {
         LxCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [const LxSectionTitle('词典'), DictEntryView(dict)],
+            children: [
+              const LxSectionTitle('词典'),
+              DictEntryView(dict, detailOrder: widget.settings.wordDetailOrder),
+            ],
           ),
         ),
       );

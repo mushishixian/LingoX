@@ -725,7 +725,10 @@ class _AiQueryPageState extends State<AiQueryPage> {
         if (_loading) ...[
           const SizedBox(height: 12),
           if (_pendingDict != null) ...[
-            _DictCard(lookup: _pendingDict!),
+            _DictCard(
+              lookup: _pendingDict!,
+              detailOrder: widget.controller.settings.wordDetailOrder,
+            ),
             const SizedBox(height: 12),
           ],
           _StreamingQueryCard(
@@ -749,7 +752,10 @@ class _AiQueryPageState extends State<AiQueryPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _DictForQuestion(question: current.question),
+                _DictForQuestion(
+                  question: current.question,
+                  detailOrder: widget.controller.settings.wordDetailOrder,
+                ),
                 _ResultCard(
                   record: current,
                   dictOnly: _isDictOnly(current),

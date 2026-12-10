@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
+import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
@@ -303,13 +304,23 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   /// AI完善： generates the detail categories for [word] in one request and
-  /// persists them (cloud-synced) merged over any existing AI info.
+  /// persists them (cloud-synced) merged over any existing AI info. Only the
+  /// categories the dictionary entry does not already provide are requested;
+  /// when none are missing AI is not called at all, and whatever comes back
+  /// is pruned against the entry before saving so it never duplicates the
+  /// dictionary part of the detail.
   Future<void> _runAiEnrich(
     String word,
     DictLookup? lookup, {
     bool silent = false,
   }) async {
     if (_aiBusyWord != null) return;
+    final entry = lookup?.entry;
+    final missing = missingAiEnrichCategories(entry);
+    if (entry != null && missing.isEmpty) {
+      if (!silent) _toastAi('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+      return;
+    }
     final settings = widget.controller.settings;
     if (!widget.controller.aiClient.isConfigured(settings)) {
       if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
@@ -321,14 +332,23 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _aiBusyKind = 'enrich';
     });
     try {
-      final enrich = await widget.controller.aiClient.enrichWord(
+      final raw = await widget.controller.aiClient.enrichWord(
         settings: settings,
         word: word,
         meaningZhHint: _firstMeaning(word, lookup),
+        existingContext: aiEnrichExistingContext(entry),
+        missingCategories: missing,
       );
       if (!mounted) return;
+      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
-        if (!silent) _toastAi('AI 完善失败', '检查 AI 设置后重试');
+        if (!silent) {
+          if (entry != null) {
+            _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
+          } else {
+            _toastAi('AI 完善失败', '检查 AI 设置后重试');
+          }
+        }
         return;
       }
       final existing = _aiInfoByWord[key];
@@ -386,7 +406,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!next.contains(mnemonic)) next.add(mnemonic);
       final info = AiWordInfo(
         word: key,
-        enrich: existing?.enrich ?? const {},
+        enrich: pruneAiEnrichAgainstEntry(
+          existing?.enrich ?? const {},
+          lookup?.entry,
+        ),
         mnemonics: next.length > 5 ? next.sublist(next.length - 5) : next,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
@@ -446,7 +469,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         ),
         if (info != null && !info.isEmpty) ...[
           const SizedBox(height: LxSpace.md),
-          AiWordInfoSections(info: info),
+          AiWordInfoSections(
+            info: info,
+            order: widget.controller.settings.wordDetailOrder,
+          ),
         ],
         const SizedBox(height: LxSpace.md),
         AiWordActionRow(
@@ -980,6 +1006,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       aiInfo: _aiInfoFor(word.spelling),
                       isSticking: _isStickingWord(word),
                       aiBusyKind: _busyKindFor(word.spelling),
+                      detailOrder: widget.controller.settings.wordDetailOrder,
                       onAiEnrich: () => _runAiEnrich(word.spelling, lookup),
                       onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
                     ),
@@ -1346,6 +1373,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     aiInfo: _aiInfoFor(word.spelling),
                     isSticking: _isStickingWord(word),
                     aiBusyKind: _busyKindFor(word.spelling),
+                    detailOrder: widget.controller.settings.wordDetailOrder,
                     onAiEnrich: () async {
                       await _runAiEnrich(word.spelling, lookup);
                       if (sheetOpen) setSheet(() {});

@@ -271,6 +271,15 @@ abstract final class CaptureChannel {
   /// Set by CaptureService.
   static Future<Map<String, Object?>?> Function(String front)? onPopupFindCard;
 
+  /// Handles the popup's stored-AI-info lookup. [word] is the entry word;
+  /// completes with the AiWordInfo as JSON, or null when none is stored.
+  /// Set by CaptureService.
+  static Future<String?> Function(String word)? onPopupLoadAiInfo;
+
+  /// Handles the popup's AI-info save. [infoJson] is the AiWordInfo as JSON.
+  /// Set by CaptureService.
+  static Future<void> Function(String infoJson)? onPopupSaveAiInfo;
+
   static bool get isSupported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
@@ -374,6 +383,25 @@ abstract final class CaptureChannel {
         final handler = onPopupFindCard;
         if (handler == null) return null;
         return handler(call.arguments as String);
+      case 'onPopupLoadAiInfo':
+        final handler = onPopupLoadAiInfo;
+        if (handler == null) return null;
+        return handler(call.arguments as String);
+      case 'onPopupSaveAiInfo':
+        final handler = onPopupSaveAiInfo;
+        if (handler == null) {
+          throw PlatformException(
+            code: 'no_handler',
+            message: 'No AI info saver is registered',
+          );
+        }
+        try {
+          await handler(call.arguments as String);
+        } on PlatformException {
+          rethrow;
+        } catch (e) {
+          throw PlatformException(code: 'save_failed', message: '$e');
+        }
     }
     return null;
   }
