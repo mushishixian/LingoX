@@ -444,8 +444,9 @@ class _CapturePopupState extends State<CapturePopup> {
     }
   }
 
-  /// AI助记： appends one generated memory hook to the stored AI mnemonics
-  /// (latest five kept); dictionary data is never touched.
+  /// AI助记： generates one memory hook for [word] and replaces the stored
+  /// mnemonics with it. When the current mnemonics carry manual edits, asks
+  /// first — generating overwrites them.
   Future<void> _runAiMnemonic(String word, DictLookup lookup) async {
     if (_aiBusyKind != null) return;
     if (!_aiReady) {
@@ -453,6 +454,14 @@ class _CapturePopupState extends State<CapturePopup> {
       return;
     }
     final key = normalizeAiWordKey(word);
+    final before = _aiInfo;
+    if (before != null &&
+        normalizeAiWordKey(before.word) == key &&
+        before.mnemonicsManual &&
+        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      final ok = await showMnemonicOverwriteConfirm(context);
+      if (!ok || !mounted) return;
+    }
     setState(() => _aiBusyKind = 'mnemonic');
     try {
       final result = await widget.aiClient.generateMnemonic(
@@ -466,15 +475,13 @@ class _CapturePopupState extends State<CapturePopup> {
         _toastAi('AI 助记失败', '检查 AI 设置后重试');
         return;
       }
-      final next = [...(_aiInfo?.mnemonics ?? const <String>[])];
-      if (!next.contains(mnemonic)) next.add(mnemonic);
       final info = AiWordInfo(
         word: key,
         enrich: pruneAiEnrichAgainstEntry(
           _aiInfo?.enrich ?? const {},
           lookup.entry,
         ),
-        mnemonics: next.length > 5 ? next.sublist(next.length - 5) : next,
+        mnemonics: [mnemonic],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       setState(() => _aiInfo = info);
@@ -485,6 +492,34 @@ class _CapturePopupState extends State<CapturePopup> {
       if (mounted) _toastAi('AI 助记失败', '$e');
     } finally {
       if (mounted) setState(() => _aiBusyKind = null);
+    }
+  }
+
+  /// Manual mnemonic edit from the pencil on a mnemonic line: saves through
+  /// the host and marks the record manually edited, so the next AI助记 asks
+  /// before overwriting. Empty text deletes the line.
+  Future<void> _editMnemonic(int index, String current) async {
+    final info = _aiInfo;
+    if (info == null || index < 0 || index >= info.mnemonics.length) return;
+    final saved = await showMnemonicEditor(context, current);
+    if (saved == null || !mounted) return;
+    final next = [...info.mnemonics];
+    final trimmed = saved.trim();
+    if (trimmed.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = trimmed;
+    }
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: next,
+      mnemonicsManual: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    setState(() => _aiInfo = updated);
+    if (await _saveAiInfo(updated) && mounted) {
+      _toastAi('助记已保存');
     }
   }
 
@@ -657,6 +692,19 @@ class _CapturePopupState extends State<CapturePopup> {
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (_dict != null && widget.settings.captureShowDetails) ...[
+                  LxNoSelect(
+                    child: AiWordActionRow(
+                      compact: true,
+                      busyKind: _aiBusyKind,
+                      onEnrich: () =>
+                          _runAiEnrich(_dict!.entry.word, _dict!),
+                      onMnemonic: () =>
+                          _runAiMnemonic(_dict!.entry.word, _dict!),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 LxNoSelect(child: _actionBar()),
               ],
             ),
@@ -932,10 +980,13 @@ class _CapturePopupState extends State<CapturePopup> {
           display,
           selectable: false,
           detailOrder: widget.settings.wordDetailOrder,
+          hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
           aiInfo: _displayAiInfo(display.entry.word),
           aiBusyKind: _aiBusyKind,
+          showAiActions: false,
           onAiEnrich: () => _runAiEnrich(display.entry.word, display),
           onAiMnemonic: () => _runAiMnemonic(display.entry.word, display),
+          onEditMnemonic: _editMnemonic,
         ),
         if (_examplesLoading && _result == null) ...[
           const SizedBox(height: 8),

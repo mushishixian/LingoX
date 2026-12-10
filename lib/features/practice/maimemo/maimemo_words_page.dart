@@ -375,8 +375,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
-  /// AI助记： generates one memory hook for [word] and appends it to the
-  /// stored mnemonics (synced), keeping at most the latest five.
+  /// AI助记： generates one memory hook for [word] and replaces the stored
+  /// mnemonics with it (synced). When the current mnemonics carry manual
+  /// edits, asks first — generating overwrites them.
   Future<void> _runAiMnemonic(String word, DictLookup? lookup) async {
     if (_aiBusyWord != null) return;
     final settings = widget.controller.settings;
@@ -385,6 +386,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       return;
     }
     final key = normalizeAiWordKey(word);
+    final before = _aiInfoByWord[key];
+    if (before != null &&
+        before.mnemonicsManual &&
+        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      final ok = await showMnemonicOverwriteConfirm(context);
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _aiBusyWord = key;
       _aiBusyKind = 'mnemonic';
@@ -402,15 +410,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         return;
       }
       final existing = _aiInfoByWord[key];
-      final next = [...(existing?.mnemonics ?? const <String>[])];
-      if (!next.contains(mnemonic)) next.add(mnemonic);
       final info = AiWordInfo(
         word: key,
         enrich: pruneAiEnrichAgainstEntry(
           existing?.enrich ?? const {},
           lookup?.entry,
         ),
-        mnemonics: next.length > 5 ? next.sublist(next.length - 5) : next,
+        mnemonics: [mnemonic],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       await widget.controller.repository.saveAiWordInfo(info);
@@ -430,6 +436,39 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
+  /// Manual mnemonic edit from the pencil on a mnemonic line: saves through
+  /// the repository (synced) and marks the record manually edited, so the
+  /// next AI助记 asks before overwriting. Empty text deletes the line.
+  Future<void> _editMnemonic(String word, int index, String current) async {
+    final info = _aiInfoFor(word);
+    if (info == null || index < 0 || index >= info.mnemonics.length) return;
+    final saved = await showMnemonicEditor(context, current);
+    if (saved == null || !mounted) return;
+    final next = [...info.mnemonics];
+    final trimmed = saved.trim();
+    if (trimmed.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = trimmed;
+    }
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: next,
+      mnemonicsManual: true,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    try {
+      await widget.controller.repository.saveAiWordInfo(updated);
+    } catch (e) {
+      if (mounted) _toastAi('助记保存失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _aiInfoByWord[info.word] = updated);
+    _toastAi('助记已保存', '已云同步，其他设备也能看到');
+  }
+
   /// Shown when the dictionary misses a word (review and word sheet): any
   /// stored AI info, plus the AI完善/AI助记 actions that can create it.
   Widget _dictMissPanel(
@@ -437,6 +476,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     MaiMemoWordEntry word, {
     Future<void> Function()? onEnrich,
     Future<void> Function()? onMnemonic,
+    bool showActions = true,
   }) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
@@ -472,14 +512,18 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           AiWordInfoSections(
             info: info,
             order: widget.controller.settings.wordDetailOrder,
+            hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
+            onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
           ),
         ],
-        const SizedBox(height: LxSpace.md),
-        AiWordActionRow(
-          onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
-          onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
-          busyKind: _busyKindFor(spelling),
-        ),
+        if (showActions) ...[
+          const SizedBox(height: LxSpace.md),
+          AiWordActionRow(
+            onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
+            onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
+            busyKind: _busyKindFor(spelling),
+          ),
+        ],
       ],
     );
   }
@@ -847,6 +891,69 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
   }
 
+  /// Pinned bottom controls for the review tab: the reveal/check button
+  /// before answering, then the compact AI actions above the rating row
+  /// once the word is revealed. Fixed while the detail scrolls above it.
+  Widget _reviewBottomBar(
+    BuildContext context, {
+    required MaiMemoWordEntry word,
+    required DictLookup? lookup,
+  }) {
+    final compact = LxScope.of(context).compact;
+    final lx = LxColors.of(context);
+    final pad = compact ? 16.0 : 28.0;
+    return Container(
+      decoration: BoxDecoration(
+        color: lx.canvas,
+        border: Border(top: BorderSide(color: lx.border)),
+      ),
+      padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!_dictation && !_revealed)
+                SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: _reveal,
+                    child: Text(compact ? '显示释义' : '显示释义 (空格)'),
+                  ),
+                )
+              else if (_dictation && !_spellChecked)
+                SizedBox(
+                  height: 48,
+                  width: double.infinity,
+                  child: FButton(
+                    onPress: () => _checkSpelling(word),
+                    child: const Text('核对拼写'),
+                  ),
+                )
+              else ...[
+                if (_dict != null || _dictFailed) ...[
+                  AiWordActionRow(
+                    compact: true,
+                    busyKind: _busyKindFor(word.spelling),
+                    onEnrich: () => _runAiEnrich(word.spelling, lookup),
+                    onMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                _ratingRow(),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildReview(BuildContext context) {
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
@@ -856,6 +963,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final word = session?.current;
     final finished = word == null;
 
+    Widget? bottomBar;
     final Widget content;
     if (finished && (session == null || session.total == 0)) {
       // A triage filter with nothing in it (e.g. no weak words left).
@@ -999,45 +1107,29 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     )
                   else if (lookup == null)
-                    _dictMissPanel(context, word)
+                    _dictMissPanel(context, word, showActions: false)
                   else
                     DictEntryView(
                       lookup,
                       aiInfo: _aiInfoFor(word.spelling),
                       isSticking: _isStickingWord(word),
                       aiBusyKind: _busyKindFor(word.spelling),
+                      showAiActions: false,
                       detailOrder: widget.controller.settings.wordDetailOrder,
+                      hiddenBlocks:
+                          widget.controller.settings.wordDetailHiddenBlocks,
                       onAiEnrich: () => _runAiEnrich(word.spelling, lookup),
                       onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                      onEditMnemonic: (i, t) =>
+                          _editMnemonic(word.spelling, i, t),
                     ),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: LxSpace.md),
-          if (!_dictation && !_revealed)
-            SizedBox(
-              height: 48,
-              width: double.infinity,
-              child: FButton(
-                variant: FButtonVariant.outline,
-                onPress: _reveal,
-                child: Text(compact ? '显示释义' : '显示释义 (空格)'),
-              ),
-            )
-          else if (_dictation && !_spellChecked)
-            SizedBox(
-              height: 48,
-              width: double.infinity,
-              child: FButton(
-                onPress: () => _checkSpelling(word),
-                child: const Text('核对拼写'),
-              ),
-            )
-          else
-            _ratingRow(),
         ],
       );
+      bottomBar = _reviewBottomBar(context, word: word, lookup: lookup);
     }
 
     return CallbackShortcuts(
@@ -1056,39 +1148,47 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       },
       child: Focus(
         autofocus: true,
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (!finished && _isToday) ...[
-                    _todayFilterBar(),
-                    const SizedBox(height: LxSpace.md),
-                  ],
-                  if (!finished && !_isToday) ...[
-                    _triageBar(),
-                    const SizedBox(height: LxSpace.md),
-                  ],
-                  if (!finished) ...[
-                    LxSegmented<bool>(
-                      segments: const [
-                        LxSegment(false, '看词想义'),
-                        LxSegment(true, '听音默写'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(pad, 4, pad, LxSpace.md),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!finished && _isToday) ...[
+                          _todayFilterBar(),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        if (!finished && !_isToday) ...[
+                          _triageBar(),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        if (!finished) ...[
+                          LxSegmented<bool>(
+                            segments: const [
+                              LxSegment(false, '看词想义'),
+                              LxSegment(true, '听音默写'),
+                            ],
+                            value: _dictation,
+                            onChanged: _setDictation,
+                          ),
+                          const SizedBox(height: LxSpace.md),
+                        ],
+                        content,
                       ],
-                      value: _dictation,
-                      onChanged: _setDictation,
                     ),
-                    const SizedBox(height: LxSpace.md),
-                  ],
-                  content,
-                ],
+                  ),
+                ),
               ),
             ),
-          ),
+            if (bottomBar != null) bottomBar,
+          ],
         ),
       ),
     );
@@ -1374,6 +1474,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     isSticking: _isStickingWord(word),
                     aiBusyKind: _busyKindFor(word.spelling),
                     detailOrder: widget.controller.settings.wordDetailOrder,
+                    hiddenBlocks:
+                        widget.controller.settings.wordDetailHiddenBlocks,
+                    onEditMnemonic: (i, t) async {
+                      await _editMnemonic(word.spelling, i, t);
+                      if (sheetOpen) setSheet(() {});
+                    },
                     onAiEnrich: () async {
                       await _runAiEnrich(word.spelling, lookup);
                       if (sheetOpen) setSheet(() {});

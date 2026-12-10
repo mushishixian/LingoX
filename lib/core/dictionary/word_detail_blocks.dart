@@ -16,6 +16,7 @@ const List<(String, String)> kWordDetailBlocks = [
   ('synonyms', '近义'),
   ('antonyms', '反义'),
   ('family', '词族'),
+  ('decomposition', '拆解'),
   ('examples', '例句'),
   ('phrases', '短语'),
   ('irregular', '不规则动词'),
@@ -61,19 +62,34 @@ String wordDetailBlockLabel(String key) {
 }
 
 /// Resolves a saved order against the known blocks: known keys (legacy AI
-/// keys mapped to their merged block) in saved order first (duplicates
-/// dropped), then any missing blocks in default order appended.
+/// keys mapped to their merged block) keep their saved relative order
+/// (duplicates dropped); blocks missing from the saved order (e.g. newly
+/// added ones) are inserted at their default relative position.
 /// Null/empty saved order means the default order.
 List<String> resolveWordDetailOrder(List<String>? saved) {
   final known = {for (final (key, _) in kWordDetailBlocks) key};
+  final defaultOrder = kDefaultWordDetailOrder;
+  final defaultIndex = {
+    for (var i = 0; i < defaultOrder.length; i++) defaultOrder[i]: i,
+  };
   final seen = <String>{};
   final out = <String>[];
   for (final raw in saved ?? const <String>[]) {
     final key = _legacyBlockAliases[raw] ?? raw;
     if (known.contains(key) && seen.add(key)) out.add(key);
   }
-  for (final (key, _) in kWordDetailBlocks) {
-    if (seen.add(key)) out.add(key);
+  for (var i = 0; i < defaultOrder.length; i++) {
+    final key = defaultOrder[i];
+    if (seen.contains(key)) continue;
+    seen.add(key);
+    var insertAt = out.length;
+    for (var j = 0; j < out.length; j++) {
+      if ((defaultIndex[out[j]] ?? 0) > i) {
+        insertAt = j;
+        break;
+      }
+    }
+    out.insert(insertAt, key);
   }
   return out;
 }

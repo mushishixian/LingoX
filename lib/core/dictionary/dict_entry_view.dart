@@ -10,6 +10,7 @@ import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/dictionary/word_detail_blocks.dart';
 import 'package:lingox/core/dictionary/word_resources.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -80,6 +81,19 @@ class DictEntryView extends StatelessWidget {
   /// an ancestor already provides one (the capture popup) to avoid nesting.
   final bool selectable;
 
+  /// Shows the AI完善/AI助记 row at the end of the detail. Pass false when
+  /// the caller pins its own (compact) action row at the bottom of the
+  /// page instead (MaiMemo review, capture popup).
+  final bool showAiActions;
+
+  /// Manual mnemonic editing: shows a pencil on each mnemonic; the caller
+  /// opens the editor ([showMnemonicEditor]) and persists the result.
+  final Future<void> Function(int index, String current)? onEditMnemonic;
+
+  /// Block keys hidden from display (settings → 卡片设置 switches). Display
+  /// only: hidden blocks are still generated and stored as usual.
+  final List<String>? hiddenBlocks;
+
   const DictEntryView(
     this.lookup, {
     super.key,
@@ -91,6 +105,9 @@ class DictEntryView extends StatelessWidget {
     this.isSticking = false,
     this.detailOrder,
     this.selectable = true,
+    this.showAiActions = true,
+    this.onEditMnemonic,
+    this.hiddenBlocks,
   });
 
   @override
@@ -165,7 +182,12 @@ class DictEntryView extends StatelessWidget {
     // irregular/mnemonics as a badged sub-block below the dictionary part;
     // panel-category AI items join the dictionary row, accent-coloured).
     final aiBlocks = !compact && aiInfo != null && !aiInfo!.isEmpty
-        ? buildAiWordInfoBlocks(context, aiInfo!, entry: entry)
+        ? buildAiWordInfoBlocks(
+            context,
+            aiInfo!,
+            entry: entry,
+            onEditMnemonic: onEditMnemonic,
+          )
         : const <String, Widget>{};
     final aiExtraItems = !compact && aiInfo != null && !aiInfo!.isEmpty
         ? buildAiWordInfoExtraItems(context, aiInfo!, entry: entry)
@@ -480,6 +502,7 @@ class DictEntryView extends StatelessWidget {
             ],
           );
     putBlock('irregular', mergeParts([dictIrregular, aiBlocks['irregular']]));
+    putBlock('decomposition', aiBlocks['decomposition']);
     putBlock('mnemonics', aiBlocks['mnemonics']);
 
     final assembled = <Widget>[];
@@ -495,7 +518,9 @@ class DictEntryView extends StatelessWidget {
       pendingRows.clear();
     }
 
+    final hiddenKeys = hiddenBlocks?.toSet() ?? const <String>{};
     for (final key in resolveWordDetailOrder(detailOrder)) {
+      if (hiddenKeys.contains(key)) continue;
       if (kWordDetailExtraRowKeys.contains(key)) {
         final row = extraRows[key];
         if (row != null) pendingRows.add(row);
@@ -546,7 +571,9 @@ class DictEntryView extends StatelessWidget {
           const SizedBox(height: 12),
           assembled[i],
         ],
-        if (!compact && (onAiEnrich != null || onAiMnemonic != null)) ...[
+        if (!compact &&
+            showAiActions &&
+            (onAiEnrich != null || onAiMnemonic != null)) ...[
           const SizedBox(height: 12),
           AiWordActionRow(
             onEnrich: onAiEnrich,
@@ -561,7 +588,7 @@ class DictEntryView extends StatelessWidget {
 }
 
 /// Stored AI-generated info (AI完善 categories + AI助记） rendered with an
-/// "AI 生成" badge on every block, so it stays visually distinct from the
+/// small "AI 生成" marker on every block, so it stays distinct from the
 /// dictionary data above it. The blocks follow [order] (the saved
 /// word-detail order); used where the AI blocks form their own chunk (the
 /// dictionary-miss panel) — in `DictEntryView` they interleave with the
@@ -577,16 +604,29 @@ class AiWordInfoSections extends StatelessWidget {
   /// Saved word-detail order; the AI blocks render in this relative order.
   final List<String>? order;
 
+  /// Manual mnemonic editing affordance (see [DictEntryView.onEditMnemonic]).
+  final Future<void> Function(int index, String current)? onEditMnemonic;
+
+  /// Block keys hidden from display (see [DictEntryView.hiddenBlocks]).
+  final List<String>? hiddenBlocks;
+
   const AiWordInfoSections({
     super.key,
     required this.info,
     this.entry,
     this.order,
+    this.onEditMnemonic,
+    this.hiddenBlocks,
   });
 
   @override
   Widget build(BuildContext context) {
-    final byKey = buildAiWordInfoBlocks(context, info, entry: entry);
+    final byKey = buildAiWordInfoBlocks(
+      context,
+      info,
+      entry: entry,
+      onEditMnemonic: onEditMnemonic,
+    );
     final extraItems = buildAiWordInfoExtraItems(context, info, entry: entry);
     if (byKey.isEmpty && extraItems.isEmpty) {
       return const SizedBox.shrink();
@@ -598,7 +638,9 @@ class AiWordInfoSections extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     final widgets = <Widget>[];
+    final hiddenKeys = hiddenBlocks?.toSet() ?? const <String>{};
     for (final k in resolveWordDetailOrder(order)) {
+      if (hiddenKeys.contains(k)) continue;
       final extra = extraItems[k];
       final w =
           byKey[k] ??
@@ -631,6 +673,7 @@ Map<String, Widget> buildAiWordInfoBlocks(
   BuildContext context,
   AiWordInfo info, {
   DictEntry? entry,
+  Future<void> Function(int index, String current)? onEditMnemonic,
 }) {
   final lx = LxColors.of(context);
   final typo = context.theme.typography;
@@ -652,11 +695,22 @@ Map<String, Widget> buildAiWordInfoBlocks(
   String field(Map<String, dynamic> m, String k) =>
       m[k]?.toString().trim() ?? '';
 
+  // Quiet AI marker: a small dot + tiny muted label, so the block title
+  // stays primary and the badge does not outshine the content.
   Widget header(String title) => Row(
     children: [
       Text(title, style: t(12.5, lx.textMuted, weight: FontWeight.w600)),
       const SizedBox(width: 6),
-      _DictPill(label: 'AI 生成', fg: lx.accent, bg: lx.accentSoft),
+      Container(
+        width: 5,
+        height: 5,
+        decoration: BoxDecoration(
+          color: lx.accent.withValues(alpha: 0.55),
+          shape: BoxShape.circle,
+        ),
+      ),
+      const SizedBox(width: 4),
+      Text('AI 生成', style: t(10, lx.textSubtle)),
     ],
   );
 
@@ -803,6 +857,64 @@ Map<String, Widget> buildAiWordInfoBlocks(
     }
   }
 
+  // Word decomposition (e.g. disable = dis + able): shown only when the
+  // AI breakdown exists — most words have none and render nothing here.
+  final decompositionRaw = enrich['decomposition'];
+  if (decompositionRaw is Map) {
+    final rawParts = decompositionRaw['parts'];
+    final parts = <Map<String, dynamic>>[
+      if (rawParts is List)
+        for (final p in rawParts)
+          if (p is Map) Map<String, dynamic>.from(p),
+    ].where((m) => field(m, 'text').isNotEmpty).toList();
+    if (parts.isNotEmpty) {
+      final summary = decompositionRaw['summary']?.toString().trim() ?? '';
+      addBlock(
+        'decomposition',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            header('拆解'),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                for (var i = 0; i < parts.length; i++) ...[
+                  if (i > 0)
+                    Text(
+                      '+',
+                      style: t(15, lx.textSubtle, weight: FontWeight.w600),
+                    ),
+                  Text(
+                    field(parts[i], 'text'),
+                    style: t(15, lx.text, weight: FontWeight.w700),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (final p in parts)
+              Text(
+                [
+                  field(p, 'text'),
+                  if (field(p, 'role').isNotEmpty) '（${field(p, 'role')}）',
+                  if (field(p, 'meaningZh').isNotEmpty)
+                    '：${field(p, 'meaningZh')}',
+                ].join(),
+                style: t(13, lx.text, h: 1.5),
+              ),
+            if (summary.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('组合：$summary', style: t(13, lx.textMuted, h: 1.5)),
+            ],
+          ],
+        ),
+      );
+    }
+  }
+
   if (info.mnemonics.isNotEmpty) {
     addBlock(
       'mnemonics',
@@ -811,8 +923,34 @@ Map<String, Widget> buildAiWordInfoBlocks(
         children: [
           header('AI 助记'),
           const SizedBox(height: 4),
-          for (final m in info.mnemonics)
-            _hoverEnglishText('· $m', t(14, lx.text, h: 1.5)),
+          for (var i = 0; i < info.mnemonics.length; i++) ...[
+            if (i > 0) const SizedBox(height: 2),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _hoverEnglishText(
+                    '· ${info.mnemonics[i]}',
+                    t(14, lx.text, h: 1.5),
+                  ),
+                ),
+                if (onEditMnemonic != null)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () =>
+                        unawaited(onEditMnemonic(i, info.mnemonics[i])),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 8, top: 3),
+                      child: Icon(
+                        FIcons.pencil,
+                        size: 14,
+                        color: lx.textSubtle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -870,39 +1008,42 @@ Map<String, List<Widget>> buildAiWordInfoExtraItems(
 }
 
 /// The AI完善 / AI助记 buttons under the word detail. [busyKind] ('enrich'
-/// or 'mnemonic') disables both and spins the running one.
+/// or 'mnemonic') disables both and spins the running one. [compact] makes
+/// the row shorter (34px, smaller label) for pinned bottom bars.
 class AiWordActionRow extends StatelessWidget {
   final Future<void> Function()? onEnrich;
   final Future<void> Function()? onMnemonic;
   final String? busyKind;
+  final bool compact;
 
   const AiWordActionRow({
     super.key,
     this.onEnrich,
     this.onMnemonic,
     this.busyKind,
+    this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    Widget button(String label, String kind, Future<void> Function()? cb) =>
-        Expanded(
-          child: SizedBox(
-            height: 40,
-            child: FButton(
-              variant: FButtonVariant.outline,
-              onPress: (busyKind == null && cb != null)
-                  ? () => unawaited(cb())
-                  : null,
-              prefix: busyKind == kind
-                  ? const FCircularProgress(
-                      size: FCircularProgressSizeVariant.sm,
-                    )
-                  : null,
-              child: Text(label),
-            ),
-          ),
-        );
+    Widget button(String label, String kind, Future<void> Function()? cb) {
+      final fbutton = FButton(
+        variant: FButtonVariant.outline,
+        size: compact ? FButtonSizeVariant.sm : FButtonSizeVariant.md,
+        onPress: (busyKind == null && cb != null)
+            ? () => unawaited(cb())
+            : null,
+        prefix: busyKind == kind
+            ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+            : null,
+        child: Text(label),
+      );
+      // Compact uses the button's own small-size height; forcing a tight
+      // fixed height clips the label. Full size keeps the 40px row.
+      return Expanded(
+        child: compact ? fbutton : SizedBox(height: 40, child: fbutton),
+      );
+    }
 
     return Row(
       children: [
@@ -1397,4 +1538,88 @@ class _WordPopupCard extends StatelessWidget {
       },
     );
   }
+}
+
+/// Manual mnemonic editor: shows [initial] in a sheet/dialog and resolves
+/// with the saved text (possibly empty = clear), or null when cancelled.
+/// Callers persist the result and mark the record manually edited.
+Future<String?> showMnemonicEditor(BuildContext context, String initial) async {
+  final controller = TextEditingController(text: initial);
+  try {
+    return await showLxSheet<String>(
+      context,
+      title: '编辑助记',
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FTextField(
+            control: FTextFieldControl.managed(controller: controller),
+            autofocus: true,
+            minLines: 3,
+            maxLines: 6,
+            hint: '写下你的记忆方法…',
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              FButton(
+                variant: FButtonVariant.outline,
+                onPress: () => Navigator.of(sheetContext).pop(),
+                child: const Text('取消'),
+              ),
+              const SizedBox(width: 8),
+              FButton(
+                onPress: () => Navigator.of(sheetContext).pop(controller.text),
+                child: const Text('保存'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  } finally {
+    controller.dispose();
+  }
+}
+
+/// Asks before AI助记 overwrites manually edited mnemonics. Resolves true
+/// only when the user confirms.
+Future<bool> showMnemonicOverwriteConfirm(BuildContext context) async {
+  final confirmed = await showLxSheet<bool>(
+    context,
+    title: '覆盖手动助记？',
+    builder: (sheetContext) => Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '当前助记包含你的手动修改。重新生成 AI 助记会覆盖它，确定继续吗？',
+          style: context.theme.typography.sm.copyWith(
+            fontSize: 14,
+            height: 1.5,
+            color: LxColors.of(sheetContext).text,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FButton(
+              variant: FButtonVariant.outline,
+              onPress: () => Navigator.of(sheetContext).pop(false),
+              child: const Text('取消'),
+            ),
+            const SizedBox(width: 8),
+            FButton(
+              onPress: () => Navigator.of(sheetContext).pop(true),
+              child: const Text('覆盖生成'),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
 }

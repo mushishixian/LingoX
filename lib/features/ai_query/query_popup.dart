@@ -582,7 +582,11 @@ class _QueryPopupState extends State<QueryPopup> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const LxSectionTitle('词典'),
-              DictEntryView(dict, detailOrder: widget.settings.wordDetailOrder),
+              DictEntryView(
+                dict,
+                detailOrder: widget.settings.wordDetailOrder,
+                hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
+              ),
             ],
           ),
         ),

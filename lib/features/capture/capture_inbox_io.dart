@@ -133,8 +133,9 @@ Future<int> importCaptureInbox(
 /// own save rule): the enrich map replaces the stored one only when the
 /// imported record is newer — it is AI-sourced data replacing AI data, and
 /// it is pruned against the dictionary entry here so it can never overwrite
-/// dictionary-present categories. Mnemonics are unioned (latest five), so
-/// hooks generated on either side survive. Same claim dance as the card
+/// dictionary-present categories. Mnemonics follow the same winner: the
+/// newer record's list (and manual-edit flag) replaces the older side's.
+/// Same claim dance as the card
 /// inbox. Only active on Android unless [force] is set (tests).
 Future<int> importCaptureAiInbox(
   LingoRepository repo, {
@@ -181,17 +182,14 @@ Future<int> importCaptureAiInbox(
     final pruned = pruneAiEnrichAgainstEntry(info.enrich, dictEntry);
     final incomingNewer =
         existing == null || info.updatedAt.compareTo(existing.updatedAt) >= 0;
-    final mnemonics = [...(existing?.mnemonics ?? const <String>[])];
-    for (final m in info.mnemonics) {
-      if (!mnemonics.contains(m)) mnemonics.add(m);
-    }
     await repo.saveAiWordInfo(
       AiWordInfo(
         word: info.word,
         enrich: incomingNewer ? pruned : existing.enrich,
-        mnemonics: mnemonics.length > 5
-            ? mnemonics.sublist(mnemonics.length - 5)
-            : mnemonics,
+        mnemonics: incomingNewer ? info.mnemonics : existing.mnemonics,
+        mnemonicsManual: incomingNewer
+            ? info.mnemonicsManual
+            : existing.mnemonicsManual,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       ),
     );

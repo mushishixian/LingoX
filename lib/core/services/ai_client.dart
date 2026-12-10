@@ -1153,6 +1153,7 @@ class AiClient {
 
   /// Generates the dictionary-detail categories for one word (AI完善):
   /// phonetic, senses, examples, collocations, synonyms, antonyms, family,
+  /// decomposition (only when the word genuinely breaks down),
   /// confusables, phrases and irregular forms — deliberately no mnemonics
   /// (those are the separate AI助记 action). Returns null when AI is not
   /// configured or the reply cannot be used.
@@ -1197,6 +1198,11 @@ class AiClient {
               '义项用中文，最多5条）、examples（array of {"en":string,"zh":string}，最多2条）、'
               'collocations（string 数组，最多5个）、synonyms（string 数组，最多5个）、'
               'antonyms（string 数组，最多3个）、family（string 数组，最多5个派生/同族词）、'
+              'decomposition（object 或 null，仅当单词能明确拆成前缀/词根/后缀或复合成分时填 '
+              '{"parts":[{"text":string,"role":string,"meaningZh":string}],"summary":string}，'
+              'parts 按拼写顺序列出每一部分（如 disable 拆为 dis + able），role 用中文（前缀/词根/后缀/复合成分），'
+              'meaningZh 说明该部分在本词中的含义，summary 用中文说明各部分组合后如何得到词义；'
+              '不可拆或拆了会误导的词填 null）、'
               'confusables（array of {"word":string,"meaningZh":string}，最多4个易混词）、'
               'phrases（array of {"phrase":string,"meaningZh":string,"exampleEn":string,"exampleZh":string}，'
               '最多3个含该词的短语或短语动词）、irregular（object 或 null，仅不规则动词时填 '
@@ -1287,6 +1293,32 @@ class AiClient {
     putStrings('synonyms', decoded['synonyms'], 5);
     putStrings('antonyms', decoded['antonyms'], 3);
     putStrings('family', decoded['family'], 5);
+    final decompositionRaw = decoded['decomposition'];
+    if (decompositionRaw is Map) {
+      final rawParts = decompositionRaw['parts'];
+      if (rawParts is List) {
+        final parts = <Map<String, dynamic>>[];
+        for (final e in rawParts) {
+          if (e is! Map) continue;
+          final item = <String, dynamic>{};
+          for (final k in ['text', 'role', 'meaningZh']) {
+            final s = str(e[k]);
+            if (s.isNotEmpty) item[k] = s;
+          }
+          if ((item['text'] as String?)?.isNotEmpty ?? false) {
+            parts.add(item);
+          }
+          if (parts.length >= 5) break;
+        }
+        if (parts.isNotEmpty) {
+          final summary = str(decompositionRaw['summary']);
+          out['decomposition'] = {
+            'parts': parts,
+            if (summary.isNotEmpty) 'summary': summary,
+          };
+        }
+      }
+    }
     final confusables = maps(decoded['confusables'], 4, 'word', [
       'word',
       'meaningZh',

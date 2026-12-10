@@ -728,6 +728,7 @@ class _AiQueryPageState extends State<AiQueryPage> {
             _DictCard(
               lookup: _pendingDict!,
               detailOrder: widget.controller.settings.wordDetailOrder,
+              hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
             ),
             const SizedBox(height: 12),
           ],
@@ -755,6 +756,8 @@ class _AiQueryPageState extends State<AiQueryPage> {
                 _DictForQuestion(
                   question: current.question,
                   detailOrder: widget.controller.settings.wordDetailOrder,
+                  hiddenBlocks:
+                      widget.controller.settings.wordDetailHiddenBlocks,
                 ),
                 _ResultCard(
                   record: current,

@@ -1105,7 +1105,9 @@ class _SettingsPageState extends State<SettingsPage> {
         }} · ${(s.uiScale * 100).round()}%',
       3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
       _cardTab =>
-        '详情区块 ${resolveWordDetailOrder(s.wordDetailOrder).length} 项',
+        '详情区块显示 '
+        '${resolveWordDetailOrder(s.wordDetailOrder).where((k) => !s.wordDetailHiddenBlocks.contains(k)).length}'
+        '/${resolveWordDetailOrder(s.wordDetailOrder).length} 项',
       _aboutTab => _appInfo == null ? '' : 'v${_appInfo!.version}',
       _captureTab =>
         '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
@@ -2136,6 +2138,20 @@ class _SettingsPageState extends State<SettingsPage> {
     final lx = LxColors.of(context);
     final settings = widget.controller.settings;
     final order = resolveWordDetailOrder(settings.wordDetailOrder);
+    final hidden = settings.wordDetailHiddenBlocks.toSet();
+
+    void toggleVisible(String key, bool visible) {
+      final next = {...hidden};
+      if (visible) {
+        next.remove(key);
+      } else {
+        next.add(key);
+      }
+      _saveSettings(
+        settings.copyWith(wordDetailHiddenBlocks: next.toList()),
+        showToast: false,
+      );
+    }
 
     return [
       _FormCard(
@@ -2143,7 +2159,8 @@ class _SettingsPageState extends State<SettingsPage> {
         description:
             '单词详情（墨墨复习揭晓、单词详情弹窗、AI 查询词典卡等）中区块的显示顺序，从上到下排列；'
             '单词标题、变形说明固定在最上方，AI 完善/AI 助记按钮固定在最下方。'
-            '拖动整行调整顺序（鼠标直接拖动，触摸设备上长按拖动）。同一类别不分词典/AI 来源，合并为一项；'
+            '拖动整行调整顺序（鼠标直接拖动，触摸设备上长按拖动），右侧开关控制该项是否展示——'
+            '隐藏仅是不显示，AI 仍照常生成并存储全部内容，重新打开即可看到。同一类别不分词典/AI 来源，合并为一项；'
             '词形、搭配、近义、反义、词族相邻时共用一个面板，分开后各自成面板。调整立即生效并同步到其他设备。',
         children: [
           AnimatedReorderable.list(
@@ -2168,6 +2185,7 @@ class _SettingsPageState extends State<SettingsPage> {
               itemCount: order.length,
               itemBuilder: (context, index) {
                 final key = order[index];
+                final isHidden = hidden.contains(key);
                 return MouseRegion(
                   cursor: SystemMouseCursors.grab,
                   child: Container(
@@ -2206,9 +2224,20 @@ class _SettingsPageState extends State<SettingsPage> {
                         Expanded(
                           child: Text(
                             wordDetailBlockLabel(key),
-                            style: _ts(context, size: 14, color: lx.text),
+                            style: _ts(
+                              context,
+                              size: 14,
+                              color: isHidden ? lx.textSubtle : lx.text,
+                            ),
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        FSwitch(
+                          value: !isHidden,
+                          semanticsLabel: wordDetailBlockLabel(key),
+                          onChange: (v) => toggleVisible(key, v),
+                        ),
+                        const SizedBox(width: 4),
                         Icon(
                           FIcons.gripVertical,
                           size: 18,

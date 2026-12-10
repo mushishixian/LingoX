@@ -10,6 +10,7 @@ const List<String> kAiEnrichCategories = [
   'synonyms',
   'antonyms',
   'family',
+  'decomposition',
   'confusables',
   'phrases',
   'irregular',
@@ -184,6 +185,19 @@ Map<String, dynamic> pruneAiEnrichAgainstEntry(
         if (e is Map && !seen.contains(_norm(e['phrase']?.toString() ?? ''))) e,
     ];
     if (kept.isNotEmpty) out['phrases'] = kept;
+  }
+
+  // Decomposition (word breakdown): the dictionary never provides it, so
+  // a valid AI breakdown always passes through.
+  final decomposition = enrich['decomposition'];
+  if (decomposition is Map) {
+    final parts = decomposition['parts'];
+    if (parts is List &&
+        parts.any(
+          (p) => p is Map && (p['text']?.toString().trim().isNotEmpty ?? false),
+        )) {
+      out['decomposition'] = decomposition;
+    }
   }
 
   if (!has('irregular') && enrich['irregular'] is Map) {

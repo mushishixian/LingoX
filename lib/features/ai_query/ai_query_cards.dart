@@ -162,8 +162,9 @@ class _QueryInputCard extends StatelessWidget {
 class _DictCard extends StatelessWidget {
   final DictLookup lookup;
   final List<String>? detailOrder;
+  final List<String>? hiddenBlocks;
 
-  const _DictCard({required this.lookup, this.detailOrder});
+  const _DictCard({required this.lookup, this.detailOrder, this.hiddenBlocks});
 
   @override
   Widget build(BuildContext context) {
@@ -172,7 +173,11 @@ class _DictCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const LxSectionTitle('词典'),
-          DictEntryView(lookup, detailOrder: detailOrder),
+          DictEntryView(
+            lookup,
+            detailOrder: detailOrder,
+            hiddenBlocks: hiddenBlocks,
+          ),
         ],
       ),
     );
@@ -184,8 +189,13 @@ class _DictCard extends StatelessWidget {
 class _DictForQuestion extends StatelessWidget {
   final String question;
   final List<String>? detailOrder;
+  final List<String>? hiddenBlocks;
 
-  const _DictForQuestion({required this.question, this.detailOrder});
+  const _DictForQuestion({
+    required this.question,
+    this.detailOrder,
+    this.hiddenBlocks,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +208,11 @@ class _DictForQuestion extends StatelessWidget {
     if (hit == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: _DictCard(lookup: hit, detailOrder: detailOrder),
+      child: _DictCard(
+        lookup: hit,
+        detailOrder: detailOrder,
+        hiddenBlocks: hiddenBlocks,
+      ),
     );
   }
 }

@@ -12,6 +12,7 @@ class AiWordInfo {
     required this.word,
     this.enrich = const {},
     this.mnemonics = const [],
+    this.mnemonicsManual = false,
     this.updatedAt = '',
   });
 
@@ -21,8 +22,13 @@ class AiWordInfo {
   /// Structured AI完善 categories. Empty until AI完善 runs.
   final Map<String, dynamic> enrich;
 
-  /// AI-generated memory hooks. Empty until AI助记 runs.
+  /// Memory hooks. AI助记 replaces this list with its single new hook;
+  /// manual edits (see [mnemonicsManual]) also write here.
   final List<String> mnemonics;
+
+  /// True when [mnemonics] carries manual edits. Generating a new AI
+  /// mnemonic (which overwrites) must confirm with the user first.
+  final bool mnemonicsManual;
 
   /// ISO timestamp of the last save (also the sync version).
   final String updatedAt;
@@ -34,11 +40,13 @@ class AiWordInfo {
   AiWordInfo copyWith({
     Map<String, dynamic>? enrich,
     List<String>? mnemonics,
+    bool? mnemonicsManual,
     String? updatedAt,
   }) => AiWordInfo(
     word: word,
     enrich: enrich ?? this.enrich,
     mnemonics: mnemonics ?? this.mnemonics,
+    mnemonicsManual: mnemonicsManual ?? this.mnemonicsManual,
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
@@ -47,6 +55,7 @@ class AiWordInfo {
     'word': word,
     'enrich': enrich,
     'mnemonics': mnemonics,
+    'mnemonicsManual': mnemonicsManual,
     'updatedAt': updatedAt,
   };
 
@@ -65,6 +74,7 @@ class AiWordInfo {
                 if (e.toString().trim().isNotEmpty) e.toString().trim(),
             ]
           : const [],
+      mnemonicsManual: m['mnemonicsManual'] as bool? ?? false,
       updatedAt: m['updatedAt']?.toString() ?? '',
     );
   }
