@@ -53,6 +53,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   int _tab = 0;
   bool _loading = true;
   bool _refreshing = false;
+  Timer? _emptyRetryTimer;
   bool _syncing = false;
   bool _addingCard = false;
   Object? _error;
@@ -237,6 +238,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   @override
   void dispose() {
+    _emptyRetryTimer?.cancel();
     _spellCtrl.removeListener(_onSpellChanged);
     _spellCtrl.dispose();
     super.dispose();
@@ -541,7 +543,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   Future<void> _load({bool refresh = false}) async {
     if (!mounted) return;
     setState(() {
-      if (refresh && _words.isNotEmpty) {
+      if (refresh) {
         _refreshing = true;
       } else {
         _loading = true;
@@ -610,6 +612,27 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _error = e;
       });
     }
+    _syncEmptyRetry();
+  }
+
+  /// While the queue for today is still unpublished (the 墨墨 server
+  /// returns an empty list until the app has initialized today),
+  /// re-pull every minute so the words appear on their own once the
+  /// user has opened the 墨墨 app — no manual tap needed. Runs only on
+  /// a successful but empty load; failures keep the error retry.
+  void _syncEmptyRetry() {
+    final want =
+        _isToday && _words.isEmpty && _error == null && !_loading;
+    if (!want) {
+      _emptyRetryTimer?.cancel();
+      _emptyRetryTimer = null;
+      return;
+    }
+    _emptyRetryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && _words.isEmpty && !_loading && !_refreshing) {
+        unawaited(_load(refresh: true));
+      }
+    });
   }
 
   /// Today's planned 墨墨 queue (finished and unfinished), in 墨墨 order,
@@ -1161,7 +1184,19 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   Widget _buildEmpty(BuildContext context) {
     if (_isToday) {
-      return const LxEmptyState(icon: FIcons.bookOpenCheck, title: '今天没有要复习的词');
+      // The 墨墨 server only publishes today's queue after the app has
+      // synced today, so an empty list usually means "not opened yet"
+      // rather than "nothing due" — offer a re-pull instead of a dead end.
+      return LxEmptyState(
+        icon: FIcons.bookOpenCheck,
+        title: '今天没有要复习的词',
+        message: '墨墨的今日计划在打开墨墨 App 同步后才会下发；若刚同步过，请重新拉取。'
+            '需在墨墨 App 开启自动同步，且今天已打开过墨墨。',
+        actionLabel: '重新拉取',
+        onAction: (_loading || _refreshing)
+            ? null
+            : () => unawaited(_load()),
+      );
     }
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;

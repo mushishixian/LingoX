@@ -116,8 +116,8 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller, size: _phone);
     await _reveal(tester);
@@ -128,8 +128,8 @@ void main() {
     expect(_particles, findsOneWidget);
     expect(plays, ['happy']);
     // The card moves on without waiting for the effect.
-    expect(find.text('second front'), findsOneWidget);
-    expect(find.text('first front'), findsNothing);
+    expect(find.text('secondfront'), findsOneWidget);
+    expect(find.text('firstfront'), findsNothing);
     expect(tester.takeException(), isNull);
 
     await tester.pump(const Duration(seconds: 1));
@@ -142,8 +142,8 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller, size: _phone);
     await _reveal(tester);
@@ -169,8 +169,8 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller, size: _phone, disableAnimations: true);
     await _reveal(tester);
@@ -190,8 +190,8 @@ void main() {
 
   testWidgets('a double tap answers the card once', (tester) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller, size: _phone);
     await _reveal(tester);
@@ -202,18 +202,18 @@ void main() {
     await tester.pumpAndSettle();
 
     final cards = await controller.repository.listStudyCards();
-    final first = cards.firstWhere((c) => c.front == 'first front');
-    final second = cards.firstWhere((c) => c.front == 'second front');
+    final first = cards.firstWhere((c) => c.front == 'firstfront');
+    final second = cards.firstWhere((c) => c.front == 'secondfront');
     expect(first.reviewLogs, hasLength(1));
     expect(second.reviewLogs, isEmpty);
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('auto advance plays no effect and no haptics', (tester) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await controller.updateSettings(
       controller.settings.copyWith(
@@ -225,13 +225,13 @@ void main() {
 
     // First tick: the answer is shown automatically.
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('first back'), findsOneWidget);
+    expect(find.text('firstback'), findsOneWidget);
     expect(_layer, findsNothing);
 
     // Second tick: the card is answered automatically and the next one shows.
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
     expect(_layer, findsNothing);
     expect(_particles, findsNothing);
     expect(plays, isEmpty);
@@ -242,13 +242,13 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller);
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('first back'), findsOneWidget);
+    expect(find.text('firstback'), findsOneWidget);
     expect(plays, isEmpty);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
@@ -258,7 +258,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await tester.pumpAndSettle();
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
     expect(_particles, findsNothing);
     expect(tester.takeException(), isNull);
   });

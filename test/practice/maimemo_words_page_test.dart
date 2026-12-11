@@ -361,6 +361,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('empty today list offers a re-pull that picks up new items', (
+    tester,
+  ) async {
+    final items = <MaiMemoTodayItem>[];
+    await _pumpPage(tester, items: items);
+
+    expect(find.text('今天没有要复习的词'), findsOneWidget);
+    expect(find.text('重新拉取'), findsOneWidget);
+
+    items.add(_item('alpha', null, 0));
+    await _tapText(tester, '重新拉取');
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty today list auto re-pulls until items appear', (
+    tester,
+  ) async {
+    final items = <MaiMemoTodayItem>[];
+    await _pumpPage(tester, items: items);
+    expect(find.text('今天没有要复习的词'), findsOneWidget);
+
+    items.add(_item('alpha', null, 0));
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('dictation: wrong spelling is flagged, then rating applies', (
     tester,
   ) async {

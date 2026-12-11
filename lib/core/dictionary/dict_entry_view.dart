@@ -1,7 +1,5 @@
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show unawaited;
 
-import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
@@ -14,6 +12,7 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/ui/word_hover_popup.dart';
 
 export 'package:lingox/core/dictionary/offline_dictionary.dart';
 
@@ -292,7 +291,7 @@ class DictEntryView extends StatelessWidget {
                 ) ...[
                   if (i > 0) const TextSpan(text: ' · '),
                   WidgetSpan(
-                    child: _HoverWord(
+                    child: HoverWord(
                       lookupText: extras.confusables[i].word,
                       child: Text(
                         extras.confusables[i].word,
@@ -345,7 +344,7 @@ class DictEntryView extends StatelessWidget {
                     style: style(12.5, lx.textMuted, height: 1.5),
                   ),
                   WidgetSpan(
-                    child: _HoverWord(
+                    child: HoverWord(
                       lookupText: word,
                       child: Text(
                         word,
@@ -375,7 +374,7 @@ class DictEntryView extends StatelessWidget {
       final synonymItems = <Widget>[
         if (extras != null)
           for (final w in extras.synonyms)
-            _HoverWord(
+            HoverWord(
               lookupText: w,
               child: Text(w, style: style(14, lx.text, height: 1.5)),
             ),
@@ -387,7 +386,7 @@ class DictEntryView extends StatelessWidget {
       final antonymItems = <Widget>[
         if (extras != null)
           for (final w in extras.antonyms)
-            _HoverWord(
+            HoverWord(
               lookupText: w,
               child: Text(w, style: style(14, lx.text, height: 1.5)),
             ),
@@ -399,7 +398,7 @@ class DictEntryView extends StatelessWidget {
       final familyItems = <Widget>[
         if (extras != null)
           for (final w in extras.family)
-            _HoverWord(
+            HoverWord(
               lookupText: w,
               child: Text(w, style: style(14, lx.text, height: 1.5)),
             ),
@@ -564,7 +563,7 @@ class DictEntryView extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           children: [
-            _HoverWord(
+            HoverWord(
               lookupText: entry.word,
               child: Text(
                 entry.word,
@@ -806,7 +805,7 @@ Map<String, Widget> buildAiWordInfoBlocks(
                 for (var i = 0; i < confusables.length; i++) ...[
                   if (i > 0) const TextSpan(text: ' · '),
                   WidgetSpan(
-                    child: _HoverWord(
+                    child: HoverWord(
                       lookupText: field(confusables[i], 'word'),
                       child: Text(
                         field(confusables[i], 'word'),
@@ -1022,7 +1021,7 @@ Map<String, List<Widget>> buildAiWordInfoExtraItems(
     if (words.isEmpty) continue;
     out[key] = [
       for (final w in words)
-        _HoverWord(
+        HoverWord(
           lookupText: w,
           child: Text(w, style: itemStyle),
         ),
@@ -1219,350 +1218,9 @@ class _DictPill extends StatelessWidget {
   }
 }
 
-/// Every English token in [text] becomes a [_HoverWord]: hovering (mouse) or
-/// tapping (touch) it pops up that word's dictionary explanation. Non-English
-/// runs (Chinese, punctuation) stay plain text, so wrapping is unchanged.
-Widget _hoverEnglishText(String text, TextStyle style) {
-  final spans = <InlineSpan>[];
-  var start = 0;
-  for (final m in _englishTokenRe.allMatches(text)) {
-    if (m.start > start) {
-      spans.add(TextSpan(text: text.substring(start, m.start), style: style));
-    }
-    final word = m.group(0)!;
-    spans.add(
-      WidgetSpan(
-        alignment: PlaceholderAlignment.baseline,
-        baseline: TextBaseline.alphabetic,
-        child: _HoverWord(
-          lookupText: word,
-          child: Text(word, style: style),
-        ),
-      ),
-    );
-    start = m.end;
-  }
-  if (start == 0) return Text(text, style: style);
-  if (start < text.length) {
-    spans.add(TextSpan(text: text.substring(start), style: style));
-  }
-  return Text.rich(TextSpan(style: style, children: spans));
-}
-
-final RegExp _englishTokenRe = RegExp(r"[A-Za-z][A-Za-z'\-]*");
-
-/// Makes [child] (a word in the detail) pop up its dictionary explanation:
-/// mouse hover shows it while hovered, a touch tap pins it until tapped
-/// away. Only one popup exists at a time and its content carries no
-/// [_HoverWord], so popups never nest （最多一层套娃）.
-class _HoverWord extends StatefulWidget {
-  final String lookupText;
-  final Widget child;
-
-  const _HoverWord({required this.lookupText, required this.child});
-
-  @override
-  State<_HoverWord> createState() => _HoverWordState();
-}
-
-class _HoverWordState extends State<_HoverWord> {
-  final GlobalKey _anchorKey = GlobalKey();
-  Timer? _showTimer;
-
-  String get _word => widget.lookupText.trim();
-
-  Rect? _anchorRect() {
-    final box = _anchorKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.attached) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
-
-  void _show({required bool modal}) {
-    final rect = _anchorRect();
-    if (rect == null || !mounted) return;
-    _WordPopup.show(context, _word, rect, modal: modal);
-  }
-
-  @override
-  void dispose() {
-    _showTimer?.cancel();
-    _WordPopup.hideFor(_word);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_word.isEmpty) return widget.child;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) {
-        _WordPopup.hoverEnter(_word);
-        _showTimer?.cancel();
-        _showTimer = Timer(const Duration(milliseconds: 300), () {
-          if (mounted) _show(modal: false);
-        });
-      },
-      onExit: (_) {
-        _showTimer?.cancel();
-        _WordPopup.hoverExit(_word);
-      },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (details) {
-          // Touch/stylus only: mouse is served by hover above, and a tap
-          // there would fight the hover popup. Tapping pins the popup.
-          if (details.kind == PointerDeviceKind.touch ||
-              details.kind == PointerDeviceKind.stylus) {
-            _showTimer?.cancel();
-            final rect = _anchorRect();
-            if (rect != null) _WordPopup.toggle(context, _word, rect);
-          }
-        },
-        child: KeyedSubtree(key: _anchorKey, child: widget.child),
-      ),
-    );
-  }
-}
-
-/// The single word-explanation popup （一层）. Hover popups follow the mouse
-/// (hide shortly after leaving the word); touch popups are pinned behind a
-/// transparent barrier that any outside tap dismisses.
-class _WordPopup {
-  _WordPopup._();
-
-  static OverlayEntry? _entry;
-  static String? _word;
-  static bool _modal = false;
-  static Timer? _hideTimer;
-  static Timer? _lifetimeTimer;
-
-  /// Normalized word currently under the mouse (any _HoverWord instance),
-  /// or null when the mouse is over no word. The popup hides only when this
-  /// becomes null — entering another word never cancels the hide of the
-  /// previous one without a following show/exit managing it.
-  static String? _hoverKey;
-
-  /// Screen rect of the word the popup is anchored to (for the global
-  /// pointer listeners below).
-  static Rect? _anchor;
-
-  static String _key(String word) => word.trim().toLowerCase();
-
-  static void hoverEnter(String word) {
-    _hoverKey = _key(word);
-    cancelPendingHide();
-  }
-
-  static void hoverExit(String word) {
-    if (_hoverKey == _key(word)) _hoverKey = null;
-    if (_modal || _entry == null || _hoverKey != null) return;
-    _scheduleHide(const Duration(milliseconds: 180));
-  }
-
-  static void cancelPendingHide() {
-    _hideTimer?.cancel();
-    _hideTimer = null;
-  }
-
-  /// Hides on the next event-loop turn (safe to call mid pointer dispatch).
-  static void _hideSoon() {
-    cancelPendingHide();
-    _hideTimer = Timer(Duration.zero, hide);
-  }
-
-  static void _scheduleHide(Duration delay) {
-    cancelPendingHide();
-    _hideTimer = Timer(delay, hide);
-  }
-
-  static void hideFor(String word) {
-    if (_key(word) == _word) hide();
-  }
-
-  static void hide() {
-    cancelPendingHide();
-    _lifetimeTimer?.cancel();
-    _lifetimeTimer = null;
-    _entry?.remove();
-    _entry = null;
-    _word = null;
-    _modal = false;
-    _anchor = null;
-  }
-
-  static void toggle(BuildContext context, String word, Rect anchor) {
-    if (_key(word) == _word && _entry != null && _modal) {
-      hide();
-      return;
-    }
-    show(context, word, anchor, modal: true);
-  }
-
-  static Future<DictLookup?> _lookup(String word) async {
-    try {
-      final dict = dictionaryIfReady() ?? await OfflineDictionary.instance();
-      return dict.lookup(word);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  static void show(
-    BuildContext context,
-    String word,
-    Rect anchor, {
-    required bool modal,
-  }) {
-    hide();
-    final screen = MediaQuery.of(context).size;
-    final width = screen.width - 24 < 300 ? screen.width - 24 : 300.0;
-    var left = anchor.left;
-    if (left + width > screen.width - 12) left = screen.width - 12 - width;
-    if (left < 12) left = 12;
-    // Below the word unless that would run off the bottom of the screen.
-    final below = anchor.bottom + 170 < screen.height;
-    final future = _lookup(word);
-    _word = _key(word);
-    _modal = modal;
-    _anchor = anchor;
-    if (!modal) {
-      // Failsafe: a hover popup never outlives this, even when no exit
-      // event ever arrives (wheel-scrolled away under a stationary mouse,
-      // window focus lost, word unmounted without disposal, ...).
-      _lifetimeTimer = Timer(const Duration(seconds: 6), hide);
-    }
-    _entry = OverlayEntry(
-      builder: (overlayContext) {
-        final lx = LxColors.of(overlayContext);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (modal)
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: hide,
-                child: const SizedBox.expand(),
-              ),
-            Positioned(
-              left: left,
-              top: below ? anchor.bottom + 6 : null,
-              bottom: below ? null : screen.height - anchor.top + 6,
-              width: width,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: lx.surface,
-                  borderRadius: BorderRadius.circular(LxRadius.md),
-                  border: Border.all(color: lx.border),
-                  boxShadow: lxCardShadow,
-                ),
-                child: _WordPopupCard(word: word, future: future),
-              ),
-            ),
-            // Screen-wide, non-absorbing pointer watch: scrolling (wheel
-            // signal, or a touch drag that leaves the anchor), or pressing
-            // anywhere away from the word, dismisses the popup. These are
-            // the cases where the word's own hover-exit may never fire.
-            Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: (event) {
-                if (event is PointerScrollEvent) _hideSoon();
-              },
-              onPointerDown: (event) {
-                final a = _anchor;
-                if (a != null && !a.inflate(16).contains(event.position)) {
-                  _hideSoon();
-                }
-              },
-              onPointerMove: (event) {
-                final a = _anchor;
-                if (a != null &&
-                    _modal &&
-                    !a.inflate(40).contains(event.position)) {
-                  _hideSoon();
-                }
-              },
-              child: const SizedBox.expand(),
-            ),
-          ],
-        );
-      },
-    );
-    Overlay.of(context, rootOverlay: true).insert(_entry!);
-  }
-}
-
-/// Plain (non-interactive, no nested hover words) dictionary summary shown
-/// in the [_WordPopup]: headword, phonetic, inflection note, first senses.
-class _WordPopupCard extends StatelessWidget {
-  final String word;
-  final Future<DictLookup?> future;
-
-  const _WordPopupCard({required this.word, required this.future});
-
-  @override
-  Widget build(BuildContext context) {
-    final lx = LxColors.of(context);
-    final typo = context.theme.typography;
-    TextStyle t(double size, Color color, {FontWeight? weight}) =>
-        typo.sm.copyWith(fontSize: size, color: color, fontWeight: weight);
-
-    return FutureBuilder<DictLookup?>(
-      future: future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return Text('正在加载词典…', style: t(13, lx.textMuted));
-        }
-        final lookup = snapshot.data;
-        if (lookup == null) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(word, style: t(15, lx.text, weight: FontWeight.w700)),
-              const SizedBox(height: 4),
-              Text('词典未收录', style: t(13, lx.textMuted)),
-            ],
-          );
-        }
-        final entry = lookup.entry;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.end,
-              spacing: 6,
-              children: [
-                Text(
-                  entry.word,
-                  style: t(15, lx.text, weight: FontWeight.w700),
-                ),
-                if (entry.phonetic.isNotEmpty)
-                  Text('/${entry.phonetic}/', style: t(13, lx.textMuted)),
-              ],
-            ),
-            if (lookup.inflectionNote != null) ...[
-              const SizedBox(height: 2),
-              Text(lookup.inflectionNote!, style: t(12, lx.textMuted)),
-            ],
-            for (var i = 0; i < entry.senses.length && i < 3; i++) ...[
-              const SizedBox(height: 4),
-              Text(
-                _senseLine(entry.senses[i]),
-                style: typo.sm.copyWith(
-                  fontSize: 13,
-                  color: lx.text,
-                  height: 1.45,
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    );
-  }
-}
+/// English tokens become hover/tap words (see word_hover_popup.dart).
+Widget _hoverEnglishText(String text, TextStyle style) =>
+    hoverEnglishText(text, style);
 
 /// Manual mnemonic editor: shows [initial] in a sheet/dialog and resolves
 /// with the saved text (possibly empty = clear), or null when cancelled.

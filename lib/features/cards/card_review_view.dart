@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
@@ -703,19 +704,25 @@ class _CardReviewViewState extends State<CardReviewView>
 
   /// AI完善： generates the detail categories for [term] in one request
   /// and persists them (cloud-synced) merged over any existing AI info.
-  Future<void> _runAiEnrich(StudyCard card, String term) async {
+  /// [silent] suppresses toasts (used when adding a dictionary-miss word
+  /// from the word popup, which toasts the add outcome itself).
+  Future<void> _runAiEnrich(
+    StudyCard card,
+    String term, {
+    bool silent = false,
+  }) async {
     if (_aiBusyWord != null) return;
     final lookup = await _lookupTerm(term);
     if (!mounted) return;
     final entry = lookup?.entry;
     final missing = missingAiEnrichCategories(entry);
     if (entry != null && missing.isEmpty) {
-      _toastAiCard('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+      if (!silent) _toastAiCard('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
       return;
     }
     final settings = _controller.settings;
     if (!_controller.aiClient.isConfigured(settings)) {
-      _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
+      if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
     final key = normalizeAiWordKey(term);
@@ -735,10 +742,12 @@ class _CardReviewViewState extends State<CardReviewView>
       final enrich =
           raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
-        if (entry != null) {
-          _toastAiCard('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
-        } else {
-          _toastAiCard('AI 完善失败', '检查 AI 设置后重试');
+        if (!silent) {
+          if (entry != null) {
+            _toastAiCard('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
+          } else {
+            _toastAiCard('AI 完善失败', '检查 AI 设置后重试');
+          }
         }
         return;
       }
@@ -752,9 +761,9 @@ class _CardReviewViewState extends State<CardReviewView>
       await _controller.repository.saveAiWordInfo(info);
       if (!mounted) return;
       setState(() => _aiInfoByWord[key] = info);
-      _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
+      if (!silent) _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
-      if (mounted) _toastAiCard('AI 完善失败', '$e');
+      if (mounted && !silent) _toastAiCard('AI 完善失败', '$e');
     } finally {
       if (mounted) {
         setState(() {
@@ -860,6 +869,107 @@ class _CardReviewViewState extends State<CardReviewView>
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
     _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
+  }
+
+  bool _addingWord = false;
+
+  /// Card draft built from the stored AI info for a dictionary-miss word
+  /// (first AI sense as meaning, AI examples), or null when no AI senses
+  /// are stored.
+  WordCardDraft? _aiInfoCardDraft(String word) {
+    final enrich =
+        _aiInfoByWord[normalizeAiWordKey(word)]?.enrich ?? const {};
+    if (enrich.isEmpty) return null;
+    String? firstMeaning;
+    final senses = enrich['senses'];
+    if (senses is List) {
+      for (final s in senses) {
+        if (s is Map &&
+            (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          firstMeaning = s['meaning'].toString().trim();
+          break;
+        }
+      }
+    }
+    final examples = <WordCardExample>[];
+    final rawExamples = enrich['examples'];
+    if (rawExamples is List) {
+      for (final e in rawExamples) {
+        if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
+          examples.add(
+            WordCardExample(
+              en: e['en'].toString().trim(),
+              zh: e['zh']?.toString().trim() ?? '',
+            ),
+          );
+        }
+      }
+    }
+    return buildWordCardDraft(
+      front: word,
+      fallbackMeaning: firstMeaning,
+      examples: examples,
+      source: 'manual',
+      sourceLabel: '卡片复习',
+    );
+  }
+
+  /// Adds the tapped [word] as a card and returns the toast title for the
+  /// outcome. Dictionary hits build from the entry; misses fall back to
+  /// stored AI info, generating it silently on the spot when absent
+  /// (same flow as the 墨墨 page's add).
+  Future<String> _addWordCardFromReview(StudyCard card, String word) async {
+    final lookup = await _lookupTerm(word);
+    if (lookup != null) {
+      final draft = buildWordCardDraft(
+        front: lookup.entry.word,
+        dict: lookup,
+        source: 'manual',
+        sourceLabel: '卡片复习',
+      );
+      final added = await addWordCard(_controller.repository, draft);
+      _controller.notifyCardsChanged();
+      return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
+    }
+    if ((_aiInfoByWord[normalizeAiWordKey(word)]?.enrich.isEmpty ?? true)) {
+      await _runAiEnrich(card, word, silent: true);
+    }
+    final draft = _aiInfoCardDraft(word);
+    if (draft == null) return '词典未收录';
+    final added = await addWordCard(_controller.repository, draft);
+    _controller.notifyCardsChanged();
+    return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
+  }
+
+  /// Plus-button handler from the word popup: adds [word] and toasts the
+  /// outcome. ([_current] is captured so a rating advancing the queue
+  /// mid-add cannot redirect the meaning hint.)
+  Future<void> _addWordFromReview(String word) async {
+    final card = _current;
+    if (card == null || _addingWord) return;
+    setState(() => _addingWord = true);
+    try {
+      final title = await _addWordCardFromReview(card, word);
+      if (!mounted) return;
+      if (context.findAncestorStateOfType<FToasterState>() != null) {
+        showFToast(
+          context: context,
+          icon: title == '已加入卡片' ? const Icon(FIcons.check) : null,
+          title: Text(title),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (context.findAncestorStateOfType<FToasterState>() != null) {
+        showFToast(
+          context: context,
+          title: const Text('加入失败'),
+          description: Text('$e'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _addingWord = false);
+    }
   }
 
   /// Stored AI sections + action row under the revealed back: both
@@ -1253,6 +1363,8 @@ class _CardReviewViewState extends State<CardReviewView>
                       height: 1.5,
                       color: lx.text,
                     ),
+                    hoverWords: true,
+                    onAddWord: _addWordFromReview,
                   ),
                 ),
                 if (previewExamples.isNotEmpty) ...[
@@ -1322,6 +1434,8 @@ class _CardReviewViewState extends State<CardReviewView>
                             height: 1.6,
                             color: lx.text,
                           ),
+                          hoverWords: true,
+                          onAddWord: _addWordFromReview,
                         ),
                         if (card.originalText.isNotEmpty ||
                             card.suggestionText.isNotEmpty) ...[
