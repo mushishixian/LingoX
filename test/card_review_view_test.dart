@@ -442,6 +442,25 @@ void main() {
       expect(tts.spoken, isEmpty);
     });
 
+    testWidgets('auto-play speaks a phrase card front on show', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'take off', 'back': '起飞'},
+      ], settings: const AppSettings(ttsAutoPlayReview: true));
+      await _pump(tester, controller);
+      expect(tts.spoken, ['take off']);
+    });
+
+    testWidgets('auto-play never speaks a sentence card', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'I like apples very much today.', 'back': '我今天很喜欢苹果。'},
+      ], settings: const AppSettings(ttsAutoPlayReview: true));
+      await _pump(tester, controller);
+      await _reveal(tester);
+      expect(tts.spoken, isEmpty);
+    });
+
     testWidgets('R speaks the visible side when focus is not in the field', (
       tester,
     ) async {
@@ -539,6 +558,42 @@ void main() {
       await _reveal(tester);
 
       expect(find.textContaining('已有助记口诀'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('auto AI generation on reveal', () {
+    testWidgets('switches on: enrich and mnemonic generate silently', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: const AppSettings(
+        aiApiKey: 'test-key',
+        autoAiEnrich: true,
+        autoAiMnemonic: true,
+      ), aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+      await tester.pumpAndSettle();
+
+      final infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.enrich['senses'], isNotEmpty);
+      expect(infos.single.mnemonics, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('switches off (default): nothing generates on reveal', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: const AppSettings(aiApiKey: 'test-key'),
+        aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(await controller.repository.listAiWordInfos(), isEmpty);
       expect(tester.takeException(), isNull);
     });
   });

@@ -315,7 +315,9 @@ class _CardReviewViewState extends State<CardReviewView>
       _autoMs = 0;
       // Leaving the previous card (answer, undo, next) ends its speech.
       _stopReviewSpeech();
-      if (card != null && _controller.settings.ttsAutoPlayReview) {
+      if (card != null &&
+          _controller.settings.ttsAutoPlayReview &&
+          _autoPlayable(card)) {
         _speakSide(card, revealed: false);
       }
       // After the speak above, so the current card's speech is queued first.
@@ -365,9 +367,10 @@ class _CardReviewViewState extends State<CardReviewView>
     _autoMs = 0;
     _syncTicker();
     _keyFocus.requestFocus();
-    if (_controller.settings.ttsAutoPlayReview) {
+    if (_controller.settings.ttsAutoPlayReview && _autoPlayable(card)) {
       _speakSide(card, revealed: true);
     }
+    unawaited(_maybeAutoGenerateAi(card));
   }
 
   void _coverAnswer() {
@@ -656,6 +659,42 @@ class _CardReviewViewState extends State<CardReviewView>
     return null;
   }
 
+  static final _englishPhraseRe = RegExp(r"^[A-Za-z][A-Za-z'\- ]*$");
+
+  /// Whether [card] may auto-play audio: a pure English word, or an
+  /// English phrase card. Other cards (sentences, grammar questions,
+  /// Chinese terms) never auto-play; manual speak/R still works.
+  static bool _autoPlayable(StudyCard card) {
+    if (isPureEnglishWord(card.front)) return true;
+    final term = _phraseTerm(card);
+    return term != null && _englishPhraseRe.hasMatch(term);
+  }
+
+  /// Auto-generation on reveal (settings-gated, silent): enrich pure
+  /// words whose record is still empty, mnemonic word/phrase cards with
+  /// no mnemonic yet. Manual mnemonics are never auto-overwritten.
+  Future<void> _maybeAutoGenerateAi(StudyCard card) async {
+    final settings = _controller.settings;
+    if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
+    final pure = _pureWordTerm(card);
+    final term = pure ?? _phraseTerm(card);
+    if (term == null) return;
+    final key = normalizeAiWordKey(term);
+    if (pure != null && settings.autoAiEnrich) {
+      final info = _aiInfoByWord[key];
+      if (info == null || info.enrich.isEmpty) {
+        await _runAiEnrich(card, term, silent: true);
+      }
+    }
+    if (!mounted || !settings.autoAiMnemonic) return;
+    final info = _aiInfoByWord[key];
+    final hasMnemonic =
+        info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
+    if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
+      await _runAiMnemonic(card, term, silent: true);
+    }
+  }
+
   String? _aiBusyKindFor(String term) =>
       _aiBusyWord == normalizeAiWordKey(term) ? _aiBusyKind : null;
 
@@ -777,11 +816,15 @@ class _CardReviewViewState extends State<CardReviewView>
   /// AI助记： generates one memory hook for [term] and replaces the stored
   /// mnemonics with it (synced). When the current mnemonics carry manual
   /// edits, asks first — generating overwrites them.
-  Future<void> _runAiMnemonic(StudyCard card, String term) async {
+  Future<void> _runAiMnemonic(
+    StudyCard card,
+    String term, {
+    bool silent = false,
+  }) async {
     if (_aiBusyWord != null) return;
     final settings = _controller.settings;
     if (!_controller.aiClient.isConfigured(settings)) {
-      _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
+      if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
     final key = normalizeAiWordKey(term);
@@ -789,6 +832,8 @@ class _CardReviewViewState extends State<CardReviewView>
     if (before != null &&
         before.mnemonicsManual &&
         before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+      // Silent (auto) generation never overwrites a manual mnemonic.
+      if (silent) return;
       final ok = await showMnemonicOverwriteConfirm(context);
       if (!ok || !mounted) return;
     }
@@ -810,7 +855,7 @@ class _CardReviewViewState extends State<CardReviewView>
       if (!mounted) return;
       final mnemonic = result.mnemonic.trim();
       if (mnemonic.isEmpty) {
-        _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
+        if (!silent) _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
         return;
       }
       final info = AiWordInfo(
@@ -825,9 +870,9 @@ class _CardReviewViewState extends State<CardReviewView>
       await _controller.repository.saveAiWordInfo(info);
       if (!mounted) return;
       setState(() => _aiInfoByWord[key] = info);
-      _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
+      if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
-      if (mounted) _toastAiCard('AI 助记失败', '$e');
+      if (mounted && !silent) _toastAiCard('AI 助记失败', '$e');
     } finally {
       if (mounted) {
         setState(() {

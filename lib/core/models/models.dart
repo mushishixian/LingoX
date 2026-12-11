@@ -1026,6 +1026,15 @@ final String grammarQuizKind;
   /// Speaker id of the Kitten model, e.g. 'expr-voice-2-f'. Device-local.
   final String ttsKittenVoice;
   final bool ttsAutoPlayReview;
+
+  /// Card review: auto-generate AI完善 (pure-word cards) when the back
+  /// is revealed and the enrich record is still empty.
+  final bool autoAiEnrich;
+
+  /// Card review: auto-generate AI助记 (word/phrase cards) when the back
+  /// is revealed and no mnemonic exists yet (manual edits never auto-
+  /// overwritten).
+  final bool autoAiMnemonic;
   /// Device-local: check for app updates on startup (at most every 12 h).
   final bool autoCheckUpdates;
   /// Device-local: ISO time of the last automatic update check; '' = never.
@@ -1144,6 +1153,8 @@ this.grammarQuizKind = 'auto',
     this.ttsKokoroVoice = 'af_heart',
     this.ttsKittenVoice = 'expr-voice-2-f',
     this.ttsAutoPlayReview = false,
+    this.autoAiEnrich = false,
+    this.autoAiMnemonic = false,
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
     this.wordDetailOrder = const <String>[],
@@ -1280,6 +1291,8 @@ String? grammarQuizKind,
     String? ttsKokoroVoice,
     String? ttsKittenVoice,
     bool? ttsAutoPlayReview,
+    bool? autoAiEnrich,
+    bool? autoAiMnemonic,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
     List<String>? wordDetailOrder,
@@ -1383,6 +1396,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     ttsKokoroVoice: ttsKokoroVoice ?? this.ttsKokoroVoice,
     ttsKittenVoice: ttsKittenVoice ?? this.ttsKittenVoice,
     ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
+    autoAiEnrich: autoAiEnrich ?? this.autoAiEnrich,
+    autoAiMnemonic: autoAiMnemonic ?? this.autoAiMnemonic,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
     wordDetailOrder: wordDetailOrder ?? this.wordDetailOrder,
@@ -1421,6 +1436,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsKokoroVoice': ttsKokoroVoice,
     'ttsKittenVoice': ttsKittenVoice,
     'ttsAutoPlayReview': ttsAutoPlayReview,
+    'autoAiEnrich': autoAiEnrich,
+    'autoAiMnemonic': autoAiMnemonic,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
     'wordDetailOrder': wordDetailOrder,
@@ -1568,6 +1585,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAccent': ttsAccent,
     'ttsSpeed': ttsSpeed,
     'ttsAutoPlayReview': ttsAutoPlayReview,
+    'autoAiEnrich': autoAiEnrich,
+    'autoAiMnemonic': autoAiMnemonic,
     'wordDetailOrder': wordDetailOrder,
     'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
   };
@@ -1696,6 +1715,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       ttsKokoroVoice: m['ttsKokoroVoice'] as String? ?? 'af_heart',
       ttsKittenVoice: m['ttsKittenVoice'] as String? ?? 'expr-voice-2-f',
       ttsAutoPlayReview: m['ttsAutoPlayReview'] as bool? ?? false,
+      autoAiEnrich: m['autoAiEnrich'] as bool? ?? false,
+      autoAiMnemonic: m['autoAiMnemonic'] as bool? ?? false,
       autoCheckUpdates: m['autoCheckUpdates'] as bool? ?? true,
       lastUpdateCheck: m['lastUpdateCheck'] as String? ?? '',
       captureEnabled: m['captureEnabled'] as bool? ?? true,
