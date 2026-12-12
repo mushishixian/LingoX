@@ -115,8 +115,9 @@ class _CapturePopupState extends State<CapturePopup> {
   /// Stored (or just-generated) AI info for the current dictionary word.
   AiWordInfo? _aiInfo;
 
-  /// Which AI action is running for the current word ('enrich'|'mnemonic').
-  String? _aiBusyKind;
+  /// Which AI actions are running for the current word ('enrich' and/or
+  /// 'mnemonic'); the two kinds run independently, side by side.
+  final Set<String> _aiBusyKinds = {};
   bool _failed = false;
   bool _unconfigured = false;
   CaptureTranslation? _result;
@@ -187,7 +188,7 @@ class _CapturePopupState extends State<CapturePopup> {
     _loading = true;
     _examplesLoading = false;
     _aiInfo = null;
-    _aiBusyKind = null;
+    _aiBusyKinds.clear();
     _failed = false;
     _unconfigured = false;
     _result = null;
@@ -451,7 +452,7 @@ class _CapturePopupState extends State<CapturePopup> {
   /// overwrite previous AI data only — dictionary-present categories are
   /// pruned away first, so dictionary data is never overwritten.
   Future<void> _runAiEnrich(String word, DictLookup lookup) async {
-    if (_aiBusyKind != null) return;
+    if (_aiBusyKinds.contains('enrich')) return;
     final entry = lookup.entry;
     final missing = missingAiEnrichCategories(entry);
     if (missing.isEmpty) {
@@ -463,7 +464,7 @@ class _CapturePopupState extends State<CapturePopup> {
       return;
     }
     final key = normalizeAiWordKey(word);
-    setState(() => _aiBusyKind = 'enrich');
+    setState(() => _aiBusyKinds.add('enrich'));
     try {
       final raw = await widget.aiClient.enrichWord(
         settings: widget.settings,
@@ -493,7 +494,7 @@ class _CapturePopupState extends State<CapturePopup> {
     } catch (e) {
       if (mounted) _toastAi('AI 完善失败', '$e');
     } finally {
-      if (mounted) setState(() => _aiBusyKind = null);
+      if (mounted) setState(() => _aiBusyKinds.remove('enrich'));
     }
   }
 
@@ -501,7 +502,7 @@ class _CapturePopupState extends State<CapturePopup> {
   /// mnemonics with it. When the current mnemonics carry manual edits, asks
   /// first — generating overwrites them.
   Future<void> _runAiMnemonic(String word, DictLookup lookup) async {
-    if (_aiBusyKind != null) return;
+    if (_aiBusyKinds.contains('mnemonic')) return;
     if (!_aiReady) {
       _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
@@ -515,7 +516,7 @@ class _CapturePopupState extends State<CapturePopup> {
       final ok = await showMnemonicOverwriteConfirm(context);
       if (!ok || !mounted) return;
     }
-    setState(() => _aiBusyKind = 'mnemonic');
+    setState(() => _aiBusyKinds.add('mnemonic'));
     try {
       final result = await widget.aiClient.generateMnemonic(
         settings: widget.settings,
@@ -545,7 +546,7 @@ class _CapturePopupState extends State<CapturePopup> {
     } catch (e) {
       if (mounted) _toastAi('AI 助记失败', '$e');
     } finally {
-      if (mounted) setState(() => _aiBusyKind = null);
+      if (mounted) setState(() => _aiBusyKinds.remove('mnemonic'));
     }
   }
 
@@ -760,7 +761,7 @@ class _CapturePopupState extends State<CapturePopup> {
                   LxNoSelect(
                     child: AiWordActionRow(
                       compact: true,
-                      busyKind: _aiBusyKind,
+                      busyKinds: _aiBusyKinds,
                       onEnrich: () =>
                           _runAiEnrich(_dict!.entry.word, _dict!),
                       onMnemonic: () =>
@@ -1143,7 +1144,7 @@ class _CapturePopupState extends State<CapturePopup> {
           detailOrder: widget.settings.wordDetailOrder,
           hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
           aiInfo: _displayAiInfo(display.entry.word),
-          aiBusyKind: _aiBusyKind,
+          aiBusyKinds: _aiBusyKinds,
           showAiActions: false,
           onAiEnrich: () => _runAiEnrich(display.entry.word, display),
           onAiMnemonic: () => _runAiMnemonic(display.entry.word, display),

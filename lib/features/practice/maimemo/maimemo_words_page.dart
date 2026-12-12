@@ -12,6 +12,7 @@ import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
+import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
@@ -97,9 +98,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// today's words; the sticking source needs no lookup (always true).
   Set<String> _stickingKeys = {};
 
-  /// The word/key currently generating AI info, and which kind.
-  String? _aiBusyWord;
-  String? _aiBusyKind;
+  /// Words currently generating AI info, tracked per kind so AI完善 and
+  /// AI助记 for the same word can run side by side (each button spins and
+  /// disables only itself).
+  final Set<String> _aiBusyEnrichWords = {};
+  final Set<String> _aiBusyMnemonicWords = {};
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
 
@@ -308,8 +311,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _stickingKeys.contains(word.vocId) ||
       _stickingKeys.contains('spelling:${word.spelling.trim().toLowerCase()}');
 
-  String? _busyKindFor(String spelling) =>
-      _aiBusyWord == normalizeAiWordKey(spelling) ? _aiBusyKind : null;
+  Set<String> _busyKindsFor(String spelling) {
+    final key = normalizeAiWordKey(spelling);
+    return {
+      if (_aiBusyEnrichWords.contains(key)) 'enrich',
+      if (_aiBusyMnemonicWords.contains(key)) 'mnemonic',
+    };
+  }
 
   void _toastAi(String title, [String? description]) {
     showFToast(
@@ -400,7 +408,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _zhMeaning(word.spelling, lookup).isEmpty;
     if (!needsExample && !needsMeaning) return false;
     final key = normalizeAiWordKey(word.spelling);
-    if (_aiBusyWord == key && _aiBusyKind == 'enrich') return true;
+    if (_aiBusyEnrichWords.contains(key)) return true;
     if (_exampleAttempts.contains(key)) return false;
     // Not attempted yet: generation is pending only when AI could run;
     // without a configured AI the question just proceeds without a clue.
@@ -425,7 +433,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _zhMeaning(word.spelling, lookup).isEmpty;
     if (!needsExample && !needsMeaning) return;
     final key = normalizeAiWordKey(word.spelling);
-    if (_exampleAttempts.contains(key) || _aiBusyWord != null) return;
+    if (_exampleAttempts.contains(key) || _aiBusyEnrichWords.contains(key)) {
+      return;
+    }
     final settings = widget.controller.settings;
     if (!widget.controller.aiClient.isConfigured(settings)) return;
     _exampleAttempts.add(key);
@@ -443,7 +453,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     DictLookup? lookup, {
     bool silent = false,
   }) async {
-    if (_aiBusyWord != null) return;
+    final key = normalizeAiWordKey(word);
+    if (_aiBusyEnrichWords.contains(key)) return;
     final entry = lookup?.entry;
     final missing = missingAiEnrichCategories(entry);
     if (entry != null && missing.isEmpty) {
@@ -455,11 +466,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final key = normalizeAiWordKey(word);
-    setState(() {
-      _aiBusyWord = key;
-      _aiBusyKind = 'enrich';
-    });
+    setState(() => _aiBusyEnrichWords.add(key));
     try {
       final raw = await widget.controller.aiClient.enrichWord(
         settings: settings,
@@ -487,20 +494,30 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         mnemonics: existing?.mnemonics ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
-      await widget.controller.repository.saveAiWordInfo(info);
-      if (!mounted) return;
+      // Publish synchronously before the save awaits, so a concurrently
+      // finishing AI助记 merges over this enrich instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
+      try {
+        await widget.controller.repository.saveAiWordInfo(info);
+      } catch (_) {
+        if (identical(_aiInfoByWord[key], info)) {
+          setState(() {
+            if (existing == null) {
+              _aiInfoByWord.remove(key);
+            } else {
+              _aiInfoByWord[key] = existing;
+            }
+          });
+        }
+        rethrow;
+      }
+      if (!mounted) return;
       if (!silent) _toastAi('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
       if (!mounted || silent) return;
       _toastAi('AI 完善失败', '$e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _aiBusyWord = null;
-          _aiBusyKind = null;
-        });
-      }
+      if (mounted) setState(() => _aiBusyEnrichWords.remove(key));
     }
   }
 
@@ -508,13 +525,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// mnemonics with it (synced). When the current mnemonics carry manual
   /// edits, asks first — generating overwrites them.
   Future<void> _runAiMnemonic(String word, DictLookup? lookup) async {
-    if (_aiBusyWord != null) return;
+    final key = normalizeAiWordKey(word);
+    if (_aiBusyMnemonicWords.contains(key)) return;
     final settings = widget.controller.settings;
     if (!widget.controller.aiClient.isConfigured(settings)) {
       _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final key = normalizeAiWordKey(word);
     final before = _aiInfoByWord[key];
     if (before != null &&
         before.mnemonicsManual &&
@@ -522,10 +539,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final ok = await showMnemonicOverwriteConfirm(context);
       if (!ok || !mounted) return;
     }
-    setState(() {
-      _aiBusyWord = key;
-      _aiBusyKind = 'mnemonic';
-    });
+    setState(() => _aiBusyMnemonicWords.add(key));
     try {
       final result = await widget.controller.aiClient.generateMnemonic(
         settings: settings,
@@ -551,20 +565,30 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         mnemonics: [mnemonic],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
-      await widget.controller.repository.saveAiWordInfo(info);
-      if (!mounted) return;
+      // Publish synchronously before the save awaits, so a concurrently
+      // finishing AI完善 merges over this mnemonic instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
+      try {
+        await widget.controller.repository.saveAiWordInfo(info);
+      } catch (_) {
+        if (identical(_aiInfoByWord[key], info)) {
+          setState(() {
+            if (existing == null) {
+              _aiInfoByWord.remove(key);
+            } else {
+              _aiInfoByWord[key] = existing;
+            }
+          });
+        }
+        rethrow;
+      }
+      if (!mounted) return;
       _toastAi('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
       if (!mounted) return;
       _toastAi('AI 助记失败', '$e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _aiBusyWord = null;
-          _aiBusyKind = null;
-        });
-      }
+      if (mounted) setState(() => _aiBusyMnemonicWords.remove(key));
     }
   }
 
@@ -653,7 +677,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           AiWordActionRow(
             onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
             onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
-            busyKind: _busyKindFor(spelling),
+            busyKinds: _busyKindsFor(spelling),
           ),
         ],
       ],
@@ -1174,9 +1198,21 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   void _reveal() {
     if (_revealed || _session?.current == null) return;
+    unawaited(
+      Haptics.reveal(enabled: widget.controller.settings.reviewHaptics),
+    );
     _spellFocusPending = false;
     setState(() => _revealed = true);
   }
+
+  /// The card-review rating a 墨墨 grade maps to (shared FSRS state and
+  /// haptic pattern per grade).
+  static CardRating _cardRatingOf(MaiMemoRating rating) => switch (rating) {
+        MaiMemoRating.forget => CardRating.again,
+        MaiMemoRating.vague => CardRating.hard,
+        MaiMemoRating.familiar => CardRating.good,
+        MaiMemoRating.wellFamiliar => CardRating.easy,
+      };
 
   /// Rates the current word (only once its answer is showing) and advances
   /// the round; weak ratings requeue the word a few cards later. The rating
@@ -1187,6 +1223,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final rated = session?.current;
     if (rated == null) return;
     if (_isSpelling ? !_spellChecked : !_revealed) return;
+    unawaited(
+      Haptics.answer(
+        _cardRatingOf(rating),
+        enabled: widget.controller.settings.reviewHaptics,
+      ),
+    );
     setState(() {
       session!.rate(rating);
       _resetCardTransient();
@@ -1232,12 +1274,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         card = await repo.findStudyCardByFront(word.spelling);
         if (card == null) return;
       }
-      final cardRating = switch (rating) {
-        MaiMemoRating.forget => CardRating.again,
-        MaiMemoRating.vague => CardRating.hard,
-        MaiMemoRating.familiar => CardRating.good,
-        MaiMemoRating.wellFamiliar => CardRating.easy,
-      };
+      final cardRating = _cardRatingOf(rating);
       final now = DateTime.now();
       final result = FsrsScheduler(
         FsrsConfig.fromSettings(widget.controller.settings),
@@ -1264,9 +1301,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   void _checkSpelling(MaiMemoWordEntry word) {
     if (_spellChecked) return;
     _spellFocusPending = false;
+    final correct = spellingMatches(_spellCtrl.text, word.spelling);
+    unawaited(
+      Haptics.answer(
+        correct ? CardRating.easy : CardRating.again,
+        enabled: widget.controller.settings.reviewHaptics,
+      ),
+    );
     setState(() {
       _spellChecked = true;
-      _spellCorrect = spellingMatches(_spellCtrl.text, word.spelling);
+      _spellCorrect = correct;
     });
   }
 
@@ -1556,7 +1600,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 if (_dict != null || _dictFailed) ...[
                   AiWordActionRow(
                     compact: true,
-                    busyKind: _busyKindFor(word.spelling),
+                    busyKinds: _busyKindsFor(word.spelling),
                     onEnrich: () => _runAiEnrich(word.spelling, lookup),
                     onMnemonic: () => _runAiMnemonic(word.spelling, lookup),
                   ),
@@ -1846,7 +1890,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       lookup,
                       aiInfo: _aiInfoFor(word.spelling),
                       isSticking: _isStickingWord(word),
-                      aiBusyKind: _busyKindFor(word.spelling),
+                      aiBusyKinds: _busyKindsFor(word.spelling),
                       showAiActions: false,
                       detailOrder: widget.controller.settings.wordDetailOrder,
                       hiddenBlocks:
@@ -2212,7 +2256,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     lookup,
                     aiInfo: _aiInfoFor(word.spelling),
                     isSticking: _isStickingWord(word),
-                    aiBusyKind: _busyKindFor(word.spelling),
+                    aiBusyKinds: _busyKindsFor(word.spelling),
                     detailOrder: widget.controller.settings.wordDetailOrder,
                     hiddenBlocks:
                         widget.controller.settings.wordDetailHiddenBlocks,

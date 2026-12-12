@@ -84,8 +84,8 @@ String dictCardBack(DictLookup lookup) => buildWordCardDraft(
 /// [aiInfo] is the stored AI-generated info for the word (AI完善 + AI助记),
 /// rendered with an AI badge so it stays distinct from dictionary data.
 /// [onAiEnrich]/[onAiMnemonic] show the AI完善/AI助记 buttons when given
-/// (callers that own an AI client and the repository); [aiBusyKind] marks
-/// which one is running ('enrich' or 'mnemonic'). [isSticking] marks a
+/// (callers that own an AI client and the repository); [aiBusyKinds] marks
+/// which ones are running ('enrich' and/or 'mnemonic'). [isSticking] marks a
 /// 墨墨顽固词 with a pill.
 class DictEntryView extends StatelessWidget {
   final DictLookup lookup;
@@ -93,7 +93,7 @@ class DictEntryView extends StatelessWidget {
   final AiWordInfo? aiInfo;
   final Future<void> Function()? onAiEnrich;
   final Future<void> Function()? onAiMnemonic;
-  final String? aiBusyKind;
+  final Set<String> aiBusyKinds;
   final bool isSticking;
 
   /// Saved word-detail block order from settings （卡片设置）; null/empty means
@@ -124,7 +124,7 @@ class DictEntryView extends StatelessWidget {
     this.aiInfo,
     this.onAiEnrich,
     this.onAiMnemonic,
-    this.aiBusyKind,
+    this.aiBusyKinds = const {},
     this.isSticking = false,
     this.detailOrder,
     this.selectable = true,
@@ -601,7 +601,7 @@ class DictEntryView extends StatelessWidget {
           AiWordActionRow(
             onEnrich: onAiEnrich,
             onMnemonic: onAiMnemonic,
-            busyKind: aiBusyKind,
+            busyKinds: aiBusyKinds,
           ),
         ],
       ],
@@ -1030,33 +1030,33 @@ Map<String, List<Widget>> buildAiWordInfoExtraItems(
   return out;
 }
 
-/// The AI完善 / AI助记 buttons under the word detail. [busyKind] ('enrich'
-/// or 'mnemonic') disables both and spins the running one. [compact] makes
-/// the row shorter (34px, smaller label) for pinned bottom bars.
+/// The AI完善 / AI助记 buttons under the word detail. Each kind in
+/// [busyKinds] ('enrich' and/or 'mnemonic') spins and disables only its own
+/// button, so the two generation kinds can run side by side. [compact]
+/// makes the row shorter (34px, smaller label) for pinned bottom bars.
 class AiWordActionRow extends StatelessWidget {
   final Future<void> Function()? onEnrich;
   final Future<void> Function()? onMnemonic;
-  final String? busyKind;
+  final Set<String> busyKinds;
   final bool compact;
 
   const AiWordActionRow({
     super.key,
     this.onEnrich,
     this.onMnemonic,
-    this.busyKind,
+    this.busyKinds = const {},
     this.compact = false,
   });
 
   @override
   Widget build(BuildContext context) {
     Widget button(String label, String kind, Future<void> Function()? cb) {
+      final busy = busyKinds.contains(kind);
       final fbutton = FButton(
         variant: FButtonVariant.outline,
         size: compact ? FButtonSizeVariant.sm : FButtonSizeVariant.md,
-        onPress: (busyKind == null && cb != null)
-            ? () => unawaited(cb())
-            : null,
-        prefix: busyKind == kind
+        onPress: (cb != null && !busy) ? () => unawaited(cb()) : null,
+        prefix: busy
             ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
             : null,
         child: Text(label),

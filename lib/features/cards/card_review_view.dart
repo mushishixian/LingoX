@@ -79,9 +79,11 @@ class _CardReviewViewState extends State<CardReviewView>
   /// 墨墨 page and capture popup use).
   Map<String, AiWordInfo> _aiInfoByWord = {};
 
-  /// The term currently generating AI info, and which kind.
-  String? _aiBusyWord;
-  String? _aiBusyKind;
+  /// Terms currently generating AI info, tracked per kind so AI完善 and
+  /// AI助记 for the same term can run side by side (each button spins and
+  /// disables only itself).
+  final Set<String> _aiBusyEnrichWords = {};
+  final Set<String> _aiBusyMnemonicWords = {};
 
   OfflineDictionary? _dict;
   final _undoStack = <_UndoStep>[];
@@ -695,8 +697,13 @@ class _CardReviewViewState extends State<CardReviewView>
     }
   }
 
-  String? _aiBusyKindFor(String term) =>
-      _aiBusyWord == normalizeAiWordKey(term) ? _aiBusyKind : null;
+  Set<String> _aiBusyKindsFor(String term) {
+    final key = normalizeAiWordKey(term);
+    return {
+      if (_aiBusyEnrichWords.contains(key)) 'enrich',
+      if (_aiBusyMnemonicWords.contains(key)) 'mnemonic',
+    };
+  }
 
   void _toastAiCard(String title, [String? description]) {
     if (context.findAncestorStateOfType<FToasterState>() == null) return;
@@ -750,7 +757,8 @@ class _CardReviewViewState extends State<CardReviewView>
     String term, {
     bool silent = false,
   }) async {
-    if (_aiBusyWord != null) return;
+    final key = normalizeAiWordKey(term);
+    if (_aiBusyEnrichWords.contains(key)) return;
     final lookup = await _lookupTerm(term);
     if (!mounted) return;
     final entry = lookup?.entry;
@@ -764,11 +772,7 @@ class _CardReviewViewState extends State<CardReviewView>
       if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final key = normalizeAiWordKey(term);
-    setState(() {
-      _aiBusyWord = key;
-      _aiBusyKind = 'enrich';
-    });
+    setState(() => _aiBusyEnrichWords.add(key));
     try {
       final raw = await _controller.aiClient.enrichWord(
         settings: settings,
@@ -797,19 +801,29 @@ class _CardReviewViewState extends State<CardReviewView>
         mnemonics: existing?.mnemonics ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
-      await _controller.repository.saveAiWordInfo(info);
-      if (!mounted) return;
+      // Publish synchronously before the save awaits, so a concurrently
+      // finishing AI助记 merges over this enrich instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
+      try {
+        await _controller.repository.saveAiWordInfo(info);
+      } catch (_) {
+        if (identical(_aiInfoByWord[key], info)) {
+          setState(() {
+            if (existing == null) {
+              _aiInfoByWord.remove(key);
+            } else {
+              _aiInfoByWord[key] = existing;
+            }
+          });
+        }
+        rethrow;
+      }
+      if (!mounted) return;
       if (!silent) _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
       if (mounted && !silent) _toastAiCard('AI 完善失败', '$e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _aiBusyWord = null;
-          _aiBusyKind = null;
-        });
-      }
+      if (mounted) setState(() => _aiBusyEnrichWords.remove(key));
     }
   }
 
@@ -821,13 +835,13 @@ class _CardReviewViewState extends State<CardReviewView>
     String term, {
     bool silent = false,
   }) async {
-    if (_aiBusyWord != null) return;
+    final key = normalizeAiWordKey(term);
+    if (_aiBusyMnemonicWords.contains(key)) return;
     final settings = _controller.settings;
     if (!_controller.aiClient.isConfigured(settings)) {
       if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final key = normalizeAiWordKey(term);
     final before = _aiInfoByWord[key];
     if (before != null &&
         before.mnemonicsManual &&
@@ -839,10 +853,7 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     final lookup = await _lookupTerm(term);
     if (!mounted) return;
-    setState(() {
-      _aiBusyWord = key;
-      _aiBusyKind = 'mnemonic';
-    });
+    setState(() => _aiBusyMnemonicWords.add(key));
     try {
       final result = await _controller.aiClient.generateMnemonic(
         settings: settings,
@@ -858,28 +869,41 @@ class _CardReviewViewState extends State<CardReviewView>
         if (!silent) _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
         return;
       }
+      // Merge over the latest record (not the pre-generation snapshot), so
+      // a concurrently finishing AI完善 is preserved.
+      final existing = _aiInfoByWord[key];
       final info = AiWordInfo(
         word: key,
         enrich: pruneAiEnrichAgainstEntry(
-          before?.enrich ?? const {},
+          existing?.enrich ?? const {},
           lookup?.entry,
         ),
         mnemonics: [mnemonic],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
-      await _controller.repository.saveAiWordInfo(info);
-      if (!mounted) return;
+      // Publish synchronously before the save awaits, so a concurrently
+      // finishing AI完善 merges over this mnemonic instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
+      try {
+        await _controller.repository.saveAiWordInfo(info);
+      } catch (_) {
+        if (identical(_aiInfoByWord[key], info)) {
+          setState(() {
+            if (existing == null) {
+              _aiInfoByWord.remove(key);
+            } else {
+              _aiInfoByWord[key] = existing;
+            }
+          });
+        }
+        rethrow;
+      }
+      if (!mounted) return;
       if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
       if (mounted && !silent) _toastAiCard('AI 助记失败', '$e');
     } finally {
-      if (mounted) {
-        setState(() {
-          _aiBusyWord = null;
-          _aiBusyKind = null;
-        });
-      }
+      if (mounted) setState(() => _aiBusyMnemonicWords.remove(key));
     }
   }
 
@@ -1044,7 +1068,7 @@ class _CardReviewViewState extends State<CardReviewView>
         AiWordActionRow(
           onEnrich: pure != null ? () => _runAiEnrich(card, term) : null,
           onMnemonic: () => _runAiMnemonic(card, term),
-          busyKind: _aiBusyKindFor(term),
+          busyKinds: _aiBusyKindsFor(term),
           compact: compact,
         ),
       ],
