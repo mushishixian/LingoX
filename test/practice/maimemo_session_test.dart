@@ -109,7 +109,7 @@ void main() {
       expect(session.countOf(MaiMemoRating.forget), 1);
     });
 
-    test('latest rating wins for counts and weak words', () {
+    test('latest rating wins counts, but ever-weak survives for retry', () {
       final session = MaiMemoReviewSession([_w('a'), _w('b')]);
       final a = session.current!.spelling;
       session.rate(MaiMemoRating.forget); // a requeues behind b, then rated
@@ -119,6 +119,13 @@ void main() {
       expect(session.countOf(MaiMemoRating.forget), 0);
       expect(session.countOf(MaiMemoRating.familiar), 2);
       expect(session.weakWordsFrom([_w('a'), _w('b')]), isEmpty);
+      // a was forgotten first — passing minutes later in the same round
+      // does not erase that it was struggled with.
+      expect(session.everWeakCount, 1);
+      expect(
+        session.everWeakWordsFrom([_w('a'), _w('b')]).map((w) => w.spelling),
+        [a],
+      );
     });
 
     test('empty session is finished and rating is a no-op', () {

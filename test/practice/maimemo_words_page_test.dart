@@ -1,7 +1,12 @@
-// The 墨墨单词 page's review tab: four-grade rating with spaced requeueing
-// of weak words, and the 听音默写 dictation mode (type the spelling, check,
-// then rate). The dictionary asset bundle is missing on purpose: reveal and
-// rating work without a dictionary hit (it just shows the loading state).
+// The 墨墨单词 page's review tab: a recognition （认记） round first
+// (four-grade rating with spaced requeueing of weak words); only after it
+// finishes can the spelling modes （听写 / 中到英 consolidation: a blanked
+// example clues the word, type the spelling, check, then rate; a word
+// without an example gets one from silent AI完善 before the question is
+// posed) be chosen. Keyboard: Enter reveals/checks, 1–4 rates. The
+// dictionary asset bundle is missing on purpose: reveal and rating work
+// without a dictionary hit (it just shows the loading state), and the fake
+// AI below stands in for AI完善 responses.
 
 // ignore_for_file: deprecated_member_use
 
@@ -11,6 +16,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -18,6 +25,7 @@ import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
+import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
 
 /// Serves no assets: the offline dictionary never loads.
@@ -203,6 +211,14 @@ Future<void> _tapButton(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// Finishes the default recognition round as 认识， landing on the summary
+/// where 巩固训练 can be chosen.
+Future<void> _finishRecallRound(WidgetTester tester) async {
+  await _tapText(tester, '显示释义');
+  await _tapRating(tester, '认识');
+  expect(find.text('本轮完成'), findsOneWidget);
+}
+
 /// Taps a rating button by label (the pill can show the same word).
 Future<void> _tapRating(WidgetTester tester, String label) async {
   final button = find.ancestor(
@@ -221,8 +237,10 @@ void main() {
     await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
 
     expect(find.text('abandon'), findsOneWidget);
-    expect(find.text('看词想义'), findsOneWidget);
-    expect(find.text('听音默写'), findsOneWidget);
+    // A round starts as recognition only: no spelling-mode switch mid-round.
+    expect(find.text('看词想义'), findsNothing);
+    expect(find.text('听写'), findsNothing);
+    expect(find.text('中到英'), findsNothing);
 
     // Reveal, then all four grades are offered (the pill may repeat 忘记).
     await _tapText(tester, '显示释义');
@@ -244,12 +262,96 @@ void main() {
     await _tapRating(tester, '忘记');
     expect(find.text('本轮完成'), findsOneWidget);
     expect(find.textContaining('忘记 1'), findsOneWidget);
-    expect(find.text('重练没掌握的（1）'), findsOneWidget);
+    expect(find.text('听写巩固（1）'), findsOneWidget);
+    expect(find.text('中到英巩固（1）'), findsOneWidget);
 
-    // Retry-weak restarts the round on that word.
-    await _tapText(tester, '重练没掌握的（1）');
-    expect(find.text('abandon'), findsOneWidget);
-    expect(find.text('显示释义'), findsOneWidget);
+    // Consolidation starts a spelling round on that word.
+    await _tapText(tester, '听写巩固（1）');
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.text('abandon'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('vague then passed on requeue still counts as ever-weak', (
+    tester,
+  ) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '模糊');
+    // The vague word requeues and comes back in the same round.
+    expect(find.textContaining('第 2 次出现'), findsOneWidget);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '熟知');
+    // By latest rating the word is 熟知 (模糊 count is 0)…
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.textContaining('熟知 1'), findsOneWidget);
+    // …but it was struggled with this round, so the result says so and
+    // the retry button still offers it.
+    expect(find.textContaining('曾评为忘记/模糊的词共 1 个'), findsOneWidget);
+    await _tapText(tester, '听写巩固（1）');
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.text('abandon'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rebuilt from card logs: ever-weak today still retries', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await repository.init();
+    final created = await repository.addStudyCard(
+      source: 'maimemo',
+      sourceLabel: '墨墨背词',
+      category: WritingIssueCategory.vocabulary,
+      front: 'alpha',
+      back: 'back of alpha',
+    );
+    final now = DateTime.now();
+    CardSchedule schedule() => CardSchedule(
+      state: CardSrsState.review,
+      step: null,
+      stability: 2.3065,
+      difficulty: 5,
+      due: now.toUtc().add(const Duration(days: 1)),
+      lastReview: now.toUtc(),
+      reps: 1,
+    );
+    await repository.saveCardReview(
+      created.id,
+      schedule: schedule(),
+      log: CardReviewLog(
+        id: 'rl_everweak_hard',
+        rating: CardRating.hard,
+        stateBefore: CardSrsState.newCard,
+        reviewedAt: now.toUtc().subtract(const Duration(minutes: 10)),
+      ),
+    );
+    await repository.saveCardReview(
+      created.id,
+      schedule: schedule(),
+      log: CardReviewLog(
+        id: 'rl_everweak_easy',
+        rating: CardRating.easy,
+        stateBefore: CardSrsState.review,
+        reviewedAt: now.toUtc(),
+      ),
+    );
+
+    // No session snapshot: the round rebuilds from today's card logs,
+    // where alpha's first rating today was 困难 (hard) and its last was
+    // 简单 (easy) — it must still surface as ever-weak in the summary.
+    await _pumpPage(
+      tester,
+      items: [_item('alpha', null, 0)],
+      repository: repository,
+    );
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.textContaining('熟知 1'), findsOneWidget);
+    expect(find.textContaining('曾评为忘记/模糊的词共 1 个'), findsOneWidget);
+    expect(find.text('听写巩固（1）'), findsOneWidget);
+    expect(find.text('中到英巩固（1）'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -361,12 +463,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('empty today list offers a re-pull that picks up new items', (
+    tester,
+  ) async {
+    final items = <MaiMemoTodayItem>[];
+    await _pumpPage(tester, items: items);
+
+    expect(find.text('今天没有要复习的词'), findsOneWidget);
+    expect(find.text('重新拉取'), findsOneWidget);
+
+    items.add(_item('alpha', null, 0));
+    await _tapText(tester, '重新拉取');
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('empty today list auto re-pulls until items appear', (
+    tester,
+  ) async {
+    final items = <MaiMemoTodayItem>[];
+    await _pumpPage(tester, items: items);
+    expect(find.text('今天没有要复习的词'), findsOneWidget);
+
+    items.add(_item('alpha', null, 0));
+    await tester.pump(const Duration(seconds: 61));
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('dictation: wrong spelling is flagged, then rating applies', (
     tester,
   ) async {
     await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
 
-    await _tapText(tester, '听音默写');
+    await _finishRecallRound(tester);
+    await _tapText(tester, '听写巩固（1）');
     expect(find.text('听发音，拼出这个词'), findsOneWidget);
     expect(find.text('abandon'), findsNothing);
 
@@ -392,17 +525,135 @@ void main() {
   testWidgets('dictation: correct spelling is confirmed', (tester) async {
     await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
 
-    await _tapText(tester, '听音默写');
+    await _finishRecallRound(tester);
+    await _tapText(tester, '听写巩固（1）');
     final field = find.descendant(
       of: find.byType(FTextField),
       matching: find.byType(EditableText),
     );
     await tester.ensureVisible(field);
+    // The spelling field takes focus on its own (ready to type).
+    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
     await tester.enterText(field, ' Abandon ');
     await tester.pump();
 
+    // Enter in the field checks the spelling.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('拼写正确'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('consolidation rating lands in the same card FSRS', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', 'FORGET', 0)],
+      repository: repository,
+    );
+
+    // Recognition round: 认识 creates the 墨墨背词 card and graduates it.
+    await _finishRecallRound(tester);
+    StudyCard? card;
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      card = await repository.findStudyCardByFront('abandon');
+      if (card != null && card.reviewLogs.isNotEmpty) break;
+    }
+    expect(card, isNotNull);
+    expect(card!.srs!.state, CardSrsState.review);
+    expect(card.reviewLogs.single.rating, CardRating.good);
+    expect(card.reviewLogs.single.source, kCardReviewLogSourceMaiMemo);
+    final cardId = card.id;
+
+    // 听写 consolidation: spell it right, rate 熟知.
+    await _tapText(tester, '听写巩固（1）');
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(field, 'abandon');
+    await tester.pump();
     await _tapText(tester, '核对拼写');
     expect(find.text('拼写正确'), findsOneWidget);
+    await _tapRating(tester, '熟知');
+    expect(find.text('本轮完成'), findsOneWidget);
+
+    // The same card (default-added 复习卡） gained the consolidation log
+    // and its shared FSRS schedule advanced again.
+    StudyCard? after;
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      after = await repository.findStudyCardByFront('abandon');
+      if (after != null && after.reviewLogs.length >= 2) break;
+    }
+    expect(after, isNotNull);
+    expect(after!.id, cardId);
+    expect(after.srs, isNotNull);
+    expect(after.srs!.state, CardSrsState.review);
+    expect(after.reviewLogs, hasLength(2));
+    expect(after.reviewLogs.first.rating, CardRating.good);
+    expect(after.reviewLogs.last.rating, CardRating.easy);
+    expect(after.reviewLogs.last.source, kCardReviewLogSourceMaiMemo);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('keyboard: Enter reveals; digit rates after focus leaves', (
+    tester,
+  ) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(find.text('显示释义'), findsNothing);
+    expect(find.text('认识'), findsWidgets);
+
+    // Move primary focus outside the review subtree (the top 列表/复习
+    // segments), then rate with a digit key — the global handler applies.
+    await _tapText(tester, '列表');
+    await _tapText(tester, '复习');
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.pumpAndSettle();
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.textContaining('认识 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('spelling field refocuses on the next card', (tester) async {
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', 'FORGET', 0), _item('banana', null, 1)],
+    );
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    expect(find.text('本轮完成'), findsOneWidget);
+
+    await _tapText(tester, '听写巩固（2）');
+    Finder fieldFinder() => find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(fieldFinder()).focusNode.hasFocus,
+      isTrue,
+    );
+
+    await tester.enterText(fieldFinder(), 'x');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    await _tapRating(tester, '忘记');
+    // Next card: the field is focused again, ready to type.
+    await tester.pumpAndSettle();
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(
+      tester.widget<EditableText>(fieldFinder()).focusNode.hasFocus,
+      isTrue,
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -577,5 +828,207 @@ void main() {
     await _tapText(tester, 'AI 助记');
     expect(find.textContaining('穿着旗袍的女士走过老街'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dictation without an example: AI enriches first, then asks', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+    );
+
+    // No dictionary, no stored example: choosing 听写 consolidation must
+    // silently run AI完善 first, then pose the question with the blanked
+    // example.
+    await _finishRecallRound(tester);
+    await _tapText(tester, '听写巩固（1）');
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.text('She wore a ______.'), findsOneWidget);
+    expect(find.text('她穿着旗袍。'), findsOneWidget);
+    expect(find.text('cheongsam'), findsNothing);
+
+    final infos = await repository.listAiWordInfos();
+    expect(infos.single.word, 'cheongsam');
+    expect(infos.single.enrich['examples'], isNotEmpty);
+
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'cheongsam');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    expect(find.text('拼写正确'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('zhToEn: Chinese meaning prompts, blanked example clues', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+    );
+
+    // Dict miss + no stored AI info: 中到英 consolidation also enriches
+    // first (meaning and example), then poses the question.
+    await _finishRecallRound(tester);
+    await _tapText(tester, '中到英巩固（1）');
+    expect(find.text('n. 旗袍'), findsOneWidget);
+    expect(find.text('She wore a ______.'), findsOneWidget);
+    expect(find.text('她穿着旗袍。'), findsOneWidget);
+    expect(find.text('cheongsam'), findsNothing);
+
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'cheongsan');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    expect(find.textContaining('拼写不对'), findsOneWidget);
+
+    await _tapRating(tester, '认识');
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('spelling with a stored example does not regenerate AI', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await repository.init();
+    // cheongsam misses the dictionary, so the stored AI example is the
+    // only usable one (a dictionary example would correctly win instead).
+    await repository.saveAiWordInfo(
+      AiWordInfo(
+        word: 'cheongsam',
+        enrich: {
+          'senses': [
+            {'pos': 'n.', 'meaning': '旗袍'},
+          ],
+          'examples': [
+            {'en': 'She wore a long cheongsam.', 'zh': '她穿着一件长旗袍。'},
+          ],
+        },
+        updatedAt: '2026-12-11T00:00:00.000Z',
+      ),
+    );
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+    );
+
+    // The stored example is usable, so no silent AI完善 may overwrite it.
+    await _finishRecallRound(tester);
+    await _tapText(tester, '听写巩固（1）');
+    expect(find.text('She wore a long ______.'), findsOneWidget);
+    expect(find.text('她穿着一件长旗袍。'), findsOneWidget);
+    final infos = await repository.listAiWordInfos();
+    expect(infos.single.enrich['examples'], [
+      {'en': 'She wore a long cheongsam.', 'zh': '她穿着一件长旗袍。'},
+    ]);
+
+    // Finish the dictation consolidation, then choose 中到英 consolidation
+    // from the new summary — it reuses the same stored info for its prompt.
+    final dictField = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(dictField, 'cheongsam');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    expect(find.text('拼写正确'), findsOneWidget);
+    await _tapRating(tester, '熟知');
+    expect(find.text('本轮完成'), findsOneWidget);
+
+    await _tapText(tester, '中到英巩固（1）');
+    expect(find.text('n. 旗袍'), findsOneWidget);
+    expect(find.text('She wore a long ______.'), findsOneWidget);
+    expect(find.text('cheongsam'), findsNothing);
+
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, ' Cheongsam ');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    expect(find.text('拼写正确'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('spelling helpers', () {
+    test('blankedSpellingExample blanks exact and inflected forms', () {
+      expect(
+        blankedSpellingExample('She wore a Cheongsam.', 'cheongsam'),
+        'She wore a ______.',
+      );
+      expect(
+        blankedSpellingExample('He abandoned the plan.', 'abandon'),
+        'He ______ the plan.',
+      );
+      expect(
+        blankedSpellingExample('She wore a cheongsam.', 'abandon'),
+        isNull,
+      );
+      expect(blankedSpellingExample('', 'abandon'), isNull);
+      expect(blankedSpellingExample('Anything.', ''), isNull);
+    });
+
+    test('spellingMatches ignores case and surrounding whitespace', () {
+      expect(spellingMatches(' Abandon ', 'abandon'), isTrue);
+      expect(spellingMatches('abandn', 'abandon'), isFalse);
+    });
+
+    test('practice mode codes round-trip with legacy dictation fallback', () {
+      for (final mode in MaiMemoPracticeMode.values) {
+        expect(MaiMemoPracticeMode.fromCode(mode.code), mode);
+      }
+      expect(
+        MaiMemoPracticeMode.fromCode('', dictation: true),
+        MaiMemoPracticeMode.dictation,
+      );
+      expect(MaiMemoPracticeMode.fromCode(null), MaiMemoPracticeMode.recall);
+      expect(MaiMemoPracticeMode.zhToEn.isSpelling, isTrue);
+      expect(MaiMemoPracticeMode.recall.isSpelling, isFalse);
+    });
+
+    test('session snapshot persists the practice mode', () {
+      final snapshot = MaiMemoSessionSnapshot(
+        source: 'today',
+        queueKeys: const ['voc-abandon'],
+        practiceMode: MaiMemoPracticeMode.zhToEn.code,
+        dictation: true,
+      );
+      final restored = MaiMemoSessionSnapshot.fromJson(
+        Map<String, dynamic>.from(snapshot.toJson()),
+      );
+      expect(restored.practiceMode, 'zh2en');
+      expect(restored.dictation, isTrue);
+      // Legacy snapshots without the field still decode.
+      final legacy = MaiMemoSessionSnapshot.fromJson({
+        'source': 'today',
+        'queueKeys': ['voc-abandon'],
+        'dictation': true,
+      });
+      expect(legacy.practiceMode, '');
+      expect(
+        MaiMemoPracticeMode.fromCode(
+          legacy.practiceMode,
+          dictation: legacy.dictation,
+        ),
+        MaiMemoPracticeMode.dictation,
+      );
+    });
   });
 }

@@ -1,5 +1,71 @@
 import 'dart:math';
 
+/// How a 墨墨 review card is practiced: 看词想义 (spelling shown, recall the
+/// meaning), 听写 (listen and type the spelling), or 中到英 (read the Chinese
+/// meaning and type the English spelling). The two spelling modes show a
+/// blanked example sentence as a clue and share the check-then-rate flow;
+/// their [code]s are what the persisted session snapshot stores.
+enum MaiMemoPracticeMode {
+  recall('recall', '看词想义'),
+  dictation('dictation', '听写'),
+  zhToEn('zh2en', '中到英');
+
+  const MaiMemoPracticeMode(this.code, this.label);
+
+  /// Persisted code in the session snapshot.
+  final String code;
+
+  final String label;
+
+  bool get isSpelling => this != MaiMemoPracticeMode.recall;
+
+  /// Decodes a persisted [code]; falls back to [dictation] (the legacy
+  /// snapshot flag) when no code was stored.
+  static MaiMemoPracticeMode fromCode(String? code, {bool dictation = false}) {
+    for (final mode in values) {
+      if (mode.code == code) return mode;
+    }
+    return dictation
+        ? MaiMemoPracticeMode.dictation
+        : MaiMemoPracticeMode.recall;
+  }
+}
+
+/// Blanks the [target] word out of an example sentence for a spelling clue,
+/// or returns null when the sentence does not use [target] at all (such an
+/// example would not clue the spelling, and showing it unblanked would leak
+/// the answer). An exact (case-insensitive) match wins; otherwise an
+/// inflected form sharing the target as a prefix (abandoned/abandons for
+/// abandon) is blanked instead.
+String? blankedSpellingExample(String en, String target) {
+  final word = target.trim();
+  final sentence = en.trim();
+  if (word.isEmpty || sentence.isEmpty) return null;
+  final exact = RegExp(
+    r'\b'
+    '${word.split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+')}'
+    r'\b',
+    caseSensitive: false,
+  );
+  if (exact.hasMatch(sentence)) {
+    return sentence.replaceAll(exact, '______');
+  }
+  final first = word.split(RegExp(r'\s+')).first;
+  final stem = RegExp(
+    r'\b' + RegExp.escape(first) + r"[\w'’\-]*",
+    caseSensitive: false,
+  );
+  if (stem.hasMatch(sentence)) {
+    return sentence.replaceAll(stem, '______');
+  }
+  return null;
+}
+
+/// Whether a typed spelling [typed] matches the [target] word, ignoring
+/// surrounding whitespace and case.
+bool spellingMatches(String typed, String target) =>
+    typed.trim().toLowerCase() == target.trim().toLowerCase();
+
 /// One word shown by the 墨墨单词 / 墨墨顽固词 page.
 ///
 /// [response] is the raw 墨墨 response code (`FORGET`, `VAGUE`, `FAMILIAR`,
@@ -197,6 +263,27 @@ class MaiMemoReviewSession {
   List<MaiMemoWordEntry> weakWordsFrom(List<MaiMemoWordEntry> all) => [
     for (final w in all)
       if (_latest[_key(w)]?.isWeak ?? false) w,
+  ];
+
+  /// Park keys of words rated weak (忘记/模糊） at any point in this round,
+  /// even when a later requeue appearance was rated familiar+: a word
+  /// recognised minutes later in the same round (short-term memory) is not
+  /// yet mastered, so the summary and its retry list count it here. A word
+  /// qualifies when its latest rating is weak or it was requeued after a
+  /// weak rating (repeats granted > 0; the card-log rebuild marks
+  /// ever-weak finished words the same way).
+  Set<String> get everWeakKeys => {
+    for (final e in _latest.entries)
+      if (e.value.isWeak || (_repeats[e.key] ?? 0) > 0) e.key,
+  };
+
+  /// Distinct words rated weak at any point this round.
+  int get everWeakCount => everWeakKeys.length;
+
+  /// Words from [all] rated weak at any point this round, in [all] order.
+  List<MaiMemoWordEntry> everWeakWordsFrom(List<MaiMemoWordEntry> all) => [
+    for (final w in all)
+      if (everWeakKeys.contains(_key(w))) w,
   ];
 
   /// Rates the current word and advances the round, requeueing it spaced

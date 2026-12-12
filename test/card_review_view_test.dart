@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -163,20 +164,20 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller);
-    expect(find.text('first front'), findsOneWidget);
-    expect(find.text('first back'), findsNothing);
+    expect(find.text('firstfront'), findsOneWidget);
+    expect(find.text('firstback'), findsNothing);
 
     await _reveal(tester);
-    expect(find.text('first back'), findsOneWidget);
+    expect(find.text('firstback'), findsOneWidget);
     await _rate(tester, '良好');
 
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
     final cards = await controller.repository.listStudyCards();
-    final first = cards.firstWhere((c) => c.front == 'first front');
+    final first = cards.firstWhere((c) => c.front == 'firstfront');
     expect(first.srs, isNotNull);
     expect(first.srs!.state, CardSrsState.learning);
     expect(first.reviewLogs, hasLength(1));
@@ -188,21 +189,21 @@ void main() {
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller);
     await _reveal(tester);
     await _rate(tester, '良好');
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
 
     await tester.tap(find.byIcon(FIcons.undo2));
     await tester.pumpAndSettle();
 
-    expect(find.text('first front'), findsOneWidget);
+    expect(find.text('firstfront'), findsOneWidget);
     expect(_revealButton(), findsOneWidget);
     final cards = await controller.repository.listStudyCards();
-    final first = cards.firstWhere((c) => c.front == 'first front');
+    final first = cards.firstWhere((c) => c.front == 'firstfront');
     expect(first.srs, isNull);
     expect(first.reviewLogs, isEmpty);
   });
@@ -441,6 +442,25 @@ void main() {
       expect(tts.spoken, isEmpty);
     });
 
+    testWidgets('auto-play speaks a phrase card front on show', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'take off', 'back': '起飞'},
+      ], settings: const AppSettings(ttsAutoPlayReview: true));
+      await _pump(tester, controller);
+      expect(tts.spoken, ['take off']);
+    });
+
+    testWidgets('auto-play never speaks a sentence card', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'I like apples very much today.', 'back': '我今天很喜欢苹果。'},
+      ], settings: const AppSettings(ttsAutoPlayReview: true));
+      await _pump(tester, controller);
+      await _reveal(tester);
+      expect(tts.spoken, isEmpty);
+    });
+
     testWidgets('R speaks the visible side when focus is not in the field', (
       tester,
     ) async {
@@ -542,6 +562,77 @@ void main() {
     });
   });
 
+  group('auto AI generation on reveal', () {
+    testWidgets('switches on: enrich and mnemonic generate silently', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: const AppSettings(
+        aiApiKey: 'test-key',
+        autoAiEnrich: true,
+        autoAiMnemonic: true,
+      ), aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+      await tester.pumpAndSettle();
+
+      final infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.enrich['senses'], isNotEmpty);
+      expect(infos.single.mnemonics, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('switches off (default): nothing generates on reveal', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: const AppSettings(aiApiKey: 'test-key'),
+        aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(await controller.repository.listAiWordInfos(), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('word popup on card text', () {
+    testWidgets('tapping a back word pops its explanation; plus adds it', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'alpha', 'back': 'A banana is yellow.'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.text('banana'), findsOneWidget);
+      // Warm the shared dictionary in real async so the popup lookup
+      // resolves promptly even under parallel test load.
+      await tester.runAsync(() => OfflineDictionary.instance());
+      await tester.tap(find.text('banana'));
+      await tester.pump();
+      for (var i = 0; i < 1000; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.byIcon(FIcons.plus).evaluate().isNotEmpty) break;
+        // Let the real dictionary asset load progress between pumps.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(find.byIcon(FIcons.plus), findsOneWidget);
+      expect(find.textContaining('香蕉'), findsWidgets);
+
+      await tester.tap(find.byIcon(FIcons.plus));
+      await tester.pumpAndSettle();
+      final cards = await controller.repository.listStudyCards();
+      expect(cards.map((c) => c.front), contains('banana'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('typing field focus', () {
     bool fieldFocused(WidgetTester tester) => tester
         .widget<EditableText>(find.byType(EditableText))
@@ -559,38 +650,38 @@ void main() {
 
     testWidgets('space reveals after rating by mouse click', (tester) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
-      {'front': 'second front', 'back': 'second back'},
+      {'front': 'firstfront', 'back': 'firstback'},
+      {'front': 'secondfront', 'back': 'secondback'},
     ]);
     await _pump(tester, controller);
 
     await _reveal(tester);
     await _rate(tester, '良好');
-    expect(find.text('second front'), findsOneWidget);
+    expect(find.text('secondfront'), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('second back'), findsOneWidget);
+    expect(find.text('secondback'), findsOneWidget);
   });
 
   testWidgets('space reveals after tapping the card text', (tester) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
+      {'front': 'firstfront', 'back': 'firstback'},
     ]);
     await _pump(tester, controller);
 
-    await tester.tap(find.text('first front'));
+    await tester.tap(find.text('firstfront'));
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('first back'), findsOneWidget);
+    expect(find.text('firstback'), findsOneWidget);
   });
 
   testWidgets('space reveals after focus leaves the review subtree', (
     tester,
   ) async {
     final controller = await _controllerWith([
-      {'front': 'first front', 'back': 'first back'},
+      {'front': 'firstfront', 'back': 'firstback'},
     ]);
     await _pump(tester, controller);
 
@@ -601,7 +692,7 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(find.text('first back'), findsOneWidget);
+    expect(find.text('firstback'), findsOneWidget);
   });
 
   testWidgets('Enter reveals, then rating keys work without a click', (
@@ -609,7 +700,7 @@ void main() {
     ) async {
       final controller = await _controllerWith([
         {'front': 'spell me', 'back': 'back', 'typing': 'Hello World'},
-        {'front': 'second front', 'back': 'second back'},
+        {'front': 'secondfront', 'back': 'secondback'},
       ]);
       await _pump(tester, controller);
 
@@ -623,7 +714,7 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
       await tester.pumpAndSettle();
-      expect(find.text('second front'), findsOneWidget);
+      expect(find.text('secondfront'), findsOneWidget);
       final cards = await controller.repository.listStudyCards();
       final first = cards.firstWhere((c) => c.front == 'spell me');
       expect(first.reviewLogs.single.rating, CardRating.good);
@@ -650,8 +741,8 @@ void main() {
       tester,
     ) async {
       final controller = await _controllerWith([
-        {'front': 'first typing', 'back': 'b1', 'typing': 'One'},
-        {'front': 'second typing', 'back': 'b2', 'typing': 'Two'},
+        {'front': 'firsttyping', 'back': 'b1', 'typing': 'One'},
+        {'front': 'secondtyping', 'back': 'b2', 'typing': 'Two'},
       ]);
       await _pump(tester, controller);
       await tester.enterText(find.byType(EditableText), 'One');
@@ -660,7 +751,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
       await tester.pumpAndSettle();
 
-      expect(find.text('second typing'), findsOneWidget);
+      expect(find.text('secondtyping'), findsOneWidget);
       expect(fieldFocused(tester), isTrue);
       expect(
         tester.widget<EditableText>(find.byType(EditableText)).controller.text,
@@ -670,18 +761,18 @@ void main() {
 
     testWidgets('undo to a typing card focuses its field', (tester) async {
       final controller = await _controllerWith([
-        {'front': 'first typing', 'back': 'b1', 'typing': 'One'},
-        {'front': 'second front', 'back': 'b2'},
+        {'front': 'firsttyping', 'back': 'b1', 'typing': 'One'},
+        {'front': 'secondfront', 'back': 'b2'},
       ]);
       await _pump(tester, controller);
       await _reveal(tester);
       await _rate(tester, '良好');
-      expect(find.text('second front'), findsOneWidget);
+      expect(find.text('secondfront'), findsOneWidget);
       expect(find.byType(EditableText), findsNothing);
 
       await tester.tap(find.byIcon(FIcons.undo2));
       await tester.pumpAndSettle();
-      expect(find.text('first typing'), findsOneWidget);
+      expect(find.text('firsttyping'), findsOneWidget);
       expect(fieldFocused(tester), isTrue);
     });
 

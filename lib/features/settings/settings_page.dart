@@ -2162,6 +2162,31 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return [
       _FormCard(
+        title: 'AI 自动生成',
+        description: '卡片复习翻开背面时的自动生成行为；已有内容不重复生成，'
+            '手动编辑过的助记不会被自动覆盖。',
+        children: [
+          FSwitch(
+            label: const Text('自动生成 AI 完善'),
+            description: const Text('单词卡翻开背面时，自动补全词典缺失的类别（音标/释义/例句等）'),
+            value: settings.autoAiEnrich,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(autoAiEnrich: v),
+              showToast: false,
+            ),
+          ),
+          FSwitch(
+            label: const Text('自动生成 AI 助记'),
+            description: const Text('单词/词组卡翻开背面时，自动生成一条助记'),
+            value: settings.autoAiMnemonic,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(autoAiMnemonic: v),
+              showToast: false,
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
         title: '单词详情区块顺序',
         description:
             '单词详情（墨墨复习揭晓、单词详情弹窗、AI 查询词典卡等）中区块的显示顺序，从上到下排列；'
@@ -2635,8 +2660,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           FSwitch(
-            label: const Text('自动朗读'),
-            description: const Text('显示卡片和答案时自动朗读英文'),
+            label: const Text('自动播放音频'),
+            description: const Text('显示卡片和答案时自动朗读英文（仅纯英文单词/词组卡）'),
             value: settings.ttsAutoPlayReview,
             onChange: (v) => _saveSettings(
               settings.copyWith(ttsAutoPlayReview: v),

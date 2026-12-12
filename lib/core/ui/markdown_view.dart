@@ -3,6 +3,7 @@ import 'package:forui/forui.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'tokens.dart';
+import 'word_hover_popup.dart';
 
 /// Renders card Markdown (front/back of a StudyCard) with the design system.
 ///
@@ -19,11 +20,21 @@ class LxMarkdown extends StatelessWidget {
   /// Centers paragraphs (used on the review card front).
   final TextAlign textAlign;
 
+  /// When true, English tokens in the text become hover/tap words that
+  /// pop up their dictionary explanation (see word_hover_popup.dart).
+  /// Off by default; card review turns it on for fronts and backs.
+  final bool hoverWords;
+
+  /// Adds a popped-up word as a card; enables the popup's plus button.
+  final Future<void> Function(String word)? onAddWord;
+
   const LxMarkdown(
     this.data, {
     super.key,
     this.style,
     this.textAlign = TextAlign.start,
+    this.hoverWords = false,
+    this.onAddWord,
   });
 
   @override
@@ -34,7 +45,11 @@ class LxMarkdown extends StatelessWidget {
     try {
       final nodes = _prepare(data, encodeHtml: false, keepCheckboxes: true);
       if (nodes.isEmpty) return const SizedBox.shrink();
-      final renderer = _Renderer(lx: lx);
+      final renderer = _Renderer(
+        lx: lx,
+        hoverWords: hoverWords,
+        onAddWord: onAddWord,
+      );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: _interleave(
@@ -275,8 +290,10 @@ bool _isBlankRun(List<md.Node> run) =>
 
 class _Renderer {
   final LxColors lx;
+  final bool hoverWords;
+  final Future<void> Function(String word)? onAddWord;
 
-  const _Renderer({required this.lx});
+  const _Renderer({required this.lx, this.hoverWords = false, this.onAddWord});
 
   /// Block widgets for [nodes]. Runs of inline nodes become paragraphs.
   List<Widget> blocks(
@@ -389,13 +406,14 @@ class _Renderer {
       'h5' => 0.95,
       _ => 1.0,
     };
+    final headingStyle = base.copyWith(
+      fontSize: size * factor,
+      fontWeight: FontWeight.w700,
+      height: 1.3,
+    );
     return Text.rich(
-      TextSpan(children: _spans(nodes, base)),
-      style: base.copyWith(
-        fontSize: size * factor,
-        fontWeight: FontWeight.w700,
-        height: 1.3,
-      ),
+      TextSpan(children: _spans(nodes, base, headingStyle)),
+      style: headingStyle,
       textAlign: align,
     );
   }
@@ -567,6 +585,9 @@ class _Renderer {
       final cells = (rows[r].children ?? const <md.Node>[])
           .whereType<md.Element>()
           .toList();
+      final cellStyle = isHeader
+          ? base.copyWith(fontWeight: FontWeight.w700)
+          : base;
       tableRows.add(
         TableRow(
           decoration: isHeader ? BoxDecoration(color: lx.surfaceMuted) : null,
@@ -577,12 +598,10 @@ class _Renderer {
                 child: Text.rich(
                   TextSpan(
                     children: c < cells.length
-                        ? _spans(cells[c].children ?? const [], base)
+                        ? _spans(cells[c].children ?? const [], base, cellStyle)
                         : const [],
                   ),
-                  style: isHeader
-                      ? base.copyWith(fontWeight: FontWeight.w700)
-                      : base,
+                  style: cellStyle,
                 ),
               ),
           ],
@@ -604,15 +623,36 @@ class _Renderer {
     );
   }
 
-  List<InlineSpan> _spans(List<md.Node> nodes, TextStyle base) {
+  /// Inline spans for [nodes]. [style] is the accumulated style at this
+  /// level, used only when [hoverWords] wraps English tokens (their
+  /// hover widgets need an explicit style); otherwise leaves stay
+  /// unstyled and inherit as before.
+  List<InlineSpan> _spans(
+    List<md.Node> nodes,
+    TextStyle base, [
+    TextStyle? style,
+  ]) {
+    final cur = style ?? base;
     final out = <InlineSpan>[];
     for (final node in nodes) {
       if (node is md.Text) {
-        out.add(TextSpan(text: node.text));
+        if (hoverWords) {
+          out.addAll(
+            hoverEnglishSpans(node.text, cur, onAddWord: onAddWord),
+          );
+        } else {
+          out.add(TextSpan(text: node.text));
+        }
         continue;
       }
       if (node is! md.Element) {
-        out.add(TextSpan(text: node.textContent));
+        if (hoverWords) {
+          out.addAll(
+            hoverEnglishSpans(node.textContent, cur, onAddWord: onAddWord),
+          );
+        } else {
+          out.add(TextSpan(text: node.textContent));
+        }
         continue;
       }
       final children = node.children ?? const <md.Node>[];
@@ -627,32 +667,47 @@ class _Renderer {
           out.add(
             TextSpan(
               style: const TextStyle(fontWeight: FontWeight.w700),
-              children: _spans(children, base),
+              children: _spans(
+                children,
+                base,
+                cur.merge(const TextStyle(fontWeight: FontWeight.w700)),
+              ),
             ),
           );
         case 'em':
           out.add(
             TextSpan(
               style: const TextStyle(fontStyle: FontStyle.italic),
-              children: _spans(children, base),
+              children: _spans(
+                children,
+                base,
+                cur.merge(const TextStyle(fontStyle: FontStyle.italic)),
+              ),
             ),
           );
         case 'del':
           out.add(
             TextSpan(
               style: const TextStyle(decoration: TextDecoration.lineThrough),
-              children: _spans(children, base),
+              children: _spans(
+                children,
+                base,
+                cur.merge(
+                  const TextStyle(decoration: TextDecoration.lineThrough),
+                ),
+              ),
             ),
           );
         case 'a':
+          final linkStyle = TextStyle(
+            color: lx.accent,
+            decoration: TextDecoration.underline,
+            decorationColor: lx.accent,
+          );
           out.add(
             TextSpan(
-              style: TextStyle(
-                color: lx.accent,
-                decoration: TextDecoration.underline,
-                decorationColor: lx.accent,
-              ),
-              children: _spans(children, base),
+              style: linkStyle,
+              children: _spans(children, base, cur.merge(linkStyle)),
             ),
           );
         case 'code':
@@ -663,7 +718,7 @@ class _Renderer {
             ),
           );
         default:
-          out.add(TextSpan(children: _spans(children, base)));
+          out.add(TextSpan(children: _spans(children, base, cur)));
       }
     }
     return out;

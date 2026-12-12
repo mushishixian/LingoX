@@ -13,6 +13,7 @@ class MaiMemoSessionSnapshot {
     this.finishedKeys = const [],
     this.total = 0,
     this.dictation = false,
+    this.practiceMode = '',
     this.updatedAt = '',
   });
 
@@ -39,6 +40,12 @@ class MaiMemoSessionSnapshot {
 
   final bool dictation;
 
+  /// Practice mode code (`recall`/`dictation`/`zh2en` in the page's mode
+  /// enum); '' on legacy snapshots, where [dictation] decides. [dictation]
+  /// is still written (true for either spelling mode) so older builds
+  /// resume a spelling round as 听写.
+  final String practiceMode;
+
   /// Last save time (UTC, ISO-8601).
   final String updatedAt;
 
@@ -54,12 +61,16 @@ class MaiMemoSessionSnapshot {
     'finishedKeys': finishedKeys,
     'total': total,
     'dictation': dictation,
+    'practiceMode': practiceMode,
     'updatedAt': updatedAt,
   };
 
   factory MaiMemoSessionSnapshot.fromJson(Map<String, dynamic> m) {
     List<String> strings(Object? v) => v is List
-        ? [for (final e in v) if (e.toString().isNotEmpty) e.toString()]
+        ? [
+            for (final e in v)
+              if (e.toString().isNotEmpty) e.toString(),
+          ]
         : const [];
     Map<String, String> stringMap(Object? v) => v is Map
         ? {
@@ -83,6 +94,7 @@ class MaiMemoSessionSnapshot {
       finishedKeys: strings(m['finishedKeys']),
       total: (m['total'] as num?)?.toInt() ?? 0,
       dictation: m['dictation'] as bool? ?? false,
+      practiceMode: m['practiceMode']?.toString() ?? '',
       updatedAt: m['updatedAt']?.toString() ?? '',
     );
   }

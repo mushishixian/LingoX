@@ -122,7 +122,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自动朗读 in 卡片复习 toggles ttsAutoPlayReview', (tester) async {
+  testWidgets('自动播放音频 in 卡片复习 toggles ttsAutoPlayReview', (tester) async {
     final controller = await _pump(tester, size: const Size(390, 844));
     expect(controller.settings.ttsAutoPlayReview, isFalse);
 
@@ -132,10 +132,10 @@ void main() {
     await tester.tap(tab.first);
     await tester.pumpAndSettle();
 
-    final row = find.text('自动朗读');
+    final row = find.text('自动播放音频');
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(find.text('显示卡片和答案时自动朗读英文'), findsOneWidget);
+    expect(find.text('显示卡片和答案时自动朗读英文（仅纯英文单词/词组卡）'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(controller.settings.ttsAutoPlayReview, isTrue);

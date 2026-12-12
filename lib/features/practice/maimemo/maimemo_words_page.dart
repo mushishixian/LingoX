@@ -26,8 +26,12 @@ import 'package:lingox/features/practice/shared/practice_scaffold.dart';
 enum MaiMemoWordSource { today, sticking }
 
 /// The 墨墨单词 / 墨墨顽固词 page: a 复习 flashcard tab and a 列表 tab over one
-/// word list. The review tab offers 看词想义 and 听音默写 modes with
-/// four-grade self rating (忘记/模糊/认识/熟知) and spaced in-round
+/// word list. A round starts as 认记 （看词想义） by default; only after it
+/// finishes can the two spelling modes （听写 / 中到英， blanked example +
+/// type-then-check) be chosen as 巩固训练 for the words struggled with
+/// (see [_startConsolidation]) — there is no mid-round mode switching.
+/// Ratings are four-grade self ratings (忘记/模糊/认识/熟知， keys 1–4,
+/// 回车/空格 to reveal) with spaced in-round
 /// requeueing of weak words (see [MaiMemoReviewSession]). Each rating also
 /// records into the word's study card (created on first practice, labelled
 /// 墨墨背词） so MaiMemo practice shares the cards' FSRS state, and the
@@ -53,6 +57,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   int _tab = 0;
   bool _loading = true;
   bool _refreshing = false;
+  Timer? _emptyRetryTimer;
   bool _syncing = false;
   bool _addingCard = false;
   Object? _error;
@@ -60,10 +65,25 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   MaiMemoReviewSession? _session;
   bool _revealed = false;
 
-  /// Practice mode: false = 看词想义 (spelling shown, recall the meaning),
-  /// true = 听音默写 (spelling hidden, type what you hear, then rate).
-  bool _dictation = false;
+  /// Practice mode: 看词想义 / 听写 / 中到英 (see [MaiMemoPracticeMode]).
+  MaiMemoPracticeMode _mode = MaiMemoPracticeMode.recall;
+
+  /// Words (normalized keys) whose spelling question already triggered the
+  /// silent AI完善 pre-generation for a missing example this page mount;
+  /// stops rebuilds from re-calling AI for the same word.
+  final Set<String> _exampleAttempts = {};
   final TextEditingController _spellCtrl = TextEditingController();
+
+  /// Keyboard handling: the review subtree's focus node owns 回车/空格/1–4
+  /// via [_handleReviewKey]; [_onGlobalKey] mirrors it when primary focus
+  /// sits outside the subtree (a tapped rating button's GestureDetector
+  /// never takes focus, a removed spelling field drops focus to nowhere).
+  final FocusNode _keyFocus = FocusNode(debugLabel: 'maimemo-review-keys');
+  final FocusNode _spellFocus = FocusNode(debugLabel: 'maimemo-spelling');
+
+  /// Set on every card/mode change: the spelling field takes focus once
+  /// built (see [_scheduleSpellFocus]), so the next question starts typed.
+  bool _spellFocusPending = false;
   bool _spellChecked = false;
   bool _spellCorrect = false;
   OfflineDictionary? _dict;
@@ -231,14 +251,19 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   void initState() {
     super.initState();
     _spellCtrl.addListener(_onSpellChanged);
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
     unawaited(_load());
     unawaited(_loadDict());
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
+    _emptyRetryTimer?.cancel();
     _spellCtrl.removeListener(_onSpellChanged);
     _spellCtrl.dispose();
+    _keyFocus.dispose();
+    _spellFocus.dispose();
     super.dispose();
   }
 
@@ -252,6 +277,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _spellChecked = false;
     _spellCorrect = false;
     _spellCtrl.clear();
+    _spellFocusPending = true;
   }
 
   Future<void> _loadDict() async {
@@ -308,6 +334,102 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       }
     }
     return '';
+  }
+
+  bool get _isSpelling => _mode.isSpelling;
+
+  /// The first usable example for a spelling question on [word]: a
+  /// dictionary example first, then stored AI完善 examples, keeping the
+  /// first whose sentence actually uses [word] (so it can be blanked into a
+  /// clue). Returns the blanked English sentence and its Chinese
+  /// translation, or null when no usable example exists yet.
+  ({String en, String zh})? _spellingExample(String word, DictLookup? lookup) {
+    final candidates = <({String en, String zh})>[
+      for (final e in lookup?.entry.extras?.examples ?? const <DictExample>[])
+        (en: e.en, zh: e.zh),
+    ];
+    final aiExamples = _aiInfoFor(word)?.enrich['examples'];
+    if (aiExamples is List) {
+      for (final e in aiExamples) {
+        if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
+          candidates.add((
+            en: e['en'].toString().trim(),
+            zh: e['zh']?.toString().trim() ?? '',
+          ));
+        }
+      }
+    }
+    for (final c in candidates) {
+      final blanked = blankedSpellingExample(c.en, word);
+      if (blanked != null) return (en: blanked, zh: c.zh);
+    }
+    return null;
+  }
+
+  /// The Chinese meaning shown as the 中到英 prompt: dictionary senses
+  /// first, then stored AI senses; '' when neither provides one yet.
+  String _zhMeaning(String word, DictLookup? lookup) {
+    if (lookup != null && lookup.entry.senses.isNotEmpty) {
+      return dictSensesText(lookup.entry, max: 2);
+    }
+    final senses = _aiInfoFor(word)?.enrich['senses'];
+    if (senses is List) {
+      final parts = <String>[];
+      for (final s in senses) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+          final pos = s['pos']?.toString().trim() ?? '';
+          final meaning = s['meaning'].toString().trim();
+          parts.add(pos.isEmpty ? meaning : '$pos $meaning');
+        }
+        if (parts.length == 2) break;
+      }
+      if (parts.isNotEmpty) return parts.join('；');
+    }
+    return '';
+  }
+
+  /// Whether the current spelling question still needs its AI pre-generation
+  /// (a usable example, plus a Chinese meaning for 中到英） and that generation
+  /// is either running or has not started yet this mount.
+  bool _spellingGenerating(MaiMemoWordEntry word, DictLookup? lookup) {
+    if (!_isSpelling) return false;
+    if (_dict == null && !_dictFailed) return false;
+    final needsExample = _spellingExample(word.spelling, lookup) == null;
+    final needsMeaning =
+        _mode == MaiMemoPracticeMode.zhToEn &&
+        _zhMeaning(word.spelling, lookup).isEmpty;
+    if (!needsExample && !needsMeaning) return false;
+    final key = normalizeAiWordKey(word.spelling);
+    if (_aiBusyWord == key && _aiBusyKind == 'enrich') return true;
+    if (_exampleAttempts.contains(key)) return false;
+    // Not attempted yet: generation is pending only when AI could run;
+    // without a configured AI the question just proceeds without a clue.
+    return widget.controller.aiClient.isConfigured(widget.controller.settings);
+  }
+
+  /// Before a spelling question is posed, makes sure its clue exists: when
+  /// no usable example (or, for 中到英， no Chinese meaning) is available from
+  /// the dictionary or stored AI info, runs AI完善 silently first — the
+  /// question (input + 核对拼写） stays behind the generating state until it
+  /// finishes, and proceeds without the clue if AI cannot provide one.
+  /// Scheduled from build; a no-op once the clue exists or an attempt for
+  /// the word has completed this mount.
+  Future<void> _ensureSpellingExample(MaiMemoWordEntry word) async {
+    if (!_isSpelling || !mounted) return;
+    if (_session?.current?.parkKey != word.parkKey) return;
+    if (_dict == null && !_dictFailed) return;
+    final lookup = _dict?.lookup(word.spelling);
+    final needsExample = _spellingExample(word.spelling, lookup) == null;
+    final needsMeaning =
+        _mode == MaiMemoPracticeMode.zhToEn &&
+        _zhMeaning(word.spelling, lookup).isEmpty;
+    if (!needsExample && !needsMeaning) return;
+    final key = normalizeAiWordKey(word.spelling);
+    if (_exampleAttempts.contains(key) || _aiBusyWord != null) return;
+    final settings = widget.controller.settings;
+    if (!widget.controller.aiClient.isConfigured(settings)) return;
+    _exampleAttempts.add(key);
+    await _runAiEnrich(word.spelling, lookup, silent: true);
   }
 
   /// AI完善： generates the detail categories for [word] in one request and
@@ -541,7 +663,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   Future<void> _load({bool refresh = false}) async {
     if (!mounted) return;
     setState(() {
-      if (refresh && _words.isNotEmpty) {
+      if (refresh) {
         _refreshing = true;
       } else {
         _loading = true;
@@ -593,7 +715,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         if (!_isToday) _parked = Set.of(parked);
         if (restored != null) {
           _session = restored;
-          if (fromSnapshot) _dictation = savedSession!.dictation;
+          if (fromSnapshot) {
+            _mode = MaiMemoPracticeMode.fromCode(
+              savedSession!.practiceMode,
+              dictation: savedSession.dictation,
+            );
+          }
           _resetCardTransient();
         } else {
           _startSession(_visibleWords);
@@ -610,6 +737,26 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _error = e;
       });
     }
+    _syncEmptyRetry();
+  }
+
+  /// While the queue for today is still unpublished (the 墨墨 server
+  /// returns an empty list until the app has initialized today),
+  /// re-pull every minute so the words appear on their own once the
+  /// user has opened the 墨墨 app — no manual tap needed. Runs only on
+  /// a successful but empty load; failures keep the error retry.
+  void _syncEmptyRetry() {
+    final want = _isToday && _words.isEmpty && _error == null && !_loading;
+    if (!want) {
+      _emptyRetryTimer?.cancel();
+      _emptyRetryTimer = null;
+      return;
+    }
+    _emptyRetryTimer ??= Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && _words.isEmpty && !_loading && !_refreshing) {
+        unawaited(_load(refresh: true));
+      }
+    });
   }
 
   /// Today's planned 墨墨 queue (finished and unfinished), in 墨墨 order,
@@ -672,7 +819,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     ];
   }
 
-  void _startSession(List<MaiMemoWordEntry> words) {
+  /// Starts a fresh round in [mode] (default 认记/recall — a new round
+  /// always starts as recognition unless it is a consolidation round
+  /// started from the summary via [_startConsolidation]).
+  void _startSession(
+    List<MaiMemoWordEntry> words, {
+    MaiMemoPracticeMode mode = MaiMemoPracticeMode.recall,
+  }) {
+    _mode = mode;
     _session = MaiMemoReviewSession(words);
     _resetCardTransient();
     unawaited(
@@ -703,8 +857,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final queueKeys = [for (final k in snap.queueKeys) normKey(k)];
     final finishedKeys = [for (final k in snap.finishedKeys) normKey(k)];
     final snapKeys = {...queueKeys, ...finishedKeys};
-    if (snapKeys.length != byKey.length ||
-        !snapKeys.containsAll(byKey.keys)) {
+    if (snapKeys.length != byKey.length || !snapKeys.containsAll(byKey.keys)) {
       return null;
     }
     final queue = [
@@ -781,8 +934,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (s.state == CardSrsState.review) continue;
       if (card.reviewLogs.isEmpty) continue;
       final last = card.reviewLogs.last;
-      if (last.rating != CardRating.good &&
-          last.rating != CardRating.easy) {
+      if (last.rating != CardRating.good && last.rating != CardRating.easy) {
         continue;
       }
       if (!day.contains(last.reviewedAt.toLocal())) continue;
@@ -845,6 +997,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           queue.add(w);
         } else {
           finished.add(w.parkKey);
+          // Ever-weak marker: a word first rated again/hard today but
+          // passed on a later attempt still counts as struggled-with this
+          // round (its latest rating alone would hide that).
+          if (logs.any(
+            (l) => l.rating == CardRating.again || l.rating == CardRating.hard,
+          )) {
+            repeats[w.parkKey] = 1;
+          }
         }
       }
     } catch (_) {
@@ -882,15 +1042,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       repeats: session.repeats,
       finishedKeys: session.finishedKeys.toList(),
       total: session.total,
-      dictation: _dictation,
+      dictation: _isSpelling,
+      practiceMode: _mode.code,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
     unawaited(
-      widget.controller.repository
-          .saveMaiMemoSession(snapshot)
-          .catchError((Object e) {
-            debugPrint('[maimemo] session save failed: $e');
-          }),
+      widget.controller.repository.saveMaiMemoSession(snapshot).catchError((
+        Object e,
+      ) {
+        debugPrint('[maimemo] session save failed: $e');
+      }),
     );
   }
 
@@ -1013,6 +1174,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   void _reveal() {
     if (_revealed || _session?.current == null) return;
+    _spellFocusPending = false;
     setState(() => _revealed = true);
   }
 
@@ -1024,7 +1186,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final session = _session;
     final rated = session?.current;
     if (rated == null) return;
-    if (_dictation ? !_spellChecked : !_revealed) return;
+    if (_isSpelling ? !_spellChecked : !_revealed) return;
     setState(() {
       session!.rate(rating);
       _resetCardTransient();
@@ -1101,27 +1263,131 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   void _checkSpelling(MaiMemoWordEntry word) {
     if (_spellChecked) return;
+    _spellFocusPending = false;
     setState(() {
       _spellChecked = true;
-      _spellCorrect =
-          _spellCtrl.text.trim().toLowerCase() ==
-          word.spelling.trim().toLowerCase();
+      _spellCorrect = spellingMatches(_spellCtrl.text, word.spelling);
     });
   }
 
-  void _setDictation(bool value) {
-    if (value == _dictation) return;
-    setState(() {
-      _dictation = value;
-      _resetCardTransient();
+  static bool _canTakeFocus(BuildContext context) {
+    final tickerOn = TickerMode.valuesOf(context).enabled;
+    final route = ModalRoute.of(context);
+    return tickerOn && (route == null || route.isCurrent);
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    return _handleReviewKey(event)
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  /// Global fallback for review keys when primary focus is outside the
+  /// review subtree (or nowhere — the spelling field was removed by
+  /// checking, dropping focus): that is exactly the moment 1–4 rating
+  /// keys must work. Only while this page is the visible, unobscured
+  /// route (offstage tabs keep their ticker off), and only when the
+  /// event would not reach [_onKey] anyway.
+  bool _onGlobalKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (_tab != 0 || !_canTakeFocus(context)) return false;
+    var node = FocusManager.instance.primaryFocus;
+    while (node != null) {
+      if (node == _keyFocus) return false;
+      node = node.parent;
+    }
+    return _handleReviewKey(event);
+  }
+
+  /// Shared key handling for [_onKey] and [_onGlobalKey]: 回车/空格 reveal
+  /// （认记）, 回车 checks the spelling, 1–4 rate once the answer shows.
+  /// Keys typed into the spelling field never reach here while it is
+  /// focused (the editor handles them; Enter submits via onSubmit).
+  bool _handleReviewKey(KeyDownEvent event) {
+    if (_tab != 0) return false;
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return false;
+    }
+    final word = _session?.current;
+    if (word == null) return false;
+    final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    if (!_isSpelling) {
+      if (!_revealed) {
+        if (key == LogicalKeyboardKey.space || isEnter) {
+          _reveal();
+          return true;
+        }
+        return false;
+      }
+    } else if (!_spellChecked) {
+      if (isEnter) {
+        _checkSpelling(word);
+        return true;
+      }
+      return false;
+    }
+    final rating = switch (key) {
+      LogicalKeyboardKey.digit1 ||
+      LogicalKeyboardKey.numpad1 => MaiMemoRating.forget,
+      LogicalKeyboardKey.digit2 ||
+      LogicalKeyboardKey.numpad2 => MaiMemoRating.vague,
+      LogicalKeyboardKey.digit3 ||
+      LogicalKeyboardKey.numpad3 => MaiMemoRating.familiar,
+      LogicalKeyboardKey.digit4 ||
+      LogicalKeyboardKey.numpad4 => MaiMemoRating.wellFamiliar,
+      _ => null,
+    };
+    if (rating == null) return false;
+    _rate(rating);
+    return true;
+  }
+
+  /// Gives the spelling field focus once it is built, so every spelling
+  /// question starts ready to type. Spelling is the whole task in this
+  /// mode (unlike card review's optional typing), so this applies on
+  /// touch layouts too; while the AI example is still generating the
+  /// field is not built yet and the pending flag carries over.
+  void _scheduleSpellFocus(BuildContext context) {
+    if (!_spellFocusPending ||
+        !_isSpelling ||
+        _spellChecked ||
+        _tab != 0 ||
+        _session?.current == null) {
+      return;
+    }
+    if (!_canTakeFocus(context)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !_spellFocusPending ||
+          !_isSpelling ||
+          _spellChecked ||
+          _tab != 0 ||
+          _session?.current == null) {
+        return;
+      }
+      if (!_canTakeFocus(context)) return;
+      // Field not built yet (AI example still generating): keep pending.
+      if (_spellFocus.context == null) return;
+      _spellFocusPending = false;
+      _spellFocus.requestFocus();
     });
+  }
+
+  /// 巩固训练： after a recognition round finishes, the two spelling modes
+  /// become available on the words this round struggled with (ever-weak;
+  /// the whole round when nothing was weak). Starting one locks the round
+  /// to that mode — there is no mid-round mode switching.
+  void _startConsolidation(MaiMemoPracticeMode mode) {
+    final subset = _session?.everWeakWordsFrom(_visibleWords) ?? const [];
+    final words = subset.isEmpty ? _visibleWords : subset;
+    if (words.isEmpty) return;
+    setState(() => _startSession(words, mode: mode));
     _saveSessionSnapshot();
-  }
-
-  void _retryWeak() {
-    final subset = _session?.weakWordsFrom(_visibleWords) ?? const [];
-    if (subset.isEmpty) return;
-    setState(() => _startSession(subset));
   }
 
   void _restartAll() => setState(() => _startSession(_visibleWords));
@@ -1161,7 +1427,18 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   Widget _buildEmpty(BuildContext context) {
     if (_isToday) {
-      return const LxEmptyState(icon: FIcons.bookOpenCheck, title: '今天没有要复习的词');
+      // The 墨墨 server only publishes today's queue after the app has
+      // synced today, so an empty list usually means "not opened yet"
+      // rather than "nothing due" — offer a re-pull instead of a dead end.
+      return LxEmptyState(
+        icon: FIcons.bookOpenCheck,
+        title: '今天没有要复习的词',
+        message:
+            '墨墨的今日计划在打开墨墨 App 同步后才会下发；若刚同步过，请重新拉取。'
+            '需在墨墨 App 开启自动同步，且今天已打开过墨墨。',
+        actionLabel: '重新拉取',
+        onAction: (_loading || _refreshing) ? null : () => unawaited(_load()),
+      );
     }
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
@@ -1198,6 +1475,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// Four-grade self rating: 忘记 / 模糊 / 认识 / 熟知 (keys 1–4), using
   /// the same rating buttons as card review.
   Widget _ratingRow() {
+    final showKeys = !LxScope.of(context).compact;
     LxRatingTone toneOf(MaiMemoRating rating) => switch (rating) {
       MaiMemoRating.forget => LxRatingTone.again,
       MaiMemoRating.vague => LxRatingTone.hard,
@@ -1214,6 +1492,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               ),
               child: LxRatingButton(
                 label: rating.label,
+                sublabel: showKeys ? '${rating.index + 1}' : null,
                 tone: toneOf(rating),
                 onPress: () => _rate(rating),
               ),
@@ -1234,6 +1513,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final compact = LxScope.of(context).compact;
     final lx = LxColors.of(context);
     final pad = compact ? 16.0 : 28.0;
+    // While a spelling question's example is still being generated, the
+    // check button waits with it (the question is posed only afterwards).
+    final generating =
+        _isSpelling &&
+        !_spellChecked &&
+        _spellingGenerating(word, _dict?.lookup(word.spelling));
     return Container(
       decoration: BoxDecoration(
         color: lx.canvas,
@@ -1248,23 +1533,23 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!_dictation && !_revealed)
+              if (!_isSpelling && !_revealed)
                 SizedBox(
                   height: 48,
                   width: double.infinity,
                   child: FButton(
                     variant: FButtonVariant.outline,
                     onPress: _reveal,
-                    child: Text(compact ? '显示释义' : '显示释义 (空格)'),
+                    child: Text(compact ? '显示释义' : '显示释义 (回车)'),
                   ),
                 )
-              else if (_dictation && !_spellChecked)
+              else if (_isSpelling && !_spellChecked)
                 SizedBox(
                   height: 48,
                   width: double.infinity,
                   child: FButton(
-                    onPress: () => _checkSpelling(word),
-                    child: const Text('核对拼写'),
+                    onPress: generating ? null : () => _checkSpelling(word),
+                    child: Text(generating ? '正在生成例句…' : '核对拼写'),
                   ),
                 )
               else ...[
@@ -1282,6 +1567,57 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// The blanked example clue under a spelling question: the English
+  /// sentence with the target word replaced by blanks, plus its Chinese
+  /// translation. Also shown (unblanked, inside the full detail) after
+  /// answering; here it only clues, never reveals, the spelling.
+  Widget _spellingExampleBlock(
+    BuildContext context,
+    ({String en, String zh}) example,
+  ) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: lx.surfaceMuted,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '例句',
+            style: typography.sm.copyWith(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: lx.textMuted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          LxSelectable(
+            child: Text(
+              example.en,
+              style: typography.sm.copyWith(fontSize: 15, color: lx.text),
+            ),
+          ),
+          if (example.zh.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            LxSelectable(
+              child: Text(
+                example.zh,
+                style: typography.sm.copyWith(
+                  fontSize: 13,
+                  color: lx.textMuted,
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1328,8 +1664,38 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     } else if (finished) {
       content = _buildSummary(context);
     } else {
-      final answered = _dictation ? _spellChecked : _revealed;
+      final answered = _isSpelling ? _spellChecked : _revealed;
       final lookup = answered ? _dict?.lookup(word.spelling) : null;
+      // Spelling pre-check state: the clue lookup, the 中到英 prompt, and the
+      // AI pre-generation gate (例句缺失时先 AI 完善再出题）. The ensure call is
+      // scheduled post-frame — it is a no-op while the clue exists.
+      final spellLookup = _isSpelling && !_spellChecked
+          ? _dict?.lookup(word.spelling)
+          : null;
+      final generating =
+          _isSpelling &&
+          !_spellChecked &&
+          _spellingGenerating(word, spellLookup);
+      if (_isSpelling && !_spellChecked) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(_ensureSpellingExample(word)),
+        );
+      }
+      final example = _isSpelling && !_spellChecked
+          ? _spellingExample(word.spelling, spellLookup)
+          : null;
+      final zhMeaning = _mode == MaiMemoPracticeMode.zhToEn && !_spellChecked
+          ? _zhMeaning(word.spelling, spellLookup)
+          : '';
+      final promptText = !_isSpelling || _spellChecked
+          ? word.spelling
+          : _mode == MaiMemoPracticeMode.zhToEn
+          ? (zhMeaning.isNotEmpty ? zhMeaning : '看中文，拼出这个词')
+          : '听发音，拼出这个词';
+      final promptIsInstruction =
+          _isSpelling &&
+          !_spellChecked &&
+          (_mode == MaiMemoPracticeMode.dictation || zhMeaning.isEmpty);
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1352,15 +1718,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                           Flexible(
                             child: LxSelectable(
                               child: Text(
-                                _dictation && !_spellChecked
-                                    ? '听发音，拼出这个词'
-                                    : word.spelling,
+                                promptText,
                                 style: typography.sm.copyWith(
-                                  fontSize: _dictation && !_spellChecked
+                                  fontSize: promptIsInstruction
                                       ? 18
-                                      : 30,
+                                      : (_mode == MaiMemoPracticeMode.zhToEn &&
+                                                !_spellChecked
+                                            ? 24
+                                            : 30),
                                   fontWeight: FontWeight.w700,
-                                  color: _dictation && !_spellChecked
+                                  color: promptIsInstruction
                                       ? lx.textMuted
                                       : lx.text,
                                 ),
@@ -1402,23 +1769,57 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                   ],
                 ),
-                if (_dictation && !_spellChecked) ...[
+                if (_isSpelling && !_spellChecked) ...[
                   const SizedBox(height: LxSpace.md),
-                  FTextField(
-                    control: FTextFieldControl.managed(controller: _spellCtrl),
-                    label: const Text('拼写'),
-                    hint: '输入听到的单词',
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    textCapitalization: TextCapitalization.none,
-                    onSubmit: (_) => _checkSpelling(word),
-                  ),
+                  if (generating)
+                    Row(
+                      children: [
+                        const FCircularProgress(
+                          size: FCircularProgressSizeVariant.sm,
+                        ),
+                        const SizedBox(width: LxSpace.sm),
+                        Text(
+                          '正在生成例句…',
+                          style: typography.sm.copyWith(
+                            fontSize: 13,
+                            color: lx.textMuted,
+                          ),
+                        ),
+                      ],
+                    )
+                  else if (example != null)
+                    _spellingExampleBlock(context, example)
+                  else if (_dict != null || _dictFailed)
+                    Text(
+                      '暂无例句',
+                      style: typography.sm.copyWith(
+                        fontSize: 13,
+                        color: lx.textMuted,
+                      ),
+                    ),
+                  if (!generating) ...[
+                    const SizedBox(height: LxSpace.md),
+                    FTextField(
+                      control: FTextFieldControl.managed(
+                        controller: _spellCtrl,
+                      ),
+                      focusNode: _spellFocus,
+                      label: const Text('拼写'),
+                      hint: _mode == MaiMemoPracticeMode.zhToEn
+                          ? '输入这个词的英文拼写'
+                          : '输入听到的单词',
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      textCapitalization: TextCapitalization.none,
+                      onSubmit: (_) => _checkSpelling(word),
+                    ),
+                  ],
                 ],
                 if (answered) ...[
                   const SizedBox(height: LxSpace.md),
                   Container(height: 1, color: lx.border),
                   const SizedBox(height: LxSpace.md),
-                  if (_dictation) ...[
+                  if (_isSpelling) ...[
                     Text(
                       _spellCorrect
                           ? '拼写正确'
@@ -1464,64 +1865,41 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       bottomBar = _reviewBottomBar(context, word: word, lookup: lookup);
     }
 
-    return CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.space): () {
-          if (!_dictation) _reveal();
-        },
-        const SingleActivator(LogicalKeyboardKey.digit1): () =>
-            _rate(MaiMemoRating.forget),
-        const SingleActivator(LogicalKeyboardKey.digit2): () =>
-            _rate(MaiMemoRating.vague),
-        const SingleActivator(LogicalKeyboardKey.digit3): () =>
-            _rate(MaiMemoRating.familiar),
-        const SingleActivator(LogicalKeyboardKey.digit4): () =>
-            _rate(MaiMemoRating.wellFamiliar),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(pad, 4, pad, LxSpace.md),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (!finished && _isToday) ...[
-                          _todayFilterBar(),
-                          const SizedBox(height: LxSpace.md),
-                        ],
-                        if (!finished && !_isToday) ...[
-                          _triageBar(),
-                          const SizedBox(height: LxSpace.md),
-                        ],
-                        if (!finished) ...[
-                          LxSegmented<bool>(
-                            segments: const [
-                              LxSegment(false, '看词想义'),
-                              LxSegment(true, '听音默写'),
-                            ],
-                            value: _dictation,
-                            onChanged: _setDictation,
-                          ),
-                          const SizedBox(height: LxSpace.md),
-                        ],
-                        content,
+    _scheduleSpellFocus(context);
+    return Focus(
+      focusNode: _keyFocus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(pad, 4, pad, LxSpace.md),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!finished && _isToday) ...[
+                        _todayFilterBar(),
+                        const SizedBox(height: LxSpace.md),
                       ],
-                    ),
+                      if (!finished && !_isToday) ...[
+                        _triageBar(),
+                        const SizedBox(height: LxSpace.md),
+                      ],
+                      content,
+                    ],
                   ),
                 ),
               ),
             ),
-            if (bottomBar != null) bottomBar,
-          ],
-        ),
+          ),
+          if (bottomBar != null) bottomBar,
+        ],
       ),
     );
   }
@@ -1530,10 +1908,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final session = _session;
-    final weak = session == null
-        ? 0
-        : session.countOf(MaiMemoRating.forget) +
-              session.countOf(MaiMemoRating.vague);
+    // The counts above are by latest rating; consolidation uses the
+    // ever-weak count so words first rated 忘记/模糊 (then passed minutes
+    // later in the round) are not silently dropped from the result.
+    final weak = session?.everWeakCount ?? 0;
+    final consolidationCount = weak > 0 ? weak : _visibleWords.length;
     return LxCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1559,27 +1938,56 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           const SizedBox(height: LxSpace.sm),
           Text(
             weak > 0
-                ? '评为忘记/模糊的词已在本轮间隔重练，仍未掌握的建议加入卡片长期复习。'
+                ? '本轮曾评为忘记/模糊的词共 $weak 个（即使后来改评认识也计入）。'
                 : '本轮词都达到了认识以上，明天在卡片复习里再抽查一次即可。',
             textAlign: TextAlign.center,
             style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
           ),
           const SizedBox(height: LxSpace.lg),
-          if (weak > 0) ...[
-            SizedBox(
-              height: 48,
-              width: double.infinity,
-              child: FButton(onPress: _retryWeak, child: Text('重练没掌握的（$weak）')),
+          // 巩固训练： spelling consolidation is offered only now that the
+          // recognition round is done (it is not switchable mid-round).
+          Text(
+            '巩固训练',
+            style: typography.sm.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: lx.text,
             ),
-            const SizedBox(height: LxSpace.md),
-          ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            weak > 0
+                ? '用拼写确认这 $consolidationCount 个词真的记住了'
+                : '用拼写巩固本轮全部 $consolidationCount 个词',
+            style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+          ),
+          const SizedBox(height: LxSpace.md),
+          SizedBox(
+            height: 48,
+            width: double.infinity,
+            child: FButton(
+              onPress: () => _startConsolidation(MaiMemoPracticeMode.dictation),
+              child: Text('听写巩固（$consolidationCount）'),
+            ),
+          ),
+          const SizedBox(height: LxSpace.md),
+          SizedBox(
+            height: 48,
+            width: double.infinity,
+            child: FButton(
+              variant: FButtonVariant.outline,
+              onPress: () => _startConsolidation(MaiMemoPracticeMode.zhToEn),
+              child: Text('中到英巩固（$consolidationCount）'),
+            ),
+          ),
+          const SizedBox(height: LxSpace.md),
           SizedBox(
             height: 48,
             width: double.infinity,
             child: FButton(
               variant: FButtonVariant.outline,
               onPress: _restartAll,
-              child: const Text('全部重练'),
+              child: Text('重新认记全部（${_visibleWords.length}）'),
             ),
           ),
         ],
