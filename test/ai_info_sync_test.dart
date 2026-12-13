@@ -1,0 +1,84 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
+import 'package:lingox/core/dictionary/dict_example_store.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/repository/lingo_repository.dart';
+
+AiWordInfo _info({List<String> mnemonics = const ['联想钩子']}) => AiWordInfo(
+  word: 'testword',
+  enrich: {
+    'senses': [
+      {'pos': 'v.', 'meaning': '新释义'},
+    ],
+    'examples': [
+      {'en': 'Use testword daily.', 'zh': '每天用这个词。'},
+    ],
+  },
+  mnemonics: mnemonics,
+  updatedAt: '2026-12-13T00:00:00Z',
+);
+
+const _back = '/testwɜːd/\n\n- *v.* 旧释义';
+
+void main() {
+  test('appendAiInfoToCardBack adds missing senses, examples, mnemonics', () {
+    final result = appendAiInfoToCardBack(_back, _info());
+    expect(result, contains('- *v.* 新释义'));
+    expect(result, contains('> Use testword daily.'));
+    expect(result, contains('> 每天用这个词。'));
+    expect(result, contains('助记：\n- 联想钩子'));
+    // Original content preserved.
+    expect(result, contains('- *v.* 旧释义'));
+  });
+
+  test('appendAiInfoToCardBack is idempotent', () {
+    final once = appendAiInfoToCardBack(_back, _info());
+    expect(appendAiInfoToCardBack(once, _info()), once);
+  });
+
+  test('appendAiInfoToCardBack replaces the mnemonics block on edit', () {
+    final withOld = appendAiInfoToCardBack(_back, _info());
+    final edited = appendAiInfoToCardBack(
+      withOld,
+      _info(mnemonics: ['新钩子']),
+    );
+    expect(edited, contains('助记：\n- 新钩子'));
+    expect(edited, isNot(contains('联想钩子')));
+    // Examples are not duplicated by the edit pass.
+    expect('Use testword daily.'.allMatches(edited), hasLength(1));
+  });
+
+  test('repairAiInfo backfills dictionary and cards once', () async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: 'test',
+      category: WritingIssueCategory.vocabulary,
+      front: 'testword',
+      back: _back,
+    );
+    await repo.saveAiWordInfo(_info());
+
+    final dir = Directory.systemTemp.createTempSync('ai_info_sync_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DictExampleStore.atPath('${dir.path}/dict_examples.json');
+
+    final first = await repairAiInfo(repo, store: store);
+    expect(first.dictionaryWords, 1);
+    expect(first.cardsUpdated, 1);
+    expect(
+      store.examplesFor('testword').map((e) => e.en),
+      contains('Use testword daily.'),
+    );
+    final card = await repo.findStudyCardByFront('testword');
+    expect(card!.back, contains('助记：\n- 联想钩子'));
+    expect(card.back, contains('> Use testword daily.'));
+
+    final second = await repairAiInfo(repo, store: store);
+    expect(second.cardsUpdated, 0);
+  });
+}

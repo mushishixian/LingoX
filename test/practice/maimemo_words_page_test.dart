@@ -172,6 +172,7 @@ Future<void> _pumpPage(
   MaiMemoWordSource source = MaiMemoWordSource.today,
   int? todayPlanTotal,
   AiClient? aiClient,
+  bool autoAiEnrich = false,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -187,7 +188,10 @@ Future<void> _pumpPage(
   );
   await controller.initialize();
   await controller.updateSettings(
-    controller.settings.copyWith(aiApiKey: 'test-key'),
+    controller.settings.copyWith(
+      aiApiKey: 'test-key',
+      autoAiEnrich: autoAiEnrich,
+    ),
   );
   await tester.pumpWidget(
     Localizations(
@@ -951,6 +955,7 @@ void main() {
       tester,
       items: [_item('cheongsam', null, 0, isFinished: false)],
       repository: repository,
+      autoAiEnrich: true,
     );
 
     // No dictionary, no stored example: choosing 听写 consolidation must
@@ -987,6 +992,7 @@ void main() {
       tester,
       items: [_item('cheongsam', null, 0, isFinished: false)],
       repository: repository,
+      autoAiEnrich: true,
     );
 
     // Dict miss + no stored AI info: 中到英 consolidation also enriches

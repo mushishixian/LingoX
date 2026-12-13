@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
@@ -190,6 +191,9 @@ class _CardReviewViewState extends State<CardReviewView>
 
   /// Synthesizes in the background the speech that comes next: the back of
   /// [card] and the front of the card after it. Skips sides without English.
+  /// Also warms the next card's AI enrich/mnemonic (settings-gated inside
+  /// [_maybeAutoGenerateAi], missing-only) while the current card is up, so
+  /// revealing it later does not wait on generation.
   void _prefetchAhead(StudyCard card) {
     final next = _queue?.order.where((c) => c.id != card.id).firstOrNull;
     final texts = [
@@ -199,6 +203,7 @@ class _CardReviewViewState extends State<CardReviewView>
     for (final text in texts) {
       if (text != null) TtsService.instance.prefetch(text);
     }
+    if (next != null) unawaited(_maybeAutoGenerateAi(next));
   }
 
   static String _settingsKey(AppSettings s) => jsonEncode(s.toJson());
@@ -818,6 +823,7 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         rethrow;
       }
+      unawaited(syncAiInfoAfterSave(_controller.repository, info));
       if (!mounted) return;
       if (!silent) _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
@@ -898,6 +904,7 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         rethrow;
       }
+      unawaited(syncAiInfoAfterSave(_controller.repository, info));
       if (!mounted) return;
       if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
@@ -937,6 +944,7 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
+    unawaited(syncAiInfoAfterSave(_controller.repository, updated));
     _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
   }
 

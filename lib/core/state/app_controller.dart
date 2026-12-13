@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/widgets.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
@@ -205,6 +206,24 @@ class AppController extends ChangeNotifier {
       onExitRequested: _onExitRequested,
     );
     await _importCaptureInbox();
+
+    // Backfill stored AI info into dictionary examples and card backs
+    // (idempotent; copy-on-save keeps new generations in sync, this
+    // repairs data saved before that). Not awaited so startup is not
+    // held by the scan.
+    unawaited(() async {
+      try {
+        final result = await repairAiInfo(repository);
+        if (result.dictionaryWords > 0 || result.cardsUpdated > 0) {
+          debugPrint(
+            '[aiinfo] repair: dictionary ${result.dictionaryWords} words, '
+            'cards ${result.cardsUpdated} updated',
+          );
+        }
+      } catch (e) {
+        debugPrint('[aiinfo] repair failed: $e');
+      }
+    }());
   }
 
   /// Re-reads every store after the local data file was replaced (import).
