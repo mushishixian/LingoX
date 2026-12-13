@@ -62,7 +62,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool _refreshing = false;
   Timer? _emptyRetryTimer;
   bool _syncing = false;
-  bool _addingCard = false;
   Object? _error;
   List<MaiMemoWordEntry> _words = const [];
   MaiMemoReviewSession? _session;
@@ -646,7 +645,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
         rethrow;
       }
-      unawaited(syncAiInfoAfterSave(widget.controller.repository, info));
+      unawaited(
+        syncAiInfoAfterSave(
+          widget.controller.repository,
+          info,
+          toDictionary: false,
+        ),
+      );
       if (!mounted) return;
       if (!silent) _toastAi('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
@@ -687,7 +692,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
-    unawaited(syncAiInfoAfterSave(widget.controller.repository, updated));
+    unawaited(
+      syncAiInfoAfterSave(
+        widget.controller.repository,
+        updated,
+        toDictionary: false,
+      ),
+    );
     _toastAi('助记已保存', '已云同步，其他设备也能看到');
   }
 
@@ -1232,54 +1243,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
   }
 
-  /// Adds [word] as a card and returns the toast title for the outcome.
-  /// When the offline dictionary misses the word, the stored AI完善 info
-  /// (generated on the spot when absent) provides the meaning and example.
-  Future<String> _addWordCard(String word) async {
-    final dict = await _ensureDict();
-    if (dict.lookup(word) != null) {
-      final result = await addMaiMemoMistakeCards(
-        widget.controller.repository,
-        dict,
-        [word],
-      );
-      widget.controller.notifyCardsChanged();
-      if (result.added > 0) return '已加入卡片';
-      if (result.skipped > 0) return '卡片已存在';
-      return '词典未收录';
-    }
-    if ((_aiInfoFor(word)?.enrich.isEmpty ?? true)) {
-      await _runAiEnrich(word, null, silent: true);
-    }
-    final draft = _aiInfoDraft(word);
-    if (draft == null) return '词典未收录';
-    final added = await addWordCard(widget.controller.repository, draft);
-    widget.controller.notifyCardsChanged();
-    return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
-  }
-
-  Future<void> _addCardFromReview(String word) async {
-    if (_addingCard) return;
-    setState(() => _addingCard = true);
-    try {
-      final title = await _addWordCard(word);
-      if (!mounted) return;
-      showFToast(
-        context: context,
-        icon: title == '已加入卡片' ? const Icon(FIcons.check) : null,
-        title: Text(title),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      showFToast(
-        context: context,
-        title: const Text('加入失败'),
-        description: Text('$e'),
-      );
-    } finally {
-      if (mounted) setState(() => _addingCard = false);
-    }
-  }
 
   void _reveal() {
     if (_revealed || _session?.current == null) return;
@@ -1875,14 +1838,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(width: LxSpace.sm),
-                    LxIconAction(
-                      icon: FIcons.plus,
-                      tooltip: '加入卡片',
-                      onPress: _addingCard
-                          ? null
-                          : () => unawaited(_addCardFromReview(word.spelling)),
-                    ),
                   ],
                 ),
                 const SizedBox(height: LxSpace.md),
@@ -2318,7 +2273,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       context,
       title: word.spelling,
       builder: (sheetContext) {
-        var adding = false;
         var parking = false;
         return StatefulBuilder(
           builder: (ctx, setSheet) {
@@ -2362,44 +2316,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       if (sheetOpen) setSheet(() {});
                     },
                   ),
-                const SizedBox(height: LxSpace.lg),
-                SizedBox(
-                  height: 48,
-                  width: double.infinity,
-                  child: FButton(
-                    onPress: adding
-                        ? null
-                        : () async {
-                            setSheet(() => adding = true);
-                            try {
-                              final title = await _addWordCard(word.spelling);
-                              if (!mounted) return;
-                              showFToast(
-                                context: context,
-                                icon: title == '已加入卡片'
-                                    ? const Icon(FIcons.check)
-                                    : null,
-                                title: Text(title),
-                              );
-                            } catch (e) {
-                              if (!mounted) return;
-                              showFToast(
-                                context: context,
-                                title: const Text('加入失败'),
-                                description: Text('$e'),
-                              );
-                            } finally {
-                              if (sheetOpen) setSheet(() => adding = false);
-                            }
-                          },
-                    prefix: adding
-                        ? const FCircularProgress(
-                            size: FCircularProgressSizeVariant.sm,
-                          )
-                        : null,
-                    child: const Text('加入卡片'),
-                  ),
-                ),
                 if (!_isToday) ...[
                   const SizedBox(height: LxSpace.md),
                   SizedBox(

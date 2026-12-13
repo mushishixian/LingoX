@@ -38,14 +38,21 @@ List<DictExample> aiInfoExamples(AiWordInfo info) {
   ];
 }
 
-/// Copies [info]'s examples into the dictionary example store.
+/// Copies [info]'s examples into the dictionary example store —
+/// write-once per word: once a word has dictionary examples, later AI
+/// updates (regenerated enrich, manual edits, startup repair) never
+/// change them. Card-back sync is unaffected and still follows the
+/// latest AI info.
 Future<void> syncAiInfoToDictionary(
   AiWordInfo info, {
   DictExampleStore? store,
 }) async {
   final examples = aiInfoExamples(info);
   if (examples.isEmpty) return;
-  await (store ?? DictExampleStore.instance).add(info.word, examples);
+  final s = store ?? DictExampleStore.instance;
+  await s.load();
+  if (s.examplesFor(info.word).isNotEmpty) return;
+  await s.add(info.word, examples);
 }
 
 /// The card back [back] with [info]'s missing AI content appended in the
@@ -142,14 +149,19 @@ Future<bool> syncAiInfoToCard(
 }
 
 /// Copy-on-save hook: after a fresh AI info record is persisted, mirror
-/// it into the dictionary examples and the matching card. Never throws.
+/// it into the matching card and (unless [toDictionary] is false) the
+/// dictionary examples. Mnemonic saves pass `toDictionary: false` —
+/// generating or editing a mnemonic must not write anything into the
+/// global dictionary (its examples come from AI完善 saves only, and
+/// once written stay fixed). Never throws.
 Future<void> syncAiInfoAfterSave(
   LingoRepository repo,
   AiWordInfo info, {
   DictExampleStore? store,
+  bool toDictionary = true,
 }) async {
   try {
-    await syncAiInfoToDictionary(info, store: store);
+    if (toDictionary) await syncAiInfoToDictionary(info, store: store);
     await syncAiInfoToCard(repo, info);
   } catch (e) {
     debugPrint('[aiinfo] sync after save failed for ${info.word}: $e');
@@ -168,13 +180,18 @@ Future<({int dictionaryWords, int cardsUpdated})> repairAiInfo(
   final infos = await repo.listAiWordInfos();
   if (infos.isEmpty) return (dictionaryWords: 0, cardsUpdated: 0);
 
+  final s = store ?? DictExampleStore.instance;
+  await s.load();
   final byWord = <String, List<DictExample>>{};
   for (final info in infos) {
     final examples = aiInfoExamples(info);
-    if (examples.isNotEmpty) byWord[info.word] = examples;
+    // Write-once: words already in the dictionary are left untouched.
+    if (examples.isNotEmpty && s.examplesFor(info.word).isEmpty) {
+      byWord[info.word] = examples;
+    }
   }
   if (byWord.isNotEmpty) {
-    await (store ?? DictExampleStore.instance).addMany(byWord);
+    await s.addMany(byWord);
   }
 
   // Bulk front-key map (first card wins, like findStudyCardByFront) so

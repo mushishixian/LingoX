@@ -51,6 +51,51 @@ void main() {
     expect('Use testword daily.'.allMatches(edited), hasLength(1));
   });
 
+  test('dictionary sync is write-once per word', () async {
+    final dir = Directory.systemTemp.createTempSync('ai_info_sync_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DictExampleStore.atPath('${dir.path}/dict_examples.json');
+
+    await syncAiInfoToDictionary(_info(), store: store);
+    await syncAiInfoToDictionary(
+      AiWordInfo(
+        word: 'testword',
+        enrich: {
+          'examples': [
+            {'en': 'A completely different sentence.', 'zh': '另一句。'},
+          ],
+        },
+        mnemonics: const ['别的钩子'],
+        updatedAt: '2026-12-14T00:00:00Z',
+      ),
+      store: store,
+    );
+
+    final stored = store.examplesFor('testword');
+    expect(stored.map((e) => e.en), ['Use testword daily.']);
+  });
+
+  test('mnemonic save syncs the card but not the dictionary', () async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: 'test',
+      category: WritingIssueCategory.vocabulary,
+      front: 'testword',
+      back: _back,
+    );
+    final dir = Directory.systemTemp.createTempSync('ai_info_sync_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DictExampleStore.atPath('${dir.path}/dict_examples.json');
+
+    await syncAiInfoAfterSave(repo, _info(), store: store, toDictionary: false);
+
+    expect(store.examplesFor('testword'), isEmpty);
+    final card = await repo.findStudyCardByFront('testword');
+    expect(card!.back, contains('助记：\n- 联想钩子'));
+  });
+
   test('repairAiInfo backfills dictionary and cards once', () async {
     final repo = LocalFallbackRepository.inMemory();
     await repo.init();

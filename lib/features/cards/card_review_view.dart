@@ -904,7 +904,13 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         rethrow;
       }
-      unawaited(syncAiInfoAfterSave(_controller.repository, info));
+      unawaited(
+        syncAiInfoAfterSave(
+          _controller.repository,
+          info,
+          toDictionary: false,
+        ),
+      );
       if (!mounted) return;
       if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
@@ -944,7 +950,13 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
-    unawaited(syncAiInfoAfterSave(_controller.repository, updated));
+    unawaited(
+      syncAiInfoAfterSave(
+        _controller.repository,
+        updated,
+        toDictionary: false,
+      ),
+    );
     _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
   }
 
