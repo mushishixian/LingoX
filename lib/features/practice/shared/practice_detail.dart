@@ -82,6 +82,37 @@ class _PracticeDetailPageState extends State<PracticeDetailPage> {
     final pad = compact ? 16.0 : 28.0;
     final starred = _progress?.starred ?? false;
 
+    // Sections of the scrolling column, each with the gap above it. The
+    // builder only builds the sections near the viewport, so a long body
+    // is not laid out all at once when the page opens.
+    final sections = <LxSection>[
+      (
+        0.0,
+        LxCard(
+          padding: const EdgeInsets.all(LxSpace.lg),
+          child: PracticeStudyStatus(
+            itemId: widget.itemId,
+            progress: _progress,
+            save: widget.save,
+            onSaved: _saved,
+          ),
+        ),
+      ),
+      (
+        LxSpace.lg,
+        LxCard(padding: const EdgeInsets.all(LxSpace.lg), child: widget.body),
+      ),
+      if (widget.addCard != null)
+        (
+          LxSpace.xl,
+          FButton(
+            variant: FButtonVariant.outline,
+            onPress: _cardAdded ? null : _addCard,
+            child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
+          ),
+        ),
+    ];
+
     return ColoredBox(
       color: lx.canvas,
       child: SafeArea(
@@ -105,44 +136,7 @@ class _PracticeDetailPageState extends State<PracticeDetailPage> {
               ],
             ),
             Expanded(
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-                children: [
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.lg),
-                            child: PracticeStudyStatus(
-                              itemId: widget.itemId,
-                              progress: _progress,
-                              save: widget.save,
-                              onSaved: _saved,
-                            ),
-                          ),
-                          const SizedBox(height: LxSpace.lg),
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.lg),
-                            child: widget.body,
-                          ),
-                          if (widget.addCard != null) ...[
-                            const SizedBox(height: LxSpace.xl),
-                            FButton(
-                              variant: FButtonVariant.outline,
-                              onPress: _cardAdded ? null : _addCard,
-                              child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: LxCenteredSectionList(pad: pad, sections: sections),
             ),
           ],
         ),

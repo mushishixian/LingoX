@@ -242,6 +242,47 @@ class _PhraseDetailPageState extends State<PhraseDetailPage> {
     final starred = _progress?.starred ?? false;
     final similar = similarPhrases(item, widget.catalog).take(8).toList();
 
+    // Sections of the scrolling column, each with the gap above it. The
+    // builder only builds the sections near the viewport, so the similar
+    // phrases card is not laid out all at once when the page opens.
+    final sections = <LxSection>[
+      (
+        0.0,
+        LxCard(
+          padding: const EdgeInsets.all(LxSpace.lg),
+          child: PracticeStudyStatus(
+            itemId: item.id,
+            progress: _progress,
+            save: _repo.savePhraseProgress,
+            onSaved: _saved,
+          ),
+        ),
+      ),
+      (
+        LxSpace.lg,
+        LxCard(
+          padding: const EdgeInsets.all(LxSpace.lg),
+          child: PhraseDetailPanel(item: item, related: widget.related),
+        ),
+      ),
+      if (similar.isNotEmpty)
+        (
+          LxSpace.lg,
+          LxCard(
+            padding: const EdgeInsets.all(LxSpace.lg),
+            child: PhraseSimilarSection(items: similar, onOpen: _openSimilar),
+          ),
+        ),
+      (
+        LxSpace.xl,
+        FButton(
+          variant: FButtonVariant.outline,
+          onPress: _cardAdded ? null : _addCard,
+          child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
+        ),
+      ),
+    ];
+
     return ColoredBox(
       color: lx.canvas,
       child: SafeArea(
@@ -265,55 +306,7 @@ class _PhraseDetailPageState extends State<PhraseDetailPage> {
               ],
             ),
             Expanded(
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-                children: [
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.lg),
-                            child: PracticeStudyStatus(
-                              itemId: item.id,
-                              progress: _progress,
-                              save: _repo.savePhraseProgress,
-                              onSaved: _saved,
-                            ),
-                          ),
-                          const SizedBox(height: LxSpace.lg),
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.lg),
-                            child: PhraseDetailPanel(
-                              item: item,
-                              related: widget.related,
-                            ),
-                          ),
-                          if (similar.isNotEmpty) ...[
-                            const SizedBox(height: LxSpace.lg),
-                            LxCard(
-                              padding: const EdgeInsets.all(LxSpace.lg),
-                              child: PhraseSimilarSection(
-                                items: similar,
-                                onOpen: _openSimilar,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: LxSpace.xl),
-                          FButton(
-                            variant: FButtonVariant.outline,
-                            onPress: _cardAdded ? null : _addCard,
-                            child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: LxCenteredSectionList(pad: pad, sections: sections),
             ),
           ],
         ),

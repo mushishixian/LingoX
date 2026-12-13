@@ -373,6 +373,50 @@ class LxSectionTitle extends StatelessWidget {
   }
 }
 
+/// One section of an [LxCenteredSectionList]: the gap above it and its
+/// content, as a positional record `(gap, child)`.
+typedef LxSection = (double, Widget);
+
+/// Vertically scrolling column of sections, each centered within
+/// [maxWidth] and preceded by its gap. Uses `ListView.builder`, so only
+/// the sections near the viewport are laid out — a page of many cards
+/// does not build all of them on open. Each section is stretched to the
+/// column width, matching a stretch-aligned `Column`.
+class LxCenteredSectionList extends StatelessWidget {
+  /// Horizontal page padding; the bottom padding is [pad] + `LxSpace.lg`.
+  final double pad;
+  final List<LxSection> sections;
+  final double maxWidth;
+
+  const LxCenteredSectionList({
+    super.key,
+    required this.pad,
+    required this.sections,
+    this.maxWidth = 720,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
+      itemCount: sections.length,
+      itemBuilder: (context, index) {
+        final (gap, child) = sections[index];
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            child: Padding(
+              padding: EdgeInsets.only(top: gap),
+              child: SizedBox(width: double.infinity, child: child),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Centered placeholder for empty lists.
 class LxEmptyState extends StatelessWidget {
   final IconData icon;

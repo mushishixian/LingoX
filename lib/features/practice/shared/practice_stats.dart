@@ -107,101 +107,113 @@ class PracticeStatsView<T extends PracticeItem> extends StatelessWidget {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
-        child: ListView(
+        child: ListView.builder(
           padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-          children: [
-            LxCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '熟悉度分布',
-                    style: typography.sm.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: lx.text,
+          itemCount: 3 + (stats.mostWrong.isEmpty ? 1 : stats.mostWrong.length),
+          itemBuilder: (context, index) {
+            switch (index) {
+              case 0:
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: LxSpace.lg),
+                  child: LxCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '熟悉度分布',
+                          style: typography.sm.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: lx.text,
+                          ),
+                        ),
+                        const SizedBox(height: LxSpace.sm),
+                        PracticeDistributionBar(
+                          levelCounts: stats.levelCounts,
+                          total: stats.total,
+                        ),
+                        const SizedBox(height: LxSpace.sm),
+                        Wrap(
+                          spacing: LxSpace.md,
+                          runSpacing: LxSpace.xs,
+                          children: [
+                            for (final level in FamiliarityLevel.values)
+                              PracticeLegendEntry(
+                                color: levelColors[level]!,
+                                text:
+                                    '${level.label} ${stats.levelCounts[level]}'
+                                    '（${_percent(stats.levelCounts[level]!, stats.total)}%）',
+                                style: typography.xs.copyWith(
+                                  color: lx.textMuted,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: LxSpace.sm),
-                  PracticeDistributionBar(
-                    levelCounts: stats.levelCounts,
-                    total: stats.total,
+                );
+              case 1:
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: LxSpace.lg),
+                  child: LxCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LxStatTile(
+                                label: '总$noun数',
+                                value: '${stats.total}',
+                                icon: FIcons.layers,
+                              ),
+                            ),
+                            Expanded(
+                              child: LxStatTile(
+                                label: '已学',
+                                value: '${stats.learned}',
+                                icon: FIcons.bookOpen,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LxStatTile(
+                                label: '已掌握',
+                                value: '${stats.mastered}',
+                                icon: FIcons.trophy,
+                                tone: lx.success,
+                              ),
+                            ),
+                            Expanded(
+                              child: LxStatTile(
+                                label: '今日到期',
+                                value: '${stats.dueToday}',
+                                icon: FIcons.timer,
+                                tone: lx.warning,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: LxSpace.sm),
-                  Wrap(
-                    spacing: LxSpace.md,
-                    runSpacing: LxSpace.xs,
-                    children: [
-                      for (final level in FamiliarityLevel.values)
-                        PracticeLegendEntry(
-                          color: levelColors[level]!,
-                          text:
-                              '${level.label} ${stats.levelCounts[level]}'
-                              '（${_percent(stats.levelCounts[level]!, stats.total)}%）',
-                          style: typography.xs.copyWith(color: lx.textMuted),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: LxSpace.lg),
-            LxCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LxStatTile(
-                          label: '总$noun数',
-                          value: '${stats.total}',
-                          icon: FIcons.layers,
-                        ),
-                      ),
-                      Expanded(
-                        child: LxStatTile(
-                          label: '已学',
-                          value: '${stats.learned}',
-                          icon: FIcons.bookOpen,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: LxStatTile(
-                          label: '已掌握',
-                          value: '${stats.mastered}',
-                          icon: FIcons.trophy,
-                          tone: lx.success,
-                        ),
-                      ),
-                      Expanded(
-                        child: LxStatTile(
-                          label: '今日到期',
-                          value: '${stats.dueToday}',
-                          icon: FIcons.timer,
-                          tone: lx.warning,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: LxSpace.lg),
-            LxSectionTitle('错误最多的$noun'),
-            if (stats.mostWrong.isEmpty)
-              LxCard(
-                child: Text(
-                  '还没有错题记录。',
-                  style: typography.sm.copyWith(color: lx.textMuted),
-                ),
-              )
-            else
-              for (final (item, p) in stats.mostWrong)
-                Padding(
+                );
+              case 2:
+                return LxSectionTitle('错误最多的$noun');
+              default:
+                if (stats.mostWrong.isEmpty) {
+                  return LxCard(
+                    child: Text(
+                      '还没有错题记录。',
+                      style: typography.sm.copyWith(color: lx.textMuted),
+                    ),
+                  );
+                }
+                final (item, p) = stats.mostWrong[index - 3];
+                return Padding(
                   padding: const EdgeInsets.only(bottom: LxSpace.sm),
                   child: LxCard(
                     child: Row(
@@ -222,8 +234,9 @@ class PracticeStatsView<T extends PracticeItem> extends StatelessWidget {
                       ],
                     ),
                   ),
-                ),
-          ],
+                );
+            }
+          },
         ),
       ),
     );
