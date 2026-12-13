@@ -106,6 +106,7 @@ Running the whole project's checks is slow here (the repo sits on the Windows dr
 - **Analyze** only the files or folders you changed: `flutter analyze lib/features/practice/phrases test/phrases`, not a bare `flutter analyze`.
 - **Test** only the tests that cover your change: your feature's test folder or files, plus tests of shared code you touched directly (e.g. changing `lib/core/storage/` also runs the persistence and sync tests). Example: `flutter test test/phrases test/english_practice_page_test.dart`.
 - **Run each check once** at the end, and once more after a fix. No full-suite runs "to be safe", no background monitors or wait loops.
+- **Intervene after 1 minute**: if a test run goes past 1 minute without finishing, stop and intervene — report progress to the user, kill hung processes, and re-scope to single files/cases instead of waiting out a long timeout. Never start a verification expected to exceed 1 minute without the user's consent (see `.agents/rules/testing.md`).
 - **Add or update tests** for the behaviour you changed, in the matching `test/` folder; that is what gets run.
 - **Parallel work:** when several agents edit the repo at once, a compile error in another agent's files is not yours; don't wait on it or fix it, and keep to your own paths.
 - **Before a release** (`tools/release.sh`), the person releasing decides whether a wider run is needed.
