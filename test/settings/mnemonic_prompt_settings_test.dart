@@ -211,6 +211,49 @@ void main() {
       expect(userOf(), isNot(contains('abundant')));
     });
 
+    test('two confusable hooks in a row force strategy 2 next time', () async {
+      final client = AiClient();
+      String lastSystem() {
+        final body = jsonDecode(requests.last.body) as Map<String, dynamic>;
+        final messages = body['messages'] as List;
+        return messages[0]['content'] as String;
+      }
+
+      Future<void> gen() async {
+        await withClient(
+          (req) => _chatResponse(
+            req.body.contains('本次特别要求')
+                ? jsonEncode({
+                    'mnemonic': '【场景联想】把 abandon 想成扔下。',
+                    'example_en': 'I will abandon the plan.',
+                    'example_zh': '我会放弃这个计划。',
+                  })
+                : jsonEncode({
+                    'mnemonic': '【易混词组句】abandon 与 abundant 对比。',
+                    'example_en': 'I will abandon the plan.',
+                    'example_zh': '我会放弃这个计划。',
+                  }),
+          ),
+          () => client.generateMnemonic(
+            settings: _configured(),
+            word: 'abandon',
+            meaningZh: '放弃',
+          ),
+        );
+      }
+
+      await gen();
+      expect(lastSystem(), isNot(contains('本次特别要求')));
+      await gen();
+      expect(lastSystem(), isNot(contains('本次特别要求')));
+      // Third consecutive generation: strategy 1 is forced off.
+      await gen();
+      expect(lastSystem(), contains('本次特别要求：不要使用策略1'));
+      // The strategy-2 result resets the streak.
+      await gen();
+      expect(lastSystem(), isNot(contains('本次特别要求')));
+    });
+
     test('active custom preset replaces the strategy section', () async {
       await withClient(
         (_) => _chatResponse(reply),

@@ -461,6 +461,62 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('dictation consolidation resumes after leaving and re-entering', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    final items = [
+      _item('alpha', null, 0, isFinished: false),
+      _item('beta', null, 1, isFinished: false),
+    ];
+    await _pumpPage(tester, items: items, repository: repository);
+
+    // Finish the recall round generically (order is shuffled): alpha gets
+    // 忘记 on its first appearance only (ever-weak), everything else 认识.
+    var alphaWeakGiven = false;
+    for (var i = 0; i < 12; i++) {
+      if (find.text('本轮完成').evaluate().isNotEmpty) break;
+      await _tapText(tester, '显示释义');
+      final isAlpha = find.text('alpha').evaluate().isNotEmpty;
+      if (isAlpha && !alphaWeakGiven) {
+        alphaWeakGiven = true;
+        await _tapRating(tester, '忘记');
+      } else {
+        await _tapRating(tester, '认识');
+      }
+    }
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(find.text('听写巩固（1）'), findsOneWidget);
+
+    // Start dictation consolidation on the weak subset [alpha] only.
+    await _tapText(tester, '听写巩固（1）');
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.textContaining('已完成 0 / 1'), findsOneWidget);
+
+    // Leave and re-enter: the spelling snapshot (subset queue) must
+    // resume in dictation on alpha — not restart as a fresh recall round.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await _pumpPage(tester, items: items, repository: repository);
+    expect(find.text('听发音，拼出这个词'), findsOneWidget);
+    expect(find.textContaining('已完成 0 / 1'), findsOneWidget);
+    expect(find.text('alpha'), findsNothing);
+
+    // Spell it and finish: the resumed round completes normally.
+    final field = find.descendant(
+      of: find.byType(FTextField),
+      matching: find.byType(EditableText),
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, 'alpha');
+    await tester.pump();
+    await _tapText(tester, '核对拼写');
+    expect(find.text('拼写正确'), findsOneWidget);
+    await _tapRating(tester, '认识');
+    expect(find.text('本轮完成'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('familiar rating graduates the card, due days later', (
     tester,
   ) async {
@@ -766,6 +822,67 @@ void main() {
     expect(after.reviewLogs.first.rating, CardRating.good);
     expect(after.reviewLogs.last.rating, CardRating.easy);
     expect(after.reviewLogs.last.source, kCardReviewLogSourceMaiMemo);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('repeat appearances downgrade the recorded card rating', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', 'FORGET', 0)],
+      repository: repository,
+    );
+
+    Future<List<CardRating>> ratings() async {
+      for (var i = 0; i < 50; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        final card = await repository.findStudyCardByFront('abandon');
+        if (card != null && card.reviewLogs.length >= 2) {
+          return [for (final l in card.reviewLogs) l.rating];
+        }
+      }
+      return const [];
+    }
+
+    // 1st appearance: 忘记 → again. 2nd: 熟知 recorded downgraded to good.
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '熟知');
+    // 熟知 on the 2nd appearance finished the round (passed, downgraded).
+    expect(await ratings(), [CardRating.again, CardRating.good]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('third appearance downgrades by two grades', (tester) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', 'FORGET', 0)],
+      repository: repository,
+    );
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '熟知');
+
+    StudyCard? card;
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      card = await repository.findStudyCardByFront('abandon');
+      if (card != null && card.reviewLogs.length >= 3) break;
+    }
+    expect(card, isNotNull);
+    // 熟知 (easy) on the 3rd appearance records as hard (easy − 2 grades).
+    expect(
+      [for (final l in card!.reviewLogs) l.rating],
+      [CardRating.again, CardRating.again, CardRating.hard],
+    );
     expect(tester.takeException(), isNull);
   });
 

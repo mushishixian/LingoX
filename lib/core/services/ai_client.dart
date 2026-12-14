@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 export 'package:lingox/core/services/ai_stream.dart'
     show AiCancelToken, AiStreamUpdate, AiUpdateCallback;
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/ai_stream.dart';
 import 'package:lingox/core/services/chat_reply.dart';
@@ -346,6 +347,15 @@ const Set<String> _kKnownCategoryNames = {
 };
 
 class AiClient {
+  /// Consecutive 【易混词组句】 results per normalized word, this session.
+  /// The default strategy prefers a confusable hook, and a model can find
+  /// one for almost any word — without rotation strategy 2 would never
+  /// run. After two confusable hooks in a row the next generation for
+  /// that word is forced to strategy 2 (see [generateMnemonic]); a
+  /// non-confusable result resets the streak. In-memory on purpose: it
+  /// only steers repeated refreshes within the session.
+  final Map<String, int> _confusableStreaks = {};
+
   String _normalizeBaseUrl(String raw) =>
       raw.trim().replaceAll(RegExp(r'/+$'), '');
 
@@ -1124,6 +1134,17 @@ class AiClient {
     final strategyPrompt = presetPrompt.isEmpty
         ? kDefaultAiMnemonicPromptPreset.prompt
         : presetPrompt;
+    // Rotation (default preset only): after two confusable hooks in a row
+    // for this word, force strategy 2 this time so repeated refreshes
+    // actually reach the root/scene hook. Custom presets keep their own
+    // strategy untouched and do not feed the streak.
+    final isDefaultPreset =
+        settings.activeAiMnemonicPrompt.id ==
+            kDefaultAiMnemonicPromptPreset.id ||
+        presetPrompt.isEmpty;
+    final streakKey = normalizeAiWordKey(word);
+    final forceRootScene =
+        isDefaultPreset && (_confusableStreaks[streakKey] ?? 0) >= 2;
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1136,7 +1157,8 @@ class AiClient {
               '为给定英文词或词组生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
               '（example_en/example_zh 用目标词造句）。'
               '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
-              '$strategyPrompt',
+              '$strategyPrompt'
+              '${forceRootScene ? '\n本次特别要求：不要使用策略1（易混词组句），也不要找任何易混词做对比；直接用策略2（词根词缀拆解或具体场景联想）生成，mnemonic 开头标注【词根拆解】或【场景联想】。' : ''}',
         },
         {'role': 'user', 'content': 'Word: $word\nMeaning: $meaningZh'},
       ],
@@ -1145,8 +1167,17 @@ class AiClient {
     if (raw != null) {
       final parsed = _tryParseJson(raw);
       if (parsed != null) {
+        final mnemonic = parsed['mnemonic']?.toString() ?? '';
+        if (isDefaultPreset) {
+          if (mnemonic.trim().startsWith('【易混词组句】')) {
+            _confusableStreaks[streakKey] =
+                (_confusableStreaks[streakKey] ?? 0) + 1;
+          } else if (mnemonic.trim().isNotEmpty) {
+            _confusableStreaks.remove(streakKey);
+          }
+        }
         return AiMnemonicResult(
-          mnemonic: parsed['mnemonic']?.toString() ?? '',
+          mnemonic: mnemonic,
           exampleEn: parsed['example_en']?.toString() ?? '',
           exampleZh: parsed['example_zh']?.toString() ?? '',
         );

@@ -1120,18 +1120,21 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   void _startSession(
     List<MaiMemoWordEntry> words, {
     MaiMemoPracticeMode mode = MaiMemoPracticeMode.recall,
+    bool clearSaved = true,
   }) {
     _mode = mode;
     _afterSpelling = null;
     _session = MaiMemoReviewSession(words);
     _resetCardTransient();
-    unawaited(
-      widget.controller.repository
-          .deleteMaiMemoSession(_isToday ? 'today' : 'sticking')
-          .catchError((Object e) {
-            debugPrint('[maimemo] session clear failed: $e');
-          }),
-    );
+    if (clearSaved) {
+      unawaited(
+        widget.controller.repository
+            .deleteMaiMemoSession(_isToday ? 'today' : 'sticking')
+            .catchError((Object e) {
+              debugPrint('[maimemo] session clear failed: $e');
+            }),
+      );
+    }
   }
 
   MaiMemoReviewSession? _restorableSession(
@@ -1153,7 +1156,20 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final queueKeys = [for (final k in snap.queueKeys) normKey(k)];
     final finishedKeys = [for (final k in snap.finishedKeys) normKey(k)];
     final snapKeys = {...queueKeys, ...finishedKeys};
-    if (snapKeys.length != byKey.length || !snapKeys.containsAll(byKey.keys)) {
+    // A recall snapshot covers the whole visible list exactly. A spelling
+    // (consolidation) snapshot covers only its subset (the words this
+    // round struggled with), so it just has to be a subset of the pulled
+    // list — requiring equality made every consolidation resume as a
+    // fresh recall round, i.e. 听写/中到英 restarted on every entry.
+    final isSpellingSnap = MaiMemoPracticeMode.fromCode(
+      snap.practiceMode,
+      dictation: snap.dictation,
+    ).isSpelling;
+    final valid = isSpellingSnap
+        ? snapKeys.isNotEmpty && snapKeys.every(byKey.containsKey)
+        : snapKeys.length == byKey.length &&
+              snapKeys.containsAll(byKey.keys);
+    if (!valid) {
       return null;
     }
     final queue = [
@@ -1176,7 +1192,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     };
     return MaiMemoReviewSession.restored(
       queue,
-      total: words.length,
+      total: isSpellingSnap ? snapKeys.length : words.length,
       latest: latest,
       repeats: repeats,
       finished: finished,
@@ -1470,6 +1486,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final rated = session?.current;
     if (rated == null) return;
     if (_isSpelling ? !_spellChecked : !_revealed) return;
+    // Extra exposures already granted to this word in this round; the
+    // recorded card rating is downgraded one grade per repeat (see
+    // [_recordPractice]). Captured before [rate] advances the session.
+    final repeats = session?.repeatsOfCurrent ?? 0;
     unawaited(
       Haptics.answer(
         _cardRatingOf(rating),
@@ -1486,23 +1506,28 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _resetCardTransient();
     });
     _prefetchNextAi();
-    unawaited(_recordPractice(rated, rating));
+    unawaited(_recordPractice(rated, rating, repeats: repeats));
     _saveSessionSnapshot();
   }
 
   /// Records one practice rating into the shared card FSRS: finds the
   /// word's card (front match), creating it labelled with the 墨墨背词
   /// source when missing, then advances its schedule with the mapped
-  /// rating. Passing ratings graduate the card straight to review
-  /// (`graduatePassing`): the word was already scheduled by 墨墨 itself,
-  /// so a minutes-long learning step would just resurface it in card
-  /// review right after this round. The log is source-tagged so it does
-  /// not count against the card-review daily budgets either.
+  /// rating. On a repeat appearance ([repeats] > 0 — the word came back
+  /// because it was rated weak earlier this round) the recorded rating
+  /// drops one grade per repeat: recognising minutes later is short-term
+  /// memory, not restored proficiency, so it must not re-earn the boost
+  /// (熟知→良好→难，保底忘记）. Passing ratings graduate the card straight
+  /// to review (`graduatePassing`): the word was already scheduled by
+  /// 墨墨 itself, so a minutes-long learning step would just resurface
+  /// it in card review right after this round. The log is source-tagged
+  /// so it does not count against the card-review daily budgets either.
   /// Fire-and-forget from [_rate]; failures only log.
   Future<void> _recordPractice(
     MaiMemoWordEntry word,
-    MaiMemoRating rating,
-  ) async {
+    MaiMemoRating rating, {
+    int repeats = 0,
+  }) async {
     try {
       final repo = widget.controller.repository;
       var card = await repo.findStudyCardByFront(word.spelling);
@@ -1527,7 +1552,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         card = await repo.findStudyCardByFront(word.spelling);
         if (card == null) return;
       }
-      final cardRating = _cardRatingOf(rating);
+      final cardRating = CardRating.fromValue(
+        (_cardRatingOf(rating).value - repeats).clamp(1, 4),
+      );
       final now = DateTime.now();
       final result = FsrsScheduler(
         FsrsConfig.fromSettings(widget.controller.settings),
@@ -1683,7 +1710,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final subset = _session?.everWeakWordsFrom(_visibleWords) ?? const [];
     final words = subset.isEmpty ? _visibleWords : subset;
     if (words.isEmpty) return;
-    setState(() => _startSession(words, mode: mode));
+    // No clearSaved: the snapshot save right below overwrites the recall
+    // round's snapshot; deleting first would race the save.
+    setState(() => _startSession(words, mode: mode, clearSaved: false));
     _saveSessionSnapshot();
   }
 
