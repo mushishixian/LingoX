@@ -185,17 +185,12 @@ class DictExampleStore {
   /// Merges [examples] for [word] (deduped by lower-cased English),
   /// updates memory, and persists to disk. Never throws; a failed write
   /// keeps the in-memory data.
-  Future<void> add(String word, List<DictExample> examples) async {
-    try {
-      final key = _key(word);
-      if (key.isEmpty) return;
-      final normalized = <DictExample>[
-        for (final e in examples)
-          if (e.en.trim().isNotEmpty && e.zh.trim().isNotEmpty)
-            DictExample(en: e.en, zh: e.zh, ai: true),
-      ];
-      if (normalized.isEmpty) return;
+  Future<void> add(String word, List<DictExample> examples) =>
+      addMany({word: examples});
 
+  /// Like [add] for many words at once, with a single disk write.
+  Future<void> addMany(Map<String, List<DictExample>> byWord) async {
+    try {
       String? path;
       try {
         path = await _resolvePath();
@@ -211,7 +206,14 @@ class DictExampleStore {
         } catch (_) {}
       }
       _mergeInto(merged, _words);
-      _mergeIntoList(merged, key, normalized);
+      for (final entry in byWord.entries) {
+        final normalized = <DictExample>[
+          for (final e in entry.value)
+            if (e.en.trim().isNotEmpty && e.zh.trim().isNotEmpty)
+              DictExample(en: e.en, zh: e.zh, ai: true),
+        ];
+        if (normalized.isNotEmpty) _mergeIntoList(merged, entry.key, normalized);
+      }
       _words
         ..clear()
         ..addAll(merged);

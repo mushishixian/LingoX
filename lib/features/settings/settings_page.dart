@@ -2163,7 +2163,8 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _FormCard(
         title: 'AI 自动生成',
-        description: '卡片复习翻开背面时的自动生成行为；已有内容不重复生成，'
+        description: '卡片复习与墨墨背词翻开背面时的自动生成行为（墨墨拼写题缺例句时也受「自动生成 AI 完善」控制）；生成后会自动同步到词典例句与卡片背面。'
+            '已有内容不重复生成，'
             '手动编辑过的助记不会被自动覆盖。',
         children: [
           FSwitch(

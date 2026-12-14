@@ -304,8 +304,10 @@ class UpdateService extends ChangeNotifier {
   }
 
   /// Downloads [manifest]'s installer for this platform with progress,
-  /// verifies size and SHA-256, then installs it. Throws [UpdateException]
-  /// (or [UpdateCancelled]) with a user-facing message on failure.
+  /// verifies size and SHA-256, then installs it. An installer a previous
+  /// attempt already downloaded and verified is reused, not downloaded
+  /// again. Throws [UpdateException] (or [UpdateCancelled]) with a
+  /// user-facing message on failure.
   Future<UpdateInstallOutcome> downloadAndInstall(UpdateManifest manifest) async {
     final artifact = manifest.artifactFor(platform);
     if (!supported || artifact == null) {
@@ -341,6 +343,18 @@ class UpdateService extends ChangeNotifier {
     final name = url.pathSegments.isEmpty ? 'update.bin' : url.pathSegments.last;
     final target = p.join(dir, name);
     final part = '$target.part';
+
+    // A previous attempt may already have downloaded and verified this
+    // exact installer (versioned, immutable filename): the Android
+    // permission round-trip ends here, and tapping update again must go
+    // straight to installing instead of downloading the same file once
+    // more.
+    if (await _isVerifiedDownload(target, artifact)) {
+      _downloadProgress = 1.0;
+      notifyListeners();
+      return target;
+    }
+    await _files.delete(target);
     await _files.delete(part);
 
     final http.StreamedResponse response;
@@ -386,6 +400,17 @@ class UpdateService extends ChangeNotifier {
     await _files.delete(target);
     await _files.rename(part, target);
     return target;
+  }
+
+  /// Whether [path] is already the exact installer [artifact] describes
+  /// (right size and SHA-256). A missing or unreadable file is a miss.
+  Future<bool> _isVerifiedDownload(String path, UpdateArtifact artifact) async {
+    try {
+      if (await _files.length(path) != artifact.size) return false;
+      return await _files.sha256Hex(path) == artifact.sha256;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<UpdateInstallOutcome> _install(String path) async {

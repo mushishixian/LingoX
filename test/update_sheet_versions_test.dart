@@ -41,6 +41,14 @@ class _HoldingFiles extends UpdateFiles {
   @override
   Future<void> delete(String path) async {}
 
+  // No installer on disk: the service's reuse check must miss (without
+  // touching real IO) so the held download below is what runs.
+  @override
+  Future<int> length(String path) async => 0;
+
+  @override
+  Future<String> sha256Hex(String path) async => '';
+
   @override
   Future<int> writeChunks(
     String path,

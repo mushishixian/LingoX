@@ -47,19 +47,25 @@ class DictExampleStore {
 
   /// Merges [examples] for [word] (deduped by lower-cased English) into
   /// memory. Never throws.
-  Future<void> add(String word, List<DictExample> examples) async {
+  Future<void> add(String word, List<DictExample> examples) =>
+      addMany({word: examples});
+
+  /// Like [add] for many words at once.
+  Future<void> addMany(Map<String, List<DictExample>> byWord) async {
     try {
-      final key = _key(word);
-      if (key.isEmpty) return;
-      final list = _words.putIfAbsent(key, () => <DictExample>[]);
-      final seen = <String>{for (final e in list) _dedupeKey(e)};
-      for (final e in examples) {
-        if (e.en.trim().isEmpty || e.zh.trim().isEmpty) continue;
-        if (seen.add(_dedupeKey(e))) {
-          list.add(DictExample(en: e.en, zh: e.zh, ai: true));
+      for (final entry in byWord.entries) {
+        final key = _key(entry.key);
+        if (key.isEmpty) continue;
+        final list = _words.putIfAbsent(key, () => <DictExample>[]);
+        final seen = <String>{for (final e in list) _dedupeKey(e)};
+        for (final e in entry.value) {
+          if (e.en.trim().isEmpty || e.zh.trim().isEmpty) continue;
+          if (seen.add(_dedupeKey(e))) {
+            list.add(DictExample(en: e.en, zh: e.zh, ai: true));
+          }
         }
+        if (list.isEmpty) _words.remove(key);
       }
-      if (list.isEmpty) _words.remove(key);
     } catch (_) {}
   }
 }

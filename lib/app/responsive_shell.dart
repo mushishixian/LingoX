@@ -1623,10 +1623,16 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
   late int _currentIndex;
   int? _previousIndex;
 
+  /// Tabs that have been shown at least once. A page is only mounted after
+  /// its first visit (then kept alive like before), so cold start does not
+  /// build the pages the user never opens.
+  final Set<int> _visited = {};
+
   @override
   void initState() {
     super.initState();
     _currentIndex = widget.index;
+    _visited.add(widget.index);
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 190),
@@ -1655,6 +1661,7 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
     if (widget.index != _currentIndex) {
       _previousIndex = _currentIndex;
       _currentIndex = widget.index;
+      _visited.add(widget.index);
       _controller.forward(from: 0.0);
     }
   }
@@ -1691,7 +1698,13 @@ class _AnimatedTabStackState extends State<_AnimatedTabStack>
                         position: isCurrent
                             ? (_previousIndex == null ? _zeroOffset : _slideIn)
                             : (isPrevious ? _slideOut : _zeroOffset),
-                        child: RepaintBoundary(child: widget.children[i]),
+                        child: RepaintBoundary(
+                          // isCurrent guards a hot reload, where the
+                          // retained state starts with an empty _visited.
+                          child: (_visited.contains(i) || isCurrent)
+                              ? widget.children[i]
+                              : const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),

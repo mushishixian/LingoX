@@ -241,6 +241,63 @@ void main() {
       expect(outcome, UpdateInstallOutcome.needsPermission);
     });
 
+    test('a verified installer is reused, not downloaded again', () async {
+      final apk = List<int>.generate(100, (i) => i);
+      await publish(_manifestJson(apk: apk), payload: apk);
+      final manifest = (await service().check() as UpdateAvailable).manifest;
+
+      var installs = 0;
+      const channel = MethodChannel('lingox/update');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        installs++;
+        // First attempt stops at the permission gate, like a real device.
+        return installs == 1 ? 'needsPermission' : 'started';
+      });
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+
+      final first =
+          await service(channel: channel).downloadAndInstall(manifest);
+      expect(first, UpdateInstallOutcome.needsPermission);
+      expect(server.count(_apkUrl), 1);
+
+      // A fresh service instance (sheet reopened after granting the
+      // permission): goes straight to installing, no second download.
+      final second =
+          await service(channel: channel).downloadAndInstall(manifest);
+      expect(second, UpdateInstallOutcome.started);
+      expect(server.count(_apkUrl), 1, reason: 'installer reused from disk');
+    });
+
+    test('a stale cached installer is deleted and downloaded again', () async {
+      final apk = List<int>.generate(100, (i) => i);
+      await publish(_manifestJson(apk: apk), payload: apk);
+      final manifest = (await service().check() as UpdateAvailable).manifest;
+
+      // Same size, wrong bytes: only the SHA-256 check can catch this.
+      Directory(p(tmp, 'updates')).createSync(recursive: true);
+      File(p(tmp, 'updates', 'LingoX-0.2.0+2.apk'))
+          .writeAsBytesSync(List<int>.filled(apk.length, 0xFF));
+
+      const channel = MethodChannel('lingox/update');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async => 'started');
+      addTearDown(() => TestDefaultBinaryMessengerBinding
+          .instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null));
+
+      final outcome =
+          await service(channel: channel).downloadAndInstall(manifest);
+      expect(outcome, UpdateInstallOutcome.started);
+      expect(server.count(_apkUrl), 1);
+      expect(
+        File(p(tmp, 'updates', 'LingoX-0.2.0+2.apk')).readAsBytesSync(),
+        apk,
+      );
+    });
+
     test('wrong sha256 is an error and the file is deleted', () async {
       final apk = List<int>.generate(512, (i) => i);
       await publish(_manifestJson(apk: apk, apkSha: '0' * 64), payload: apk);

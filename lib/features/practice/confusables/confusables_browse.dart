@@ -235,6 +235,77 @@ class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
     final group = widget.group;
     final starred = _progress?.starred ?? false;
 
+    // Sections of the scrolling column, each with the gap above it. The
+    // builder only builds the sections near the viewport, so the notes
+    // and tip cards are not laid out all at once when the page opens.
+    final sections = <LxSection>[
+      (
+        0.0,
+        LxCard(
+          padding: const EdgeInsets.all(LxSpace.lg),
+          child: PracticeStudyStatus(
+            itemId: group.id,
+            progress: _progress,
+            save: _repo.saveConfusableProgress,
+            onSaved: _saved,
+          ),
+        ),
+      ),
+      (
+        LxSpace.lg,
+        LxCard(
+          padding: const EdgeInsets.all(LxSpace.md),
+          child: _ComparisonTable(words: group.words),
+        ),
+      ),
+      if (group.note.isNotEmpty) ...[
+        (LxSpace.lg, const LxSectionTitle('辨析要点')),
+        (
+          0.0,
+          LxCard(
+            padding: const EdgeInsets.all(LxSpace.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final n in group.note)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: LxSpace.sm),
+                    child: Text(
+                      '· $n',
+                      style: typography.sm.copyWith(
+                        color: lx.text,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+      if (group.tip != null) ...[
+        (LxSpace.lg, const LxSectionTitle('记忆口诀')),
+        (
+          0.0,
+          LxCard(
+            padding: const EdgeInsets.all(LxSpace.lg),
+            child: Text(
+              group.tip!,
+              style: typography.sm.copyWith(color: lx.text, height: 1.5),
+            ),
+          ),
+        ),
+      ],
+      (
+        LxSpace.xl,
+        FButton(
+          variant: FButtonVariant.outline,
+          onPress: _cardAdded ? null : _addCard,
+          child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
+        ),
+      ),
+    ];
+
     return ColoredBox(
       color: lx.canvas,
       child: SafeArea(
@@ -258,81 +329,7 @@ class _ConfusableDetailPageState extends State<ConfusableDetailPage> {
               ],
             ),
             Expanded(
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + LxSpace.lg),
-                children: [
-                  Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.lg),
-                            child: PracticeStudyStatus(
-                              itemId: group.id,
-                              progress: _progress,
-                              save: _repo.saveConfusableProgress,
-                              onSaved: _saved,
-                            ),
-                          ),
-                          const SizedBox(height: LxSpace.lg),
-                          LxCard(
-                            padding: const EdgeInsets.all(LxSpace.md),
-                            child: _ComparisonTable(words: group.words),
-                          ),
-                          if (group.note.isNotEmpty) ...[
-                            const SizedBox(height: LxSpace.lg),
-                            const LxSectionTitle('辨析要点'),
-                            LxCard(
-                              padding: const EdgeInsets.all(LxSpace.lg),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  for (final n in group.note)
-                                    Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: LxSpace.sm,
-                                      ),
-                                      child: Text(
-                                        '· $n',
-                                        style: typography.sm.copyWith(
-                                          color: lx.text,
-                                          height: 1.5,
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          if (group.tip != null) ...[
-                            const SizedBox(height: LxSpace.lg),
-                            const LxSectionTitle('记忆口诀'),
-                            LxCard(
-                              padding: const EdgeInsets.all(LxSpace.lg),
-                              child: Text(
-                                group.tip!,
-                                style: typography.sm.copyWith(
-                                  color: lx.text,
-                                  height: 1.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: LxSpace.xl),
-                          FButton(
-                            variant: FButtonVariant.outline,
-                            onPress: _cardAdded ? null : _addCard,
-                            child: Text(_cardAdded ? '已加入卡片' : '加入卡片'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: LxCenteredSectionList(pad: pad, sections: sections),
             ),
           ],
         ),

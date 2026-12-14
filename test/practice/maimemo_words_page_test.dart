@@ -10,6 +10,9 @@
 
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -21,6 +24,7 @@ import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
+import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -70,6 +74,45 @@ class _FakeAiClient extends AiClient {
     exampleEn: 'She wore a cheongsam.',
     exampleZh: '她穿着旗袍。',
   );
+}
+
+/// AI client whose replies wait for [release], so a test can hold AI完善
+/// and AI助记 in flight at the same time.
+class _GatedAiClient extends AiClient {
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<Map<String, dynamic>?> enrichWord({
+    required AppSettings settings,
+    required String word,
+    String? meaningZhHint,
+    Map<String, dynamic> existingContext = const {},
+    List<String> missingCategories = const [],
+  }) async {
+    await release.future;
+    return {
+      'senses': [
+        {'pos': 'n.', 'meaning': '旗袍'},
+      ],
+    };
+  }
+
+  @override
+  Future<AiMnemonicResult> generateMnemonic({
+    required AppSettings settings,
+    required String word,
+    required String meaningZh,
+    List<String> confusables = const [],
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
+  }) async {
+    await release.future;
+    return const AiMnemonicResult(
+      mnemonic: '【场景故事】穿着旗袍的女士走过老街，记住 cheongsam。',
+      exampleEn: 'She wore a cheongsam.',
+      exampleZh: '她穿着旗袍。',
+    );
+  }
 }
 
 class _FakeMaiMemoClient extends MaiMemoClient {
@@ -128,6 +171,8 @@ Future<void> _pumpPage(
   LocalFallbackRepository? repository,
   MaiMemoWordSource source = MaiMemoWordSource.today,
   int? todayPlanTotal,
+  AiClient? aiClient,
+  bool autoAiEnrich = false,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -135,7 +180,7 @@ Future<void> _pumpPage(
 
   final controller = AppController(
     repository: repository ?? LocalFallbackRepository.inMemory(),
-    aiClient: _FakeAiClient(),
+    aiClient: aiClient ?? _FakeAiClient(),
     maimemoClient: _FakeMaiMemoClient(
       items,
       planTotal: todayPlanTotal ?? (1 << 30),
@@ -143,7 +188,10 @@ Future<void> _pumpPage(
   );
   await controller.initialize();
   await controller.updateSettings(
-    controller.settings.copyWith(aiApiKey: 'test-key'),
+    controller.settings.copyWith(
+      aiApiKey: 'test-key',
+      autoAiEnrich: autoAiEnrich,
+    ),
   );
   await tester.pumpWidget(
     Localizations(
@@ -830,6 +878,75 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('AI enrich and mnemonic run side by side and merge', (
+    tester,
+  ) async {
+    final ai = _GatedAiClient();
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+      aiClient: ai,
+    );
+
+    await _tapText(tester, '显示释义');
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.text('词典未收录').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('词典未收录'), findsOneWidget);
+
+    // Start AI完善 and hold it in flight (no pumpAndSettle: the spinner
+    // animates forever); AI助记 must still be tappable.
+    await tester.ensureVisible(find.text('AI 完善').first);
+    await tester.tap(find.text('AI 完善').first);
+    await tester.pump();
+    await tester.pump();
+    await tester.ensureVisible(find.text('AI 助记').first);
+    await tester.tap(find.text('AI 助记').first);
+    await tester.pump();
+    await tester.pump();
+
+    ai.release.complete();
+    await tester.pumpAndSettle();
+
+    // Both results landed in the one synced record, neither overwriting
+    // the other.
+    final infos = await repository.listAiWordInfos();
+    expect(infos.single.word, 'cheongsam');
+    expect(infos.single.enrich['senses'], isNotEmpty);
+    expect(infos.single.mnemonics.single, contains('穿着旗袍的女士走过老街'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reveal and rating play review haptics', (tester) async {
+    final played = <String>[];
+    Haptics.onPlay = played.add;
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('lingox/haptics'),
+      (_) async => null,
+    );
+    addTearDown(() {
+      Haptics.onPlay = null;
+      debugDefaultTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('lingox/haptics'),
+        null,
+      );
+    });
+
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '忘记');
+
+    expect(played, ['tick', 'buzz']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('dictation without an example: AI enriches first, then asks', (
     tester,
   ) async {
@@ -838,6 +955,7 @@ void main() {
       tester,
       items: [_item('cheongsam', null, 0, isFinished: false)],
       repository: repository,
+      autoAiEnrich: true,
     );
 
     // No dictionary, no stored example: choosing 听写 consolidation must
@@ -874,6 +992,7 @@ void main() {
       tester,
       items: [_item('cheongsam', null, 0, isFinished: false)],
       repository: repository,
+      autoAiEnrich: true,
     );
 
     // Dict miss + no stored AI info: 中到英 consolidation also enriches

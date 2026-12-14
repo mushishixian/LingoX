@@ -134,17 +134,17 @@ void main() {
   testWidgets(
     'typing field is focused on show and not while another tab is up',
     (WidgetTester tester) async {
-      // The review tab is offstage while another tab is shown; look inside it
-      // anyway.
-      bool fieldFocused() => tester
-          .widget<EditableText>(
-            find.descendant(
-              of: find.byType(CardReviewView, skipOffstage: false),
-              matching: find.byType(EditableText, skipOffstage: false),
-            ),
-          )
-          .focusNode
-          .hasFocus;
+      // A never-visited tab is not mounted at all (and after a visit it
+      // stays mounted offstage); either way its field must not hold focus
+      // while another tab is shown. Look inside it anyway.
+      bool fieldFocused() {
+        final field = find.descendant(
+          of: find.byType(CardReviewView, skipOffstage: false),
+          matching: find.byType(EditableText, skipOffstage: false),
+        );
+        if (field.evaluate().isEmpty) return false;
+        return tester.widget<EditableText>(field).focusNode.hasFocus;
+      }
 
       final controller = await _pump(
         tester,
