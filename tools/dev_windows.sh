@@ -51,6 +51,35 @@ changed_files() {
   ) || true
 }
 
+# Signature of the watched tree (paths + mtimes): used to wait for a burst
+# of saves to settle before syncing, so one logical edit batch lands as a
+# single consistent sync instead of reloading every intermediate state
+# (which may not even compile mid-edit).
+tree_signature() {
+  (
+    cd "$SRC" || exit 0
+    local paths=(lib pubspec.yaml)
+    [[ -d assets ]] && paths+=(assets)
+    [[ -d windows ]] && paths+=(windows)
+    find "${paths[@]}" \
+      \( -path windows/flutter/ephemeral -o -name '*.swp' -o -name '*~' -o -name '.#*' \) -prune \
+      -o -type f -printf '%p %T@\n' 2>/dev/null | sort | sha256sum | cut -d' ' -f1
+  ) || true
+}
+
+# Block until the tree stops changing (two identical signatures 1s apart),
+# capped at ~15s so continuous typing still syncs eventually.
+wait_quiet() {
+  local sig prev="" waited=0
+  while (( waited < 15 )); do
+    sig="$(tree_signature)"
+    [[ "$sig" == "$prev" ]] && return 0
+    prev="$sig"
+    waited=$((waited + 1))
+    sleep 1
+  done
+}
+
 # Snapshot the mirror copies of changed files BEFORE rsync overwrites them.
 snapshot_old() {
   local f
@@ -63,25 +92,25 @@ snapshot_old() {
 
 # Hot reload cannot apply class/type-structure changes: a Widget turning into a
 # StatelessWidget, a removed State class, new enum/typedef, changed static members,
-# etc. Those leave stale State instances behind and reassemble throws _TypeError.
-# Detect them by diffing the pre-sync snapshot against the new source.
+# added/removed member fields, etc. Those leave stale State instances behind and
+# reassemble throws _TypeError / _dependents.isEmpty. Detect them by diffing the
+# pre-sync snapshot against the new source. Method-body and string changes reload
+# fine — and reload preserves the live tree (open sheets, their text controllers),
+# which a restart destroys, so restarts are reserved for true structure changes.
 needs_hot_restart() {
   local f d
   while IFS= read -r f; do
     [[ "$f" == *.dart ]] || continue
-    # Any file declaring a State/StatefulWidget subclass must use a hot restart:
-    # hot reload keeps stale State instances and disposed controllers alive,
-    # which cascades into framework assertions (_dependents.isEmpty, etc.).
-    if grep -qE 'extends[[:space:]]+(State<|StatefulWidget)' "$SRC/$f"; then
-      return 0
-    fi
     if [[ ! -f "$PREV/$f" ]]; then
       # New file: a newly added widget/state class is a structural change too.
       grep -qE '^[[:space:]]*(abstract |base |final |interface |sealed )?(class|mixin|enum|extension|typedef) ' "$SRC/$f" && return 0
       continue
     fi
     d="$(diff -U0 "$PREV/$f" "$SRC/$f" 2>/dev/null || true)"
-    if grep -qE '^[-+][[:space:]]*(abstract |base |final |interface |sealed )?(class|mixin|enum|extension|typedef)[[:space:]]|^[-+][[:space:]]*static ' <<<"$d"; then
+    # Class/enum/typedef declarations, static members, and member-field
+    # declarations (exactly two leading spaces = class level in dart format;
+    # locals inside methods are indented deeper and do not match).
+    if grep -qE '^[-+][[:space:]]*(abstract |base |final |interface |sealed )?(class|mixin|enum|extension|typedef)[[:space:]]|^[-+][[:space:]]*static |^[-+]  (late[[:space:]]+)?(final[[:space:]]+|static[[:space:]]+)?[A-Za-z_][A-Za-z0-9_<>,?]*[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*(=|;)' <<<"$d"; then
       return 0
     fi
   done <<<"$1"
@@ -120,6 +149,24 @@ send_key() {
   tmux send-keys -t "$SESSION:flutter" "$1" Enter
 }
 
+# Send a reload/restart key, then wait for flutter to report completion
+# before the next batch can send another: keys typed while a reassemble is
+# still running just queue in flutter's stdin and stack up restarts.
+send_key_and_wait() {
+  local key="$1" before waited=0
+  before="$(wc -l < "$LOG" 2>/dev/null || echo 0)"
+  send_key "$key" || return 1
+  while (( waited < 30 )); do
+    sleep 1
+    waited=$((waited + 1))
+    if tail -n "+$((before + 1))" "$LOG" 2>/dev/null | grep -qE 'Restarted application|Reloaded [0-9]+|Hot reload was rejected|Try again after fixing'; then
+      return 0
+    fi
+  done
+  log "timed out waiting for '$key' to complete; continuing"
+  return 0
+}
+
 # Quit the running app, wait up to 20s for it to exit, then start flutter run again.
 relaunch() {
   send_key q || true
@@ -146,7 +193,7 @@ watch_loop() {
   log "watching lib/ assets/ pubspec.yaml windows/ (poll 1s) -> $DST_WIN"
   while sleep 1; do
     [[ -n "$(changed_files)" ]] || continue
-    sleep 0.4                                       # debounce: let editors finish writing
+    wait_quiet                                      # debounce: let a burst of saves settle into one batch
     # Stamp = start of this batch, so anything saved after this point is caught next round.
     local t0 files count names
     t0="$(date +%s.%N)"
@@ -174,10 +221,10 @@ watch_loop() {
       relaunch
     elif needs_hot_restart "$files"; then
       log "$count changed [$names] -> hot restart (Dart class/type structure changed)"
-      send_key R || log "flutter window not reachable (is the lingox session running?)"
+      send_key_and_wait R || log "flutter window not reachable (is the lingox session running?)"
     else
       log "$count changed [$names] -> hot reload"
-      send_key r || log "flutter window not reachable (is the lingox session running?)"
+      send_key_and_wait r || log "flutter window not reachable (is the lingox session running?)"
     fi
   done
 }

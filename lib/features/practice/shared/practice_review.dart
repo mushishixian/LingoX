@@ -515,6 +515,22 @@ class _PracticeReviewViewState<
     ),
   );
 
+  /// The shared "show examples" switch: the display itself lives in card
+  /// review (examples under the front while looking at the question), but
+  /// the toggle is offered here too, next to the other practice settings.
+  Widget _showExamplesSwitch({VoidCallback? refresh}) => FSwitch(
+    label: const Text('单词/词组显示例句'),
+    description: const Text('卡片复习看题时展示全部例句（仅英文，不含翻译）'),
+    value: widget.controller.settings.reviewShowExamples,
+    onChange: (v) async {
+      await widget.controller.updateSettings(
+        widget.controller.settings.copyWith(reviewShowExamples: v),
+      );
+      refresh?.call();
+      if (mounted) setState(() {});
+    },
+  );
+
   /// The settings of the phone sheet and the desktop rows.
   Future<void> _openSettings() {
     return showLxSheet<void>(
@@ -548,6 +564,8 @@ class _PracticeReviewViewState<
                   refresh();
                 },
               ),
+              const SizedBox(height: LxSpace.md),
+              _showExamplesSwitch(refresh: refresh),
             ],
           );
         },
@@ -702,6 +720,8 @@ class _PracticeReviewViewState<
               current: widget.quizKindOf(widget.controller.settings),
               onSelect: (k) => _setQuizKind(k),
             ),
+            const SizedBox(height: LxSpace.sm),
+            _showExamplesSwitch(),
           ],
         ],
         const SizedBox(height: LxSpace.md),

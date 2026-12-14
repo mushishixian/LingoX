@@ -25,6 +25,7 @@ import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/ui/word_hover_popup.dart';
 import 'package:lingox/features/cards/answer_fx.dart';
 import 'package:lingox/features/cards/card_ai_supplement_sheet.dart';
 
@@ -1043,6 +1044,22 @@ class _CardReviewViewState extends State<CardReviewView>
     return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
   }
 
+  /// English-only example lines for under the front (no Chinese). Shown
+  /// while looking at the question when the "show examples" setting is on
+  /// for word/phrase cards.
+  List<String> _reviewExamples(StudyCard card, AppSettings settings) {
+    if (!settings.reviewShowExamples) return const [];
+    final kind = card.effectiveKind;
+    if (kind != 'word' && kind != 'phrase') return const [];
+    final out = <String>[];
+    for (final raw in markedCardExamples(card.back)) {
+      final cut = raw.indexOf(' — ');
+      final en = (cut >= 0 ? raw.substring(0, cut) : raw).trim();
+      if (en.isNotEmpty) out.add(en);
+    }
+    return out;
+  }
+
   /// Plus-button handler from the word popup: adds [word] and toasts the
   /// outcome. ([_current] is captured so a rating advancing the queue
   /// mid-add cannot redirect the meaning hint.)
@@ -1142,6 +1159,18 @@ class _CardReviewViewState extends State<CardReviewView>
     return _handleReviewKey(event);
   }
 
+  /// The term whose mnemonic R should refresh on the revealed back, or
+  /// null when R means speak instead: desktop layout only, revealed
+  /// word/phrase card, and no mnemonic generation already running.
+  String? _mnemonicRefreshTerm(StudyCard card) {
+    if (!_revealed) return null;
+    if (LxScope.of(context).compact) return null;
+    final term = _pureWordTerm(card) ?? _phraseTerm(card);
+    if (term == null) return null;
+    if (_aiBusyMnemonicWords.contains(normalizeAiWordKey(term))) return null;
+    return term;
+  }
+
   /// Shared key handling for [_onKey] and [_onGlobalKey]. Returns whether
   /// the key was consumed.
   bool _handleReviewKey(KeyDownEvent event) {
@@ -1161,6 +1190,15 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     if (_current == null) return false;
     if (key == LogicalKeyboardKey.keyR) {
+      // Desktop, revealed back of a word/phrase card: R refreshes the AI
+      // mnemonic (the AiWordActionRow handler does the same; whichever
+      // hardware-keyboard handler runs first wins, the other never fires).
+      // Everywhere else R keeps its speak-the-visible-side meaning.
+      final term = _mnemonicRefreshTerm(_current!);
+      if (term != null) {
+        unawaited(_runAiMnemonic(_current!, term));
+        return true;
+      }
       return _speakSide(_current!, revealed: _revealed);
     }
     if (!_revealed) {
@@ -1439,6 +1477,24 @@ class _CardReviewViewState extends State<CardReviewView>
     final previewExamples = _preview && card.effectiveKind == 'word'
         ? markedCardExamples(card.back).take(2).toList()
         : const <String>[];
+    // Optional examples under the front while looking at the question
+    // (English only, no translation) for word/phrase cards: every marked
+    // example on the card, shown before reveal as context for recall, with
+    // the term (and its inflected forms) highlighted inside each sentence.
+    final frontExamples = _reviewExamples(card, settings);
+    final frontTerm = _pureWordTerm(card) ?? _phraseTerm(card);
+    final frontHighlightWords = frontTerm == null
+        ? const <String>{}
+        : exampleHighlightWords(
+            frontTerm,
+            _dict?.lookup(frontTerm)?.entry.forms.values ??
+                const <String>[],
+          );
+    final frontExampleStyle = typography.sm.copyWith(
+      fontSize: 14,
+      height: 1.6,
+      color: lx.textMuted,
+    );
     final bodyPad = compact ? 16.0 : 24.0;
 
     return Column(
@@ -1467,7 +1523,36 @@ class _CardReviewViewState extends State<CardReviewView>
                     onAddWord: _addWordFromReview,
                   ),
                 ),
-                if (previewExamples.isNotEmpty) ...[
+                if (frontExamples.isNotEmpty) ...[
+                  const SizedBox(height: LxSpace.md),
+                  LxSelectable(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '例句',
+                          textAlign: TextAlign.left,
+                          style: typography.sm.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: lx.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        for (final ex in frontExamples)
+                          hoverEnglishText(
+                            ex,
+                            frontExampleStyle,
+                            highlightedWords: frontHighlightWords,
+                            highlightStyle: frontExampleStyle.copyWith(
+                              color: lx.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ] else if (previewExamples.isNotEmpty) ...[
                   const SizedBox(height: LxSpace.md),
                   LxSelectable(
                     child: Column(

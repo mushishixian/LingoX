@@ -54,6 +54,39 @@ void main() {
       expect(settings.activeAiMnemonicPrompt, _custom);
     });
 
+    test('edited default prompt overrides the built-in text', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
+      );
+      expect(settings.aiMnemonicPrompts.first.id, 'default');
+      expect(settings.aiMnemonicPrompts.first.name, '默认');
+      expect(settings.aiMnemonicPrompts.first.prompt, '我的默认策略：先拆词根。');
+      expect(settings.activeAiMnemonicPrompt.prompt, '我的默认策略：先拆词根。');
+
+      // Clearing the override restores the shipped strategy.
+      final cleared = settings.copyWith(aiMnemonicDefaultPrompt: '');
+      expect(cleared.aiMnemonicPrompts.first, kDefaultAiMnemonicPromptPreset);
+    });
+
+    test('default prompt override round-trips and syncs', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
+      );
+      final restored = AppSettings.fromJson(
+        jsonDecode(jsonEncode(settings.toJson())) as Map<String, dynamic>,
+      );
+      expect(restored.aiMnemonicDefaultPrompt, '我的默认策略：先拆词根。');
+      expect(
+        restored.activeAiMnemonicPrompt.prompt,
+        '我的默认策略：先拆词根。',
+      );
+
+      final merged = const AppSettings().mergeFromSyncJson(
+        jsonDecode(jsonEncode(settings.toSyncJson())) as Map<String, dynamic>,
+      );
+      expect(merged.aiMnemonicDefaultPrompt, '我的默认策略：先拆词根。');
+    });
+
     test('unknown active id falls back to the built-in default', () {
       final settings = const AppSettings().copyWith(
         aiMnemonicCustomPrompts: const [_custom],
@@ -199,6 +232,26 @@ void main() {
       expect(system, contains('只返回一个 JSON 对象'));
     });
 
+    test('edited default prompt is used for generation', () async {
+      await withClient(
+        (_) => _chatResponse(reply),
+        () => AiClient().generateMnemonic(
+          settings: _configured(
+            base: const AppSettings().copyWith(
+              aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
+            ),
+          ),
+          word: 'abandon',
+          meaningZh: '放弃',
+        ),
+      );
+      expect(systemOf(), contains('我的默认策略：先拆词根。'));
+      expect(
+        systemOf(),
+        isNot(contains(kDefaultAiMnemonicPromptPreset.prompt)),
+      );
+    });
+
     test('empty custom prompt falls back to the built-in strategy', () async {
       await withClient(
         (_) => _chatResponse(reply),
@@ -216,6 +269,48 @@ void main() {
         ),
       );
       expect(systemOf(), contains(kDefaultAiMnemonicPromptPreset.prompt));
+    });
+  });
+
+  group('AiClient.optimizeMnemonicPrompt', () {
+    late List<http.Request> requests;
+
+    T withClient<T>(
+      http.Response Function(http.Request) handler,
+      T Function() body,
+    ) {
+      return http.runWithClient(body, () {
+        return MockClient((req) async {
+          requests.add(req);
+          return handler(req);
+        });
+      });
+    }
+
+    setUp(() => requests = []);
+
+    test('returns the trimmed optimized text', () async {
+      final result = await withClient(
+        (_) => _chatResponse('  优化后的提示词正文。\n'),
+        () => AiClient().optimizeMnemonicPrompt(
+          settings: _configured(),
+          draft: '用谐音',
+        ),
+      );
+      expect(result, '优化后的提示词正文。');
+      expect(requests, hasLength(1));
+    });
+
+    test('unconfigured AI returns null without calling', () async {
+      final result = await withClient(
+        (_) => _chatResponse('不应被调用'),
+        () => AiClient().optimizeMnemonicPrompt(
+          settings: const AppSettings(),
+          draft: '用谐音',
+        ),
+      );
+      expect(result, isNull);
+      expect(requests, isEmpty);
     });
   });
 }

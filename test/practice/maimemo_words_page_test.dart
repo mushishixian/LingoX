@@ -189,6 +189,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
   bool compact = true,
   AiClient? aiClient,
   bool autoAiEnrich = false,
+  bool reviewShowExamples = false,
   List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
   String? aiMnemonicActivePromptId,
 }) async {
@@ -211,6 +212,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
     controller.settings.copyWith(
       aiApiKey: 'test-key',
       autoAiEnrich: autoAiEnrich,
+      reviewShowExamples: reviewShowExamples,
       aiMnemonicCustomPrompts: aiMnemonicCustomPrompts,
       aiMnemonicActivePromptId: aiMnemonicActivePromptId,
     ),
@@ -994,6 +996,91 @@ void main() {
     // AI助记 is a separate action with its own stored list.
     await _tapText(tester, 'AI 助记');
     expect(find.textContaining('穿着旗袍的女士走过老街'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('front examples show (en only) when the setting is on', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await repository.saveAiWordInfo(
+      const AiWordInfo(
+        word: 'cheongsam',
+        enrich: {
+          'examples': [
+            {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
+          ],
+        },
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      ),
+    );
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+      reviewShowExamples: true,
+    );
+
+    // Looking at the question (not yet revealed): example already visible,
+    // English only, no translation, headword token highlighted.
+    expect(find.text('例句'), findsOneWidget);
+    expect(find.textContaining('wore'), findsOneWidget);
+    expect(find.textContaining('她穿着旗袍'), findsNothing);
+    final highlighted = tester
+        .widgetList<Text>(find.text('cheongsam'))
+        .where((w) => w.style?.fontWeight == FontWeight.w700)
+        .toList();
+    expect(highlighted, isNotEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('practice settings sheet toggles show-examples', (tester) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+      compact: false,
+    );
+    expect(find.text('She wore a cheongsam.'), findsNothing);
+
+    await tester.tap(find.byIcon(FIcons.slidersHorizontal));
+    await tester.pumpAndSettle();
+    expect(find.text('练习设置'), findsOneWidget);
+    expect(find.text('单词/词组显示例句'), findsOneWidget);
+
+    await tester.tap(find.byType(FSwitch));
+    await tester.pumpAndSettle();
+    expect((await repository.getSettings()).reviewShowExamples, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop R refreshes the mnemonic after reveal', (
+    tester,
+  ) async {
+    final ai = _FakeAiClient();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      compact: false,
+      aiClient: ai,
+    );
+
+    await _tapText(tester, '显示释义 (回车)');
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.text('词典未收录').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('AI 助记'), findsWidgets);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pumpAndSettle();
+    expect(ai.mnemonicCalls, 1);
+    expect(find.textContaining('穿着旗袍的女士走过老街'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.pumpAndSettle();
+    expect(ai.mnemonicCalls, 2);
     expect(tester.takeException(), isNull);
   });
 

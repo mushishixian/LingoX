@@ -1,5 +1,6 @@
 import 'dart:async' show unawaited;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
@@ -428,6 +429,16 @@ class DictEntryView extends StatelessWidget {
                       _hoverEnglishText(
                         extras.examples[i].en,
                         style(13, lx.text, height: 1.45),
+                        highlightWords: exampleHighlightWords(
+                          entry.word,
+                          entry.forms.values,
+                        ),
+                        highlightStyle: style(
+                          13,
+                          lx.accent,
+                          weight: FontWeight.w700,
+                          height: 1.45,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -499,6 +510,17 @@ class DictEntryView extends StatelessWidget {
                 _hoverEnglishText(
                   '${ex.formLabel}：${ex.en}',
                   style(13, lx.textMuted, height: 1.45),
+                  highlightWords: exampleHighlightWords(entry.word, [
+                    ...entry.forms.values,
+                    ...entry.resources.irregular!.pastForms,
+                    ...entry.resources.irregular!.participleForms,
+                  ]),
+                  highlightStyle: style(
+                    13,
+                    lx.accent,
+                    weight: FontWeight.w700,
+                    height: 1.45,
+                  ),
                 ),
                 if (ex.zh.isNotEmpty)
                   Text(ex.zh, style: style(13, lx.textMuted, height: 1.45)),
@@ -760,7 +782,20 @@ Map<String, Widget> buildAiWordInfoBlocks(
           header('例句'),
           const SizedBox(height: 4),
           for (final ex in examples) ...[
-            _hoverEnglishText(field(ex, 'en'), t(13, lx.text, h: 1.45)),
+            _hoverEnglishText(
+              field(ex, 'en'),
+              t(13, lx.text, h: 1.45),
+              highlightWords: exampleHighlightWords(
+                entry?.word ?? info.word,
+                entry?.forms.values ?? const <String>[],
+              ),
+              highlightStyle: t(
+                13,
+                lx.accent,
+                weight: FontWeight.w700,
+                h: 1.45,
+              ),
+            ),
             if (field(ex, 'zh').isNotEmpty)
               Text(field(ex, 'zh'), style: t(13, lx.textMuted, h: 1.45)),
           ],
@@ -1020,7 +1055,16 @@ Map<String, List<Widget>> buildAiWordInfoExtraItems(
 /// Long-pressing (touch) or right-clicking (desktop) the AI助记 button
 /// calls [onMnemonicLongPress] so the caller can offer the mnemonic
 /// prompt-preset picker; a plain tap still generates with the active preset.
-class AiWordActionRow extends StatelessWidget {
+///
+/// Desktop shortcut: while this row is visible on a non-compact (desktop)
+/// layout, pressing R (no modifiers) re-runs [onMnemonic] to refresh the
+/// mnemonic. It stays out of the way while a mnemonic is generating, while
+/// the user is typing in a text field, and on phone layouts. Because it is
+/// a hardware-keyboard handler registered by the row itself, every surface
+/// showing the row (card review, 墨墨 review/word sheet, capture popup)
+/// gets the shortcut without per-surface wiring; on the revealed back of a
+/// word/phrase card it pre-empts card review's R-to-speak shortcut.
+class AiWordActionRow extends StatefulWidget {
   final Future<void> Function()? onEnrich;
   final Future<void> Function()? onMnemonic;
   final VoidCallback? onMnemonicLongPress;
@@ -1037,12 +1081,73 @@ class AiWordActionRow extends StatelessWidget {
   });
 
   @override
+  State<AiWordActionRow> createState() => _AiWordActionRowState();
+}
+
+class _AiWordActionRowState extends State<AiWordActionRow> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onMnemonicKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onMnemonicKey);
+    super.dispose();
+  }
+
+  /// R refreshes the mnemonic (see the class doc). Returns true only when
+  /// the keypress was consumed as a refresh, so fallthrough handlers
+  /// (card-review R-to-speak, text fields) keep working otherwise.
+  bool _onMnemonicKey(KeyEvent event) {
+    if (event is! KeyDownEvent) return false;
+    if (event.logicalKey != LogicalKeyboardKey.keyR) return false;
+    final onMnemonic = widget.onMnemonic;
+    if (onMnemonic == null || widget.busyKinds.contains('mnemonic')) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return false;
+    }
+    if (!mounted) return false;
+    // Desktop layouts only: phone layouts (compact) have no keyboard, and
+    // the capture popup's desktop window reports compact: false.
+    final scope = context.getInheritedWidgetOfExactType<LxScope>();
+    if (scope?.compact ?? false) return false;
+    if (!TickerMode.valuesOf(context).enabled) return false;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (_isEditingText()) return false;
+    unawaited(onMnemonic());
+    return true;
+  }
+
+  /// True while an editable text field owns the focus, so typed letters
+  /// (incl. the r in a spelling answer or the capture input) never refresh.
+  bool _isEditingText() {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    if (focusContext.widget is EditableText) return true;
+    var found = false;
+    focusContext.visitAncestorElements((element) {
+      if (element.widget is EditableText) {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget button(String label, String kind, Future<void> Function()? cb) {
-      final busy = busyKinds.contains(kind);
+      final busy = widget.busyKinds.contains(kind);
       final fbutton = FButton(
         variant: FButtonVariant.outline,
-        size: compact ? FButtonSizeVariant.sm : FButtonSizeVariant.md,
+        size: widget.compact ? FButtonSizeVariant.sm : FButtonSizeVariant.md,
         onPress: (cb != null && !busy) ? () => unawaited(cb()) : null,
         prefix: busy
             ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
@@ -1051,13 +1156,15 @@ class AiWordActionRow extends StatelessWidget {
       );
       // Compact uses the button's own small-size height; forcing a tight
       // fixed height clips the label. Full size keeps the 40px row.
-      final sized = compact ? fbutton : SizedBox(height: 40, child: fbutton);
-      if (kind == 'mnemonic' && onMnemonicLongPress != null) {
+      final sized = widget.compact
+          ? fbutton
+          : SizedBox(height: 40, child: fbutton);
+      if (kind == 'mnemonic' && widget.onMnemonicLongPress != null) {
         return Expanded(
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onLongPress: onMnemonicLongPress,
-            onSecondaryTap: onMnemonicLongPress,
+            onLongPress: widget.onMnemonicLongPress,
+            onSecondaryTap: widget.onMnemonicLongPress,
             child: sized,
           ),
         );
@@ -1067,9 +1174,12 @@ class AiWordActionRow extends StatelessWidget {
 
     return Row(
       children: [
-        if (onEnrich != null) button('AI 完善', 'enrich', onEnrich),
-        if (onEnrich != null && onMnemonic != null) const SizedBox(width: 8),
-        if (onMnemonic != null) button('AI 助记', 'mnemonic', onMnemonic),
+        if (widget.onEnrich != null)
+          button('AI 完善', 'enrich', widget.onEnrich),
+        if (widget.onEnrich != null && widget.onMnemonic != null)
+          const SizedBox(width: 8),
+        if (widget.onMnemonic != null)
+          button('AI 助记', 'mnemonic', widget.onMnemonic),
       ],
     );
   }
@@ -1302,8 +1412,34 @@ class _DictPill extends StatelessWidget {
 }
 
 /// English tokens become hover/tap words (see word_hover_popup.dart).
-Widget _hoverEnglishText(String text, TextStyle style) =>
-    hoverEnglishText(text, style);
+/// [highlightWords] (lower-cased tokens) render in [highlightStyle] —
+/// used so an example sentence highlights its headword and inflections.
+Widget _hoverEnglishText(
+  String text,
+  TextStyle style, {
+  Set<String> highlightWords = const {},
+  TextStyle? highlightStyle,
+}) => hoverEnglishText(
+  text,
+  style,
+  highlightedWords: highlightWords,
+  highlightStyle: highlightStyle,
+);
+
+/// Lower-cased highlight tokens for [word] plus its inflected [forms]:
+/// the word itself split on whitespace (phrases), and every form.
+Set<String> exampleHighlightWords(String word, Iterable<String> forms) {
+  final out = <String>{};
+  void add(String value) {
+    for (final token in value.toLowerCase().split(RegExp(r'\s+'))) {
+      if (token.isNotEmpty) out.add(token);
+    }
+  }
+
+  add(word);
+  forms.forEach(add);
+  return out;
+}
 
 /// Manual mnemonic editor: shows [initial] in a sheet/dialog and resolves
 /// with the saved text (possibly empty = clear), or null when cancelled.

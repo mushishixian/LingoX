@@ -21,6 +21,7 @@ import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/ui/word_hover_popup.dart';
 import 'package:lingox/features/cards/maimemo_mistakes.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/shared/practice_scaffold.dart';
@@ -407,6 +408,35 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (blanked != null) return (en: blanked, zh: c.zh);
     }
     return null;
+  }
+
+  /// All English example lines for [word] (dictionary + stored AI, deduped),
+  /// shown under the front while looking at the question in recall mode
+  /// when the shared show-examples setting is on. Spelling modes are
+  /// excluded: their blanked clue already serves as the example there.
+  List<String> _frontExamples(String word, DictLookup? lookup) {
+    if (!widget.controller.settings.reviewShowExamples) return const [];
+    final out = <String>[];
+    final seen = <String>{};
+    void add(String en) {
+      final text = en.trim();
+      if (text.isNotEmpty && seen.add(text)) out.add(text);
+    }
+
+    for (final e in lookup?.entry.extras?.examples ?? const <DictExample>[]) {
+      add(e.en);
+    }
+    final phrasal = lookup?.entry.extras?.phrasalExample ?? '';
+    if (phrasal.isNotEmpty) add(phrasal);
+    final aiExamples = _aiInfoForSpelling(word, lookup)?.enrich['examples'];
+    if (aiExamples is List) {
+      for (final e in aiExamples) {
+        if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
+          add(e['en'].toString());
+        }
+      }
+    }
+    return out;
   }
 
   /// The Chinese meaning shown as the 中到英 prompt: dictionary senses
@@ -1659,6 +1689,40 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   void _restartAll() => setState(() => _startSession(_visibleWords));
 
+  /// 练习设置弹层： currently the shared show-examples switch, also offered
+  /// in the other practice modules' settings.
+  Future<void> _openPracticeSettings() {
+    return showLxSheet<void>(
+      context,
+      title: '练习设置',
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          final settings = widget.controller.settings;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FSwitch(
+                label: const Text('单词/词组显示例句'),
+                description: const Text(
+                  '复习看题时展示全部例句（仅英文，不含翻译）',
+                ),
+                value: settings.reviewShowExamples,
+                onChange: (v) async {
+                  await widget.controller.updateSettings(
+                    settings.copyWith(reviewShowExamples: v),
+                  );
+                  if (ctx.mounted) setSheet(() {});
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PracticeModuleScaffold<int>(
@@ -1666,6 +1730,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       onBack: widget.onBack,
       backTooltip: '返回英语练习',
       actions: [
+        LxIconAction(
+          icon: FIcons.slidersHorizontal,
+          tooltip: '练习设置',
+          onPress: _openPracticeSettings,
+        ),
         if (_isToday && _words.isNotEmpty)
           SizedBox(
             height: 40,
@@ -1979,6 +2048,22 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           _isSpelling &&
           !_spellChecked &&
           (_mode == MaiMemoPracticeMode.dictation || zhMeaning.isEmpty);
+      // Recall mode only: under the front while looking at the question,
+      // every stored example (English only), left-aligned, with the word
+      // (and its inflected forms) highlighted inside each sentence.
+      final frontLookup = _isSpelling ? null : _dict?.lookup(word.spelling);
+      final frontExamples = _isSpelling
+          ? const <String>[]
+          : _frontExamples(word.spelling, frontLookup);
+      final frontHighlightWords = exampleHighlightWords(word.spelling, [
+        if (frontLookup != null) frontLookup.entry.word,
+        ...?frontLookup?.entry.forms.values,
+      ]);
+      final frontExampleStyle = typography.sm.copyWith(
+        fontSize: 14,
+        height: 1.6,
+        color: lx.textMuted,
+      );
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2044,6 +2129,36 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                   ],
                 ),
+                if (frontExamples.isNotEmpty) ...[
+                  const SizedBox(height: LxSpace.md),
+                  LxSelectable(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '例句',
+                          textAlign: TextAlign.left,
+                          style: typography.sm.copyWith(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: lx.textMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        for (final ex in frontExamples)
+                          hoverEnglishText(
+                            ex,
+                            frontExampleStyle,
+                            highlightedWords: frontHighlightWords,
+                            highlightStyle: frontExampleStyle.copyWith(
+                              color: lx.accent,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (_isSpelling && !_spellChecked) ...[
                   const SizedBox(height: LxSpace.md),
                   if (generating)

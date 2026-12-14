@@ -1064,6 +1064,10 @@ final String grammarQuizKind;
   final double srsAutoAnswerSeconds;
   final String srsAutoAnswerAction;
   final String srsEasyDays;
+  /// Card review: show every example under the front while looking at
+  /// the question, for word/phrase cards (English only, no translation).
+  /// Default off.
+  final bool reviewShowExamples;
   /// Selection translation settings, synced. captureTarget: 'auto' |
   /// 'zh' | 'en'.
   final String captureTarget;
@@ -1123,6 +1127,9 @@ final String grammarQuizKind;
   /// switched by long-pressing the AI助记 button (see
   /// [activeAiMnemonicPrompt]).
   final String aiMnemonicActivePromptId;
+  /// Synced: user-edited prompt for the built-in default preset;
+  /// '' = the shipped built-in strategy ([kDefaultAiMnemonicPromptPreset]).
+  final String aiMnemonicDefaultPrompt;
   /// Device-local: check for app updates on startup (at most every 12 h).
   final bool autoCheckUpdates;
   /// Device-local: ISO time of the last automatic update check; '' = never.
@@ -1212,6 +1219,7 @@ this.grammarQuizKind = 'auto',
     this.srsAutoAnswerSeconds = 0,
     this.srsAutoAnswerAction = 'again',
     this.srsEasyDays = 'normal,normal,normal,normal,normal,normal,normal',
+    this.reviewShowExamples = false,
     this.captureTarget = 'auto',
     this.captureShowDetails = true,
     this.captureAutoCopy = false,
@@ -1245,6 +1253,7 @@ this.grammarQuizKind = 'auto',
     this.autoAiMnemonic = false,
     this.aiMnemonicCustomPrompts = const <AiMnemonicPromptPreset>[],
     this.aiMnemonicActivePromptId = 'default',
+    this.aiMnemonicDefaultPrompt = '',
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
     this.wordDetailOrder = const <String>[],
@@ -1265,10 +1274,16 @@ this.grammarQuizKind = 'auto',
     ];
   }
 
-  /// All AI助记 presets: the built-in default first, then the custom ones
-  /// (capped at [kMaxAiMnemonicCustomPrompts] even if synced data has more).
+  /// All AI助记 presets: the built-in default first (with the user's
+  /// edited prompt when [aiMnemonicDefaultPrompt] is set), then the custom
+  /// ones (capped at [kMaxAiMnemonicCustomPrompts] even if synced data
+  /// has more).
   List<AiMnemonicPromptPreset> get aiMnemonicPrompts => [
-    kDefaultAiMnemonicPromptPreset,
+    aiMnemonicDefaultPrompt.trim().isEmpty
+        ? kDefaultAiMnemonicPromptPreset
+        : kDefaultAiMnemonicPromptPreset.copyWith(
+            prompt: aiMnemonicDefaultPrompt,
+          ),
     ...aiMnemonicCustomPrompts.take(kMaxAiMnemonicCustomPrompts),
   ];
 
@@ -1369,6 +1384,7 @@ String? grammarQuizKind,
     double? srsAutoAnswerSeconds,
     String? srsAutoAnswerAction,
     String? srsEasyDays,
+    bool? reviewShowExamples,
     String? captureTarget,
     bool? captureShowDetails,
     bool? captureAutoCopy,
@@ -1402,6 +1418,7 @@ String? grammarQuizKind,
     bool? autoAiMnemonic,
     List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
     String? aiMnemonicActivePromptId,
+    String? aiMnemonicDefaultPrompt,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
     List<String>? wordDetailOrder,
@@ -1475,6 +1492,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     srsAutoAnswerSeconds: srsAutoAnswerSeconds ?? this.srsAutoAnswerSeconds,
     srsAutoAnswerAction: srsAutoAnswerAction ?? this.srsAutoAnswerAction,
     srsEasyDays: srsEasyDays ?? this.srsEasyDays,
+    reviewShowExamples: reviewShowExamples ?? this.reviewShowExamples,
     captureTarget: captureTarget ?? this.captureTarget,
     captureShowDetails: captureShowDetails ?? this.captureShowDetails,
     captureAutoCopy: captureAutoCopy ?? this.captureAutoCopy,
@@ -1511,6 +1529,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
         aiMnemonicCustomPrompts ?? this.aiMnemonicCustomPrompts,
     aiMnemonicActivePromptId:
         aiMnemonicActivePromptId ?? this.aiMnemonicActivePromptId,
+    aiMnemonicDefaultPrompt:
+        aiMnemonicDefaultPrompt ?? this.aiMnemonicDefaultPrompt,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
     wordDetailOrder: wordDetailOrder ?? this.wordDetailOrder,
@@ -1555,6 +1575,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       for (final p in aiMnemonicCustomPrompts) p.toJson(),
     ],
     'aiMnemonicActivePromptId': aiMnemonicActivePromptId,
+    'aiMnemonicDefaultPrompt': aiMnemonicDefaultPrompt,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
     'wordDetailOrder': wordDetailOrder,
@@ -1604,6 +1625,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'srsAutoAnswerSeconds': srsAutoAnswerSeconds,
     'srsAutoAnswerAction': srsAutoAnswerAction,
     'srsEasyDays': srsEasyDays,
+    'reviewShowExamples': reviewShowExamples,
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
@@ -1691,6 +1713,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'srsAutoAnswerSeconds': srsAutoAnswerSeconds,
     'srsAutoAnswerAction': srsAutoAnswerAction,
     'srsEasyDays': srsEasyDays,
+    'reviewShowExamples': reviewShowExamples,
     'captureTarget': captureTarget,
     'captureShowDetails': captureShowDetails,
     'captureAutoCopy': captureAutoCopy,
@@ -1708,6 +1731,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       for (final p in aiMnemonicCustomPrompts) p.toJson(),
     ],
     'aiMnemonicActivePromptId': aiMnemonicActivePromptId,
+    'aiMnemonicDefaultPrompt': aiMnemonicDefaultPrompt,
     'wordDetailOrder': wordDetailOrder,
     'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
   };
@@ -1925,6 +1949,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       srsAutoAnswerSeconds: (m['srsAutoAnswerSeconds'] as num?)?.toDouble() ?? 0,
       srsAutoAnswerAction: ['again', 'hard', 'good'].contains(m['srsAutoAnswerAction']) ? m['srsAutoAnswerAction'] as String : 'again',
       srsEasyDays: m['srsEasyDays'] as String? ?? 'normal,normal,normal,normal,normal,normal,normal',
+      reviewShowExamples: m['reviewShowExamples'] as bool? ?? false,
       captureTarget: m['captureTarget'] as String? ?? 'auto',
       captureShowDetails: m['captureShowDetails'] as bool? ?? true,
       captureAutoCopy: m['captureAutoCopy'] as bool? ?? false,
@@ -1969,6 +1994,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       ],
       aiMnemonicActivePromptId:
           m['aiMnemonicActivePromptId'] as String? ?? 'default',
+      aiMnemonicDefaultPrompt:
+          m['aiMnemonicDefaultPrompt'] as String? ?? '',
       wordDetailOrder:
           (m['wordDetailOrder'] as List?)?.map((e) => e.toString()).toList() ??
           const <String>[],

@@ -18,6 +18,7 @@ import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/speak_button.dart';
+import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/cards/card_review_view.dart';
 
 const _phone = Size(390, 844);
@@ -473,10 +474,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(tts.spoken, ['hello']);
 
+      // Revealed word card: the AI助记 row is showing, so on the desktop
+      // layout R refreshes the mnemonic instead of speaking the back
+      // (unconfigured here, so it is a silent no-op); the speaker button
+      // still speaks. A sentence card keeps R-to-speak (next test).
       await _reveal(tester);
       await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
       await tester.pumpAndSettle();
-      expect(tts.spoken, ['hello', 'the answer']);
+      expect(tts.spoken, ['hello']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('R still speaks on a sentence card (no AI助记 row)', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {
+          'front': 'Hello world, this is a sentence.',
+          'back': '你好世界，这是一个句子。',
+        },
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      expect(tts.spoken, ['Hello world, this is a sentence.']);
     });
   });
 
@@ -507,6 +529,29 @@ void main() {
       infos = await controller.repository.listAiWordInfos();
       expect(infos.single.enrich['senses'], isNotEmpty);
       expect(find.textContaining('旗袍'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('desktop R refreshes the mnemonic on the revealed back', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'cheongsam', 'back': '旗袍'},
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      var infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.mnemonics.single, contains('联想口诀'));
+      expect(find.textContaining('联想口诀'), findsOneWidget);
+
+      // Pressing R again re-rolls (refreshes) instead of doing nothing.
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+      await tester.pumpAndSettle();
+      infos = await controller.repository.listAiWordInfos();
+      expect(infos.single.mnemonics.single, contains('记住 cheongsam'));
       expect(tester.takeException(), isNull);
     });
 
@@ -559,6 +604,49 @@ void main() {
       await _reveal(tester);
 
       expect(find.textContaining('已有助记口诀'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('front examples setting', () {
+    const examplesBack =
+        'vt. 放弃\n\n'
+        '> I abandoned the plan.\n> 我放弃了计划。\n\n'
+        '> She abandoned him.\n> 她抛弃了他。';
+
+    testWidgets('on: all examples show under the front before reveal, en only', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'abandon', 'back': examplesBack},
+      ], settings: const AppSettings(reviewShowExamples: true));
+      await _pump(tester, controller);
+
+      // Looking at the question: every example is already visible,
+      // English only (no translation given away before reveal).
+      expect(find.text('例句'), findsOneWidget);
+      expect(find.textContaining('abandoned'), findsWidgets);
+      expect(find.textContaining('我放弃了计划'), findsNothing);
+      expect(find.textContaining('她抛弃了他'), findsNothing);
+      // The headword token inside the examples is highlighted (accent+bold).
+      final highlighted = tester
+          .widgetList<Text>(find.text('abandoned'))
+          .where((w) => w.style?.fontWeight == FontWeight.w700)
+          .toList();
+      expect(highlighted, isNotEmpty);
+      final lx = LxColors.of(tester.element(find.text('abandoned').first));
+      expect(highlighted.first.style?.color, lx.accent);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('off (default): no examples under the front', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'abandon', 'back': examplesBack},
+      ]);
+      await _pump(tester, controller);
+
+      expect(find.text('例句'), findsNothing);
+      expect(find.textContaining('abandoned'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });

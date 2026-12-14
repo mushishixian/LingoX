@@ -302,6 +302,39 @@ void main() {
     expect(c.settings.confusableQuizKind, 'trueFalse');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('desktop: the show-examples switch toggles the shared setting', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(tester, c, [_noQuizGroup]);
+    await _settle(tester);
+
+    expect(find.text('单词/词组显示例句'), findsOneWidget);
+    expect(c.settings.reviewShowExamples, isFalse);
+
+    await tester.tap(find.byType(FSwitch));
+    await _settle(tester);
+    expect(c.settings.reviewShowExamples, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('phone: the settings sheet carries the show-examples switch', (
+    tester,
+  ) async {
+    final c = await _controller();
+    await _pump(tester, c, [_noQuizGroup], size: _phone);
+    await _settle(tester);
+
+    await tester.tap(find.byIcon(FIcons.slidersHorizontal));
+    await _animate(tester);
+    expect(find.text('单词/词组显示例句'), findsOneWidget);
+
+    await tester.tap(find.byType(FSwitch));
+    await _settle(tester);
+    expect(c.settings.reviewShowExamples, isTrue);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 /// The option tiles on the screen (choice questions have 2 here).

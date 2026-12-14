@@ -23,13 +23,27 @@ typedef WordPopupAddCallback = Future<void> Function(String word);
 /// Every English token in [text] becomes a [HoverWord]: hovering (mouse) or
 /// tapping (touch) it pops up that word's dictionary explanation. Non-English
 /// runs (Chinese, punctuation) stay plain text, so wrapping is unchanged.
+/// Tokens whose lower-cased form is in [highlightedWords] (the entry being
+/// exemplified, incl. inflected forms) render with [highlightStyle] instead
+/// of [style] — example sentences highlight their headword that way.
 Widget hoverEnglishText(
   String text,
   TextStyle style, {
   WordPopupAddCallback? onAddWord,
+  Set<String> highlightedWords = const {},
+  TextStyle? highlightStyle,
 }) {
-  final spans = hoverEnglishSpans(text, style, onAddWord: onAddWord);
-  return Text.rich(TextSpan(style: style, children: spans));
+  final spans = hoverEnglishSpans(
+    text,
+    style,
+    onAddWord: onAddWord,
+    highlightedWords: highlightedWords,
+    highlightStyle: highlightStyle,
+  );
+  return Text.rich(
+    TextSpan(style: style, children: spans),
+    textAlign: TextAlign.start,
+  );
 }
 
 /// [hoverEnglishText] as inline spans, for embedding in a larger
@@ -39,6 +53,8 @@ List<InlineSpan> hoverEnglishSpans(
   String text,
   TextStyle style, {
   WordPopupAddCallback? onAddWord,
+  Set<String> highlightedWords = const {},
+  TextStyle? highlightStyle,
 }) {
   final spans = <InlineSpan>[];
   var start = 0;
@@ -47,6 +63,9 @@ List<InlineSpan> hoverEnglishSpans(
       spans.add(TextSpan(text: text.substring(start, m.start), style: style));
     }
     final word = m.group(0)!;
+    final tokenStyle = highlightedWords.contains(word.toLowerCase())
+        ? (highlightStyle ?? style)
+        : style;
     spans.add(
       WidgetSpan(
         alignment: PlaceholderAlignment.baseline,
@@ -54,7 +73,7 @@ List<InlineSpan> hoverEnglishSpans(
         child: HoverWord(
           lookupText: word,
           onAddWord: onAddWord,
-          child: Text(word, style: style),
+          child: Text(word, style: tokenStyle),
         ),
       ),
     );

@@ -2140,8 +2140,9 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// One AI助记 preset row in 设置 → 卡片设置： tapping the text activates
-  /// the preset (saved immediately, synced); custom presets also get
-  /// edit/delete icon buttons. The built-in default is not editable.
+  /// the preset (saved immediately, synced); the full prompt is shown and
+  /// every preset (incl. the built-in default) gets an edit button —
+  /// custom presets additionally get delete.
   Widget _mnemonicPresetRow(
     BuildContext context,
     AppSettings settings,
@@ -2223,82 +2224,153 @@ class _SettingsPageState extends State<SettingsPage> {
                     preset.prompt.trim().isEmpty
                         ? '（空提示词）'
                         : preset.prompt.trim(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: _ts(context, size: 13, color: lx.textMuted),
                   ),
                 ],
               ),
             ),
           ),
-          if (isCustom) ...[
-            iconButton(FIcons.pencil, lx.textMuted, () =>
-                _editAiMnemonicPreset(preset: preset)),
+          iconButton(FIcons.pencil, lx.textMuted, () =>
+              _editAiMnemonicPreset(preset: preset)),
+          if (isCustom)
             iconButton(FIcons.trash2, lx.danger, () =>
                 _deleteAiMnemonicPreset(context, preset)),
-          ],
         ],
       ),
     );
   }
 
-  /// Add/edit one custom AI助记 prompt preset in a sheet. A blank name
-  /// becomes 「自定义 N」; a blank prompt is rejected with a toast.
+  /// Add/edit one AI助记 prompt preset in a sheet (a custom one, or the
+  /// built-in default whose prompt is stored as a synced override). A
+  /// blank name becomes 「自定义 N」; a blank prompt is rejected with a
+  /// toast. The sheet's 优化提示词 button rewrites the draft with AI.
   Future<void> _editAiMnemonicPreset({AiMnemonicPromptPreset? preset}) async {
+    final isDefault =
+        preset?.id == kDefaultAiMnemonicPromptPreset.id;
     final nameCtrl = TextEditingController(text: preset?.name ?? '');
     final promptCtrl = TextEditingController(text: preset?.prompt ?? '');
+    var optimizing = false;
     try {
       final saved = await showLxSheet<bool>(
         context,
-        title: preset == null ? '添加 AI 助记提示' : '编辑 AI 助记提示',
-        builder: (sheetContext) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FTextField(
-              control: FTextFieldControl.managed(controller: nameCtrl),
-              label: const Text('名称'),
-              hint: '自定义 1',
-            ),
-            const SizedBox(height: 12),
-            FTextField(
-              control: FTextFieldControl.managed(controller: promptCtrl),
-              label: const Text('提示词'),
-              hint: '写给 AI 的助记策略，例如：只用谐音编口诀…',
-              minLines: 4,
-              maxLines: 8,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '提示词替换现有的策略部分；JSON 输出格式固定不变。',
-              style: _ts(sheetContext, size: 13, color: LxColors.of(sheetContext).textMuted),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                FButton(
-                  variant: FButtonVariant.outline,
-                  onPress: () => Navigator.of(sheetContext).pop(false),
-                  child: const Text('取消'),
+        title: preset == null
+            ? '添加 AI 助记提示'
+            : isDefault
+            ? '编辑默认提示'
+            : '编辑 AI 助记提示',
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!isDefault) ...[
+                FTextField(
+                  control: FTextFieldControl.managed(controller: nameCtrl),
+                  label: const Text('名称'),
+                  hint: '自定义 1',
                 ),
-                const SizedBox(width: 8),
-                FButton(
-                  onPress: () {
-                    if (promptCtrl.text.trim().isEmpty) {
-                      showFToast(
-                        context: sheetContext,
-                        title: const Text('提示词不能为空'),
-                      );
-                      return;
-                    }
-                    Navigator.of(sheetContext).pop(true);
-                  },
-                  child: const Text('保存'),
-                ),
+                const SizedBox(height: 12),
               ],
-            ),
-          ],
+              FTextField(
+                control: FTextFieldControl.managed(controller: promptCtrl),
+                label: const Text('提示词'),
+                hint: '写给 AI 的助记策略，例如：只用谐音编口诀…',
+                minLines: 4,
+                maxLines: 8,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '提示词替换现有的策略部分；JSON 输出格式固定不变。',
+                style: _ts(sheetContext, size: 13, color: LxColors.of(sheetContext).textMuted),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (isDefault)
+                    FButton(
+                      variant: FButtonVariant.ghost,
+                      onPress: () {
+                        promptCtrl.text =
+                            kDefaultAiMnemonicPromptPreset.prompt;
+                      },
+                      child: const Text('恢复内置提示'),
+                    ),
+                  FButton(
+                    variant: FButtonVariant.outline,
+                    prefix: optimizing
+                        ? const FCircularProgress(
+                            size: FCircularProgressSizeVariant.sm,
+                          )
+                        : const Icon(FIcons.sparkles, size: 15),
+                    onPress: optimizing
+                        ? null
+                        : () async {
+                            final draft = promptCtrl.text.trim();
+                            if (draft.isEmpty) {
+                              showFToast(
+                                context: sheetContext,
+                                title: const Text('先写一点提示词草稿'),
+                              );
+                              return;
+                            }
+                            final settings = widget.controller.settings;
+                            if (!widget.controller.aiClient.isConfigured(
+                              settings,
+                            )) {
+                              showFToast(
+                                context: sheetContext,
+                                title: const Text('AI 未配置'),
+                                description: const Text('在设置里填写 AI API Key 后可用'),
+                              );
+                              return;
+                            }
+                            setSheet(() => optimizing = true);
+                            final optimized = await widget
+                                .controller
+                                .aiClient
+                                .optimizeMnemonicPrompt(
+                                  settings: settings,
+                                  draft: draft,
+                                );
+                            if (!ctx.mounted) return;
+                            setSheet(() => optimizing = false);
+                            if (optimized == null || optimized.isEmpty) {
+                              showFToast(
+                                context: sheetContext,
+                                title: const Text('优化失败'),
+                                description: const Text('检查 AI 设置后重试，草稿未改动'),
+                              );
+                              return;
+                            }
+                            promptCtrl.text = optimized;
+                          },
+                    child: Text(optimizing ? '优化中…' : '优化提示词'),
+                  ),
+                  const SizedBox(width: 8),
+                  FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: () => Navigator.of(sheetContext).pop(false),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FButton(
+                    onPress: () {
+                      if (promptCtrl.text.trim().isEmpty) {
+                        showFToast(
+                          context: sheetContext,
+                          title: const Text('提示词不能为空'),
+                        );
+                        return;
+                      }
+                      Navigator.of(sheetContext).pop(true);
+                    },
+                    child: const Text('保存'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       );
       if (saved != true || !mounted) return;
@@ -2323,6 +2395,18 @@ class _SettingsPageState extends State<SettingsPage> {
               ...current.aiMnemonicCustomPrompts,
               created,
             ],
+          ),
+          showToast: false,
+        );
+      } else if (isDefault) {
+        // Editing the built-in default stores a synced override; saving
+        // the shipped text unchanged clears it back to the built-in.
+        await _saveSettings(
+          current.copyWith(
+            aiMnemonicDefaultPrompt:
+                prompt == kDefaultAiMnemonicPromptPreset.prompt
+                ? ''
+                : prompt,
           ),
           showToast: false,
         );
@@ -2454,7 +2538,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _FormCard(
         title: 'AI 助记提示',
         description: 'AI 助记按当前选中的提示预设生成（自动生成也一样）。'
-            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底；易混词由 AI 自行挑选，不限于词典收录的清单），不可编辑；'
+            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底；易混词由 AI 自行挑选，不限于词典收录的清单），提示词点铅笔可编辑（弹层里可恢复内置版本）；'
             '自定义预设最多 $kMaxAiMnemonicCustomPrompts 个。'
             '在复习页长按（桌面右键）AI 助记按钮可切换预设，点下方任意一项即可设为当前预设，'
             '配置与切换都会同步到其他设备。',
@@ -2964,6 +3048,15 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.ttsAutoPlayReview,
             onChange: (v) => _saveSettings(
               settings.copyWith(ttsAutoPlayReview: v),
+              showToast: false,
+            ),
+          ),
+          FSwitch(
+            label: const Text('单词/词组显示例句'),
+            description: const Text('看问题时在正面下方展示该卡的全部例句（仅英文，不含翻译）'),
+            value: settings.reviewShowExamples,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(reviewShowExamples: v),
               showToast: false,
             ),
           ),

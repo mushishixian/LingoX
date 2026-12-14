@@ -1162,6 +1162,35 @@ class AiClient {
     );
   }
 
+  /// Rewrites a user-drafted AI助记 strategy [draft] into a polished,
+  /// directly usable prompt (the “优化提示词” button in the preset
+  /// editor). Returns null when AI is not configured or unusable; the
+  /// caller keeps the draft then.
+  Future<String?> optimizeMnemonicPrompt({
+    required AppSettings settings,
+    required String draft,
+  }) async {
+    if (!_canCallRemote(settings) || draft.trim().isEmpty) return null;
+    final raw = await _chatCompletion(
+      settings: settings,
+      temperature: 0.4,
+      messages: [
+        {
+          'role': 'system',
+          'content':
+              '你是一位提示词优化专家。把用户给出的助记策略草稿改写成一条简洁、明确、可直接执行的提示词：'
+              '保留用户意图和全部关键约束，删掉含糊和重复的表述，让 AI 在实际生成时知道先做什么、什么时候换策略。'
+              '这条提示词会被拼进系统提示，用于让 AI 为中文学习者给一个英文单词或词组生成一条助记；'
+              'JSON 输出格式由系统固定，不要把输出格式写进提示词。'
+              '只输出优化后的提示词正文，不要解释、标题或代码围栏。',
+        },
+        {'role': 'user', 'content': draft.trim()},
+      ],
+    );
+    final text = raw?.trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
   /// Generates the dictionary-detail categories for one word (AI完善):
   /// phonetic, senses, examples, collocations, synonyms, antonyms, family,
   /// decomposition (only when the word genuinely breaks down),
