@@ -132,7 +132,8 @@ class _FakeMaiMemoClient extends MaiMemoClient {
   final List<MaiMemoTodayItem> _items;
 
   /// Today's planned quota; defaults to "no cap" (whole due pool).
-  final int planTotal;
+  int planTotal;
+  Completer<List<MaiMemoTodayItem>>? pending;
 
   @override
   Future<MaiMemoStudyProgress> getStudyProgress(AppSettings settings) async =>
@@ -143,7 +144,10 @@ class _FakeMaiMemoClient extends MaiMemoClient {
     AppSettings settings, {
     int limit = 20,
     bool onlyUnfinished = true,
-  }) async => _items;
+  }) async {
+    if (pending != null) return pending!.future;
+    return _items;
+  }
 }
 
 MaiMemoTodayItem _item(
@@ -176,28 +180,31 @@ MaiMemoStudyRecord _record(
   tags: 'STICKING',
 );
 
-Future<void> _pumpPage(
+Future<_FakeMaiMemoClient> _pumpPage(
   WidgetTester tester, {
   required List<MaiMemoTodayItem> items,
   LocalFallbackRepository? repository,
   MaiMemoWordSource source = MaiMemoWordSource.today,
   int? todayPlanTotal,
+  bool compact = true,
   AiClient? aiClient,
   bool autoAiEnrich = false,
   List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
   String? aiMnemonicActivePromptId,
 }) async {
-  tester.view.physicalSize = const Size(390, 844);
+  final size = compact ? const Size(390, 844) : const Size(1280, 800);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 
+  final client = _FakeMaiMemoClient(
+    items,
+    planTotal: todayPlanTotal ?? (1 << 30),
+  );
   final controller = AppController(
     repository: repository ?? LocalFallbackRepository.inMemory(),
     aiClient: aiClient ?? _FakeAiClient(),
-    maimemoClient: _FakeMaiMemoClient(
-      items,
-      planTotal: todayPlanTotal ?? (1 << 30),
-    ),
+    maimemoClient: client,
   );
   await controller.initialize();
   await controller.updateSettings(
@@ -221,16 +228,16 @@ Future<void> _pumpPage(
         child: DefaultAssetBundle(
           bundle: _MissingBundle(),
           child: MediaQuery(
-            data: const MediaQueryData(size: Size(390, 844)),
+            data: MediaQueryData(size: size),
             child: FTheme(
               data: buildLingoTheme(
                 controller.settings,
                 Brightness.light,
-                touch: true,
+                touch: compact,
               ),
               child: LxScope(
                 glass: false,
-                compact: true,
+                compact: compact,
                 accent: controller.settings.themeColor,
                 child: FToaster(
                   child: Navigator(
@@ -253,8 +260,9 @@ Future<void> _pumpPage(
   // Wait for the fake load to land on the first card.
   for (var i = 0; i < 50; i++) {
     await tester.pump(const Duration(milliseconds: 20));
-    if (find.text('显示释义').evaluate().isNotEmpty) break;
+    if (find.textContaining('显示释义').evaluate().isNotEmpty) break;
   }
+  return client;
 }
 
 Future<void> _tapText(WidgetTester tester, String text) async {
@@ -524,6 +532,102 @@ void main() {
       isTrue,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('refresh after finishing adds only the expanded daily plan', (
+    tester,
+  ) async {
+    final repo = LocalFallbackRepository.inMemory();
+    final items = [
+      _item('alpha', null, 0),
+      _item('beta', null, 1, isNew: true, isFinished: false),
+      _item('gamma', null, 2),
+    ];
+    final client = await _pumpPage(
+      tester,
+      items: items,
+      todayPlanTotal: 1,
+      repository: repo,
+    );
+    await _finishRecallRound(tester);
+    client.planTotal = 2;
+    await _tapText(tester, '刷新词表');
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.textContaining('已完成 1 / 2 · 还剩 1 次'), findsOneWidget);
+    expect(find.textContaining('新增 1 个'), findsOneWidget);
+    final saved = await repo.getMaiMemoSession('today');
+    expect(saved?.finishedKeys, ['voc-alpha']);
+    expect(saved?.queueKeys, ['voc-beta']);
+    final card = await repo.findStudyCardByFront('alpha');
+    expect(card!.reviewLogs, hasLength(1));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pumpPage(tester, items: items, todayPlanTotal: 2, repository: repo);
+    expect(find.text('beta'), findsOneWidget);
+    await _finishRecallRound(tester);
+    expect(find.textContaining('认识 2'), findsOneWidget);
+  });
+
+  testWidgets('refresh keeps ratings made in flight and the revealed repeat', (
+    tester,
+  ) async {
+    final items = [_item('alpha', null, 0)];
+    final client = await _pumpPage(tester, items: items);
+    client.pending = Completer<List<MaiMemoTodayItem>>();
+    await tester.tap(find.text('刷新词表'));
+    await tester.pump();
+    expect(find.text('拉取中…'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    client.pending!.complete([_item('beta', null, 0), _item('alpha', null, 1)]);
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsWidgets);
+    expect(find.textContaining('第 2 次出现'), findsOneWidget);
+    expect(find.byType(LxRatingButton), findsNWidgets(4));
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit3);
+    await tester.pumpAndSettle();
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.textContaining('已完成 1 / 2'), findsOneWidget);
+  });
+
+  testWidgets('refresh during dictation keeps input and defers new words', (
+    tester,
+  ) async {
+    final items = [_item('alpha', null, 0)];
+    await _pumpPage(tester, items: items);
+    await _finishRecallRound(tester);
+    await _tapText(tester, '听写巩固（1）');
+    final field = find.byType(EditableText);
+    await tester.enterText(field, 'alpha');
+    items.add(_item('beta', null, 1, isNew: true, isFinished: false));
+    await _tapText(tester, '刷新词表');
+    expect(tester.widget<EditableText>(field).controller.text, 'alpha');
+    await _tapText(tester, '核对拼写');
+    await _tapRating(tester, '认识');
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.text('显示释义'), findsOneWidget);
+    expect(find.textContaining('已完成 1 / 2'), findsOneWidget);
+  });
+
+  testWidgets('desktop list refresh keeps the round on failure and retries', (
+    tester,
+  ) async {
+    final items = [_item('alpha', null, 0)];
+    final client = await _pumpPage(tester, items: items, compact: false);
+    await _tapText(tester, '列表');
+    client.pending = Completer<List<MaiMemoTodayItem>>();
+    await tester.tap(find.text('刷新词表'));
+    await tester.pump();
+    client.pending!.completeError(StateError('offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('刷新失败，已保留当前词表'), findsOneWidget);
+    expect(find.text('alpha'), findsOneWidget);
+    client.pending = null;
+    items.add(_item('beta', null, 1));
+    await _tapText(tester, '刷新词表');
+    expect(find.text('共 2 个'), findsOneWidget);
+    expect(find.text('beta'), findsOneWidget);
   });
 
   testWidgets('empty today list offers a re-pull that picks up new items', (

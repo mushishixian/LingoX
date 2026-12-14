@@ -65,6 +65,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   Object? _error;
   List<MaiMemoWordEntry> _words = const [];
   MaiMemoReviewSession? _session;
+  String _loadedDay = '';
+  MaiMemoReviewSession? _afterSpelling;
   bool _revealed = false;
 
   /// Practice mode: 看词想义 / 听写 / 中到英 (see [MaiMemoPracticeMode]).
@@ -851,7 +853,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   }
 
   Future<void> _load({bool refresh = false}) async {
-    if (!mounted) return;
+    if (!mounted || _refreshing || (refresh && _loading)) return;
+    final manual = refresh && _isToday && _words.isNotEmpty;
     setState(() {
       if (refresh) {
         _refreshing = true;
@@ -862,6 +865,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     });
     try {
       final words = _isToday ? await _loadToday() : await _loadSticking();
+      if (!mounted) return;
+      if (manual && words.isEmpty && _loadedDay == _studyDayKey()) {
+        setState(() => _refreshing = false);
+        showFToast(
+          context: context,
+          alignment: FToastAlignment.topCenter,
+          title: const Text('墨墨暂未返回单词，已保留当前词表'),
+        );
+        return;
+      }
       final parked = _isToday
           ? const <String>{}
           : await widget.controller.repository.listMaiMemoParkedVocIds();
@@ -870,11 +883,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         aiInfos = await widget.controller.repository.listAiWordInfos();
       } catch (_) {}
       MaiMemoSessionSnapshot? savedSession;
-      try {
-        savedSession = await widget.controller.repository.getMaiMemoSession(
-          _isToday ? 'today' : 'sticking',
-        );
-      } catch (_) {}
+      if (!manual) {
+        try {
+          savedSession = await widget.controller.repository.getMaiMemoSession(
+            _isToday ? 'today' : 'sticking',
+          );
+        } catch (_) {}
+      }
       final localVisible = _visibleFromLoaded(words, parked);
       // One bulk fetch for the per-word card lookups below: finding each
       // card by scanning all cards would make opening a long list
@@ -898,9 +913,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       } catch (e) {
         debugPrint('[maimemo] learning-card graduation failed: $e');
       }
-      var restored = _restorableSession(localVisible, savedSession);
-      final fromSnapshot = restored != null;
-      restored ??= await _sessionFromCardLogs(localVisible, cardsByFront);
       var stickingKeys = const <String>{};
       if (_isToday) {
         try {
@@ -915,34 +927,81 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         } catch (_) {}
       }
       if (!mounted) return;
+      final day = _isToday ? _studyDayKey() : '';
+      final sameDay = manual && day == _loadedDay;
+      final previousKeys = <String>{
+        if (sameDay) for (final w in _words) w.parkKey,
+      };
+      final added = manual
+          ? words.where((w) => !previousKeys.contains(w.parkKey)).length
+          : 0;
+      // Read the live round after all awaits: ratings and filters can change
+      // while the request is in flight.
+      final visible = manual ? _visibleFromLoaded(words, parked) : localVisible;
+      final current = _session?.current?.parkKey;
+      final previous = sameDay && !_isSpelling ? _session : null;
+      final snapshot = _restorableSession(visible, savedSession);
+      final restored =
+          snapshot ??
+          _sessionFromCardLogs(visible, cardsByFront, previous: previous);
+      final unchanged = added == 0 && words.length == _words.length;
+      final keepSpelling =
+          sameDay && _isSpelling && (_session?.current != null || unchanged);
       setState(() {
         _words = words;
+        _loadedDay = day;
         _aiInfoByWord = {for (final i in aiInfos) i.word: i};
         if (_isToday) _stickingKeys = stickingKeys;
         if (!_isToday) _parked = Set.of(parked);
-        if (restored != null) {
-          _session = restored;
-          if (fromSnapshot) {
-            _mode = MaiMemoPracticeMode.fromCode(
-              savedSession!.practiceMode,
-              dictation: savedSession.dictation,
-            );
+        if (keepSpelling) {
+          // New words start in recall, after the current spelling round.
+          if (!unchanged || _afterSpelling != null) {
+            final next = restored ?? MaiMemoReviewSession(visible);
+            _afterSpelling = next.isFinished ? null : next;
           }
-          _resetCardTransient();
+        } else if (restored == null) {
+          _startSession(visible);
         } else {
-          _startSession(_visibleWords);
+          _afterSpelling = null;
+          _session = restored;
+          _mode = snapshot == null
+              ? MaiMemoPracticeMode.recall
+              : MaiMemoPracticeMode.fromCode(
+                  savedSession!.practiceMode,
+                  dictation: savedSession.dictation,
+                );
+          if (previous == null || current != restored.current?.parkKey) {
+            _resetCardTransient();
+          }
         }
         _loading = false;
         _refreshing = false;
         _error = null;
       });
+      if (manual) {
+        if (!keepSpelling) _saveSessionSnapshot();
+        showFToast(
+          context: context,
+          alignment: FToastAlignment.topCenter,
+          duration: const Duration(seconds: 2),
+          title: Text('今日词表已更新，共 ${words.length} 个，新增 $added 个'),
+        );
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _loading = false;
         _refreshing = false;
-        _error = e;
+        if (!manual) _error = e;
       });
+      if (manual) {
+        showFToast(
+          context: context,
+          alignment: FToastAlignment.topCenter,
+          title: const Text('刷新失败，已保留当前词表'),
+          description: Text('$e'),
+        );
+      }
     }
     if (mounted) _prefetchNextAi();
     _syncEmptyRetry();
@@ -971,8 +1030,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// de-duplicated by spelling. The due pool can exceed today's plan (the
   /// daily cap in 墨墨 settings, reported as progress `total`); only the
   /// first `total` words are today's plan and the overflow rolls to later
-  /// days, so the list is sliced to `total` (falling back to the whole due
-  /// pool when progress is unavailable or zero). The filter chips narrow
+  /// days. Only an initial load falls back to the whole pool on a progress
+  /// error. A refresh keeps the known list instead. The filter chips narrow
   /// the plan; 顽固词 live on the separate sticking source.
   Future<List<MaiMemoWordEntry>> _loadToday() async {
     var planTotal = 0;
@@ -981,6 +1040,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         widget.controller.settings,
       )).total;
     } catch (_) {
+      if (_words.isNotEmpty) rethrow;
       // No progress: fall back to the whole due pool below.
     }
     final items = await widget.controller.maimemoClient.getTodayItems(
@@ -1035,6 +1095,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     MaiMemoPracticeMode mode = MaiMemoPracticeMode.recall,
   }) {
     _mode = mode;
+    _afterSpelling = null;
     _session = MaiMemoReviewSession(words);
     _resetCardTransient();
     unawaited(
@@ -1170,10 +1231,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// exists (e.g. a legacy snapshot was discarded): words rated in LingoX
   /// today — MaiMemo practice and card review write the same shared card
   /// logs — count as already practiced today.
-  Future<MaiMemoReviewSession?> _sessionFromCardLogs(
+  MaiMemoReviewSession? _sessionFromCardLogs(
     List<MaiMemoWordEntry> visible,
-    Map<String, StudyCard> cardsByFront,
-  ) async {
+    Map<String, StudyCard> cardsByFront, {
+    MaiMemoReviewSession? previous,
+  }) {
     if (visible.isEmpty) return null;
     final day = SrsDay.of(
       DateTime.now(),
@@ -1183,8 +1245,26 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final repeats = <String, int>{};
     final finished = <String>{};
     final queue = <MaiMemoWordEntry>[];
+    final retained = <String>{};
+    if (previous != null) {
+      final byKey = {for (final w in visible) w.parkKey: w};
+      for (final w in previous.queue) {
+        final fresh = byKey[w.parkKey];
+        if (fresh != null) queue.add(fresh);
+      }
+      finished.addAll(previous.finishedKeys.where(byKey.containsKey));
+      retained.addAll(finished);
+      retained.addAll(queue.map((w) => w.parkKey));
+      latest.addEntries(
+        previous.latestRatings.entries.where((e) => retained.contains(e.key)),
+      );
+      repeats.addEntries(
+        previous.repeats.entries.where((e) => retained.contains(e.key)),
+      );
+    }
     try {
       for (final w in visible) {
+        if (retained.contains(w.parkKey)) continue;
         final card = cardsByFront[studyCardFrontKey(w.spelling)];
         final logs = [
           for (final l in card?.reviewLogs ?? const <CardReviewLog>[])
@@ -1219,7 +1299,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     } catch (_) {
       return null;
     }
-    if (latest.isEmpty) return null;
+    if (latest.isEmpty && retained.isEmpty) return null;
     return MaiMemoReviewSession.restored(
       queue,
       total: visible.length,
@@ -1242,7 +1322,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (session == null) return;
     final snapshot = MaiMemoSessionSnapshot(
       source: _isToday ? 'today' : 'sticking',
-      dayKey: _isToday ? _studyDayKey() : '',
+      dayKey: _loadedDay,
       queueKeys: [for (final w in session.queue) w.parkKey],
       latestRatings: {
         for (final e in session.latestRatings.entries)
@@ -1371,6 +1451,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
     setState(() {
       session!.rate(rating);
+      if (session.isFinished && _afterSpelling != null) {
+        _session = _afterSpelling;
+        _afterSpelling = null;
+        _mode = MaiMemoPracticeMode.recall;
+      }
       _resetCardTransient();
     });
     _prefetchNextAi();
@@ -1583,6 +1668,21 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       title: _isToday ? '墨墨单词' : '墨墨顽固词',
       onBack: widget.onBack,
       backTooltip: '返回英语练习',
+      actions: [
+        if (_isToday && _words.isNotEmpty)
+          SizedBox(
+            height: 40,
+            child: FButton(
+              mainAxisSize: MainAxisSize.min,
+              variant: FButtonVariant.ghost,
+              prefix: _refreshing
+                  ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+                  : const Icon(FIcons.refreshCw, size: 16),
+              onPress: _refreshing ? null : () => _load(refresh: true),
+              child: Text(_refreshing ? '拉取中…' : '刷新词表'),
+            ),
+          ),
+      ],
       segments: const [LxSegment(0, '复习'), LxSegment(1, '列表')],
       value: _tab,
       onChanged: (v) => setState(() => _tab = v),
@@ -2061,7 +2161,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!finished && _isToday) ...[
+                      if (_isToday && (!finished || _todayFilter != 0)) ...[
                         _todayFilterBar(),
                         const SizedBox(height: LxSpace.md),
                       ],
@@ -2199,13 +2299,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     ),
                   ),
-                  LxIconAction(
-                    icon: FIcons.refreshCw,
-                    tooltip: '刷新',
-                    onPress: (_loading || _refreshing)
-                        ? null
-                        : () => unawaited(_load(refresh: true)),
-                  ),
+                  if (!_isToday)
+                    LxIconAction(
+                      icon: FIcons.refreshCw,
+                      tooltip: '刷新',
+                      onPress: (_loading || _refreshing)
+                          ? null
+                          : () => unawaited(_load(refresh: true)),
+                    ),
                 ],
               ),
             ),

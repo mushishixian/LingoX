@@ -11,6 +11,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
     required this.title,
     required this.onBack,
     required this.backTooltip,
+    this.actions = const [],
     required this.segments,
     required this.value,
     required this.onChanged,
@@ -22,6 +23,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
   /// When set, the header shows a back button that calls it.
   final VoidCallback? onBack;
   final String backTooltip;
+  final List<Widget> actions;
   final List<LxSegment<V>> segments;
   final V value;
   final ValueChanged<V> onChanged;
@@ -36,6 +38,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
       children: [
         LxPageHeader(
           title: title,
+          actions: actions,
           leading: onBack == null
               ? null
               : LxIconAction(
