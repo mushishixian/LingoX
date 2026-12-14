@@ -825,7 +825,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('repeat appearances downgrade the recorded card rating', (
+  testWidgets('second appearance still records the full grade', (
     tester,
   ) async {
     final repository = LocalFallbackRepository.inMemory();
@@ -846,17 +846,18 @@ void main() {
       return const [];
     }
 
-    // 1st appearance: 忘记 → again. 2nd: 熟知 recorded downgraded to good.
+    // 1st appearance: 忘记 → again. 2nd (one repeat): 熟知 recorded as-is
+    // (the downgrade kicks in only per two repeats).
     await _tapText(tester, '显示释义');
     await _tapRating(tester, '忘记');
     await _tapText(tester, '显示释义');
     await _tapRating(tester, '熟知');
-    // 熟知 on the 2nd appearance finished the round (passed, downgraded).
-    expect(await ratings(), [CardRating.again, CardRating.good]);
+    // 熟知 on the 2nd appearance finished the round at full grade.
+    expect(await ratings(), [CardRating.again, CardRating.easy]);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('third appearance downgrades by two grades', (tester) async {
+  testWidgets('third appearance downgrades by one grade', (tester) async {
     final repository = LocalFallbackRepository.inMemory();
     await _pumpPage(
       tester,
@@ -878,10 +879,11 @@ void main() {
       if (card != null && card.reviewLogs.length >= 3) break;
     }
     expect(card, isNotNull);
-    // 熟知 (easy) on the 3rd appearance records as hard (easy − 2 grades).
+    // 熟知 (easy) on the 3rd appearance records as good (easy − 1 grade
+    // for two repeats).
     expect(
       [for (final l in card!.reviewLogs) l.rating],
-      [CardRating.again, CardRating.again, CardRating.hard],
+      [CardRating.again, CardRating.again, CardRating.good],
     );
     expect(tester.takeException(), isNull);
   });

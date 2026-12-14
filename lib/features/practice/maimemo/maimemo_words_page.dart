@@ -1487,7 +1487,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (rated == null) return;
     if (_isSpelling ? !_spellChecked : !_revealed) return;
     // Extra exposures already granted to this word in this round; the
-    // recorded card rating is downgraded one grade per repeat (see
+    // recorded card rating drops one grade per two repeats (see
     // [_recordPractice]). Captured before [rate] advances the session.
     final repeats = session?.repeatsOfCurrent ?? 0;
     unawaited(
@@ -1513,11 +1513,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// Records one practice rating into the shared card FSRS: finds the
   /// word's card (front match), creating it labelled with the 墨墨背词
   /// source when missing, then advances its schedule with the mapped
-  /// rating. On a repeat appearance ([repeats] > 0 — the word came back
+  /// rating. On repeat appearances ([repeats] > 0 — the word came back
   /// because it was rated weak earlier this round) the recorded rating
-  /// drops one grade per repeat: recognising minutes later is short-term
-  /// memory, not restored proficiency, so it must not re-earn the boost
-  /// (熟知→良好→难，保底忘记）. Passing ratings graduate the card straight
+  /// drops one grade per two repeats: recognising minutes later is
+  /// short-term memory, not restored proficiency, so it must not fully
+  /// re-earn the boost (保底忘记）. Passing ratings graduate the card straight
   /// to review (`graduatePassing`): the word was already scheduled by
   /// 墨墨 itself, so a minutes-long learning step would just resurface
   /// it in card review right after this round. The log is source-tagged
@@ -1553,7 +1553,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         if (card == null) return;
       }
       final cardRating = CardRating.fromValue(
-        (_cardRatingOf(rating).value - repeats).clamp(1, 4),
+        (_cardRatingOf(rating).value - repeats ~/ 2).clamp(1, 4),
       );
       final now = DateTime.now();
       final result = FsrsScheduler(
