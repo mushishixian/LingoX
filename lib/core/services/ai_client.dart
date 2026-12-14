@@ -1110,18 +1110,16 @@ class AiClient {
     required AppSettings settings,
     required String word,
     required String meaningZh,
-    List<String> confusables = const [],
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
   }) async {
     final emitter = AiUpdateEmitter(onUpdate, textKey: 'mnemonic');
-    final confusableList = [
-      for (final c in confusables)
-        if (c.trim().isNotEmpty) c.trim(),
-    ];
     // The strategy section comes from the active preset (built-in default
     // or a user-defined one); the JSON contract around it stays fixed. An
-    // empty custom prompt (synced junk) falls back to the built-in.
+    // empty custom prompt (synced junk) falls back to the built-in. The
+    // dictionary's stored confusables are deliberately not sent: the
+    // default strategy finds the confusable itself, since the stored list
+    // is incomplete and often not the pair learners actually mix up.
     final presetPrompt = settings.activeAiMnemonicPrompt.prompt.trim();
     final strategyPrompt = presetPrompt.isEmpty
         ? kDefaultAiMnemonicPromptPreset.prompt
@@ -1136,16 +1134,11 @@ class AiClient {
           'role': 'system',
           'content':
               '为给定英文词或词组生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
-              '（example_en/example_zh 用目标词造句；策略1时就用那句对比句）。'
+              '（example_en/example_zh 用目标词造句）。'
               '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
               '$strategyPrompt',
         },
-        {
-          'role': 'user',
-          'content':
-              'Word: $word\nMeaning: $meaningZh'
-              '${confusableList.isEmpty ? '' : '\n已知易混词：${confusableList.join('、')}' }',
-        },
+        {'role': 'user', 'content': 'Word: $word\nMeaning: $meaningZh'},
       ],
     );
 

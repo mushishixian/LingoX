@@ -738,7 +738,10 @@ class AiMnemonicPromptPreset {
 const int kMaxAiMnemonicCustomPrompts = 3;
 
 /// The shipped AI助记 strategy: confusable-sentence hook first, then
-/// root/scene association, homophone only as the last fallback.
+/// root/scene association, homophone only as the last fallback. The
+/// confusable is found by the model itself — the dictionary's stored
+/// confusable list is deliberately NOT fed in, as it is incomplete and
+/// often not the pair learners actually mix up.
 const AiMnemonicPromptPreset kDefaultAiMnemonicPromptPreset =
     AiMnemonicPromptPreset(
       id: 'default',
@@ -746,11 +749,12 @@ const AiMnemonicPromptPreset kDefaultAiMnemonicPromptPreset =
       prompt:
           '策略优先级（从高到低选一条，不要混用）：\n'
           '1. 易混词组句（优先，必须先尝试）：先自行找出与目标词/词组最容易混淆的一个真实词或短语'
-          '（拼写相近、发音相近或词义相近均可）——用户消息给出「已知易混词」时优先从中选，'
-          '没给出时就用你熟知的常用易混词，不要因为没给出清单就跳过这条策略；'
+          '（拼写相近、发音相近或词义相近均可），不要局限于任何现成的词典易混词清单——清单收录不全、'
+          '也未必是学习者真正最容易混的那个，以你熟知的常用易混词为准；'
           '只有当你确实找不到任何真实易混词时，才进入策略2。不要编造不存在的词。'
           '选定易混词后，把目标词与易混词放进同一个句子里，用语境对比各自含义，让句子本身帮学习者区分'
-          '（如一句话里同时出现本词和易混词、含义对照鲜明），mnemonic 写清这句和区别。能成立时必须选这条。\n'
+          '（如一句话里同时出现本词和易混词、含义对照鲜明），mnemonic 写清这句和区别，'
+          'example_en/example_zh 就用那句对比句。能成立时必须选这条。\n'
           '2. 词根词缀拆解或具体场景联想：拆词根/前缀/后缀讲组合，或把词义编进具体生活画面、故事。\n'
           '3. 谐音法：只是最后兜底。仅当既没有可用易混词组句、也没有词根或场景关联时，才用中文谐音编口诀。'
           '不要默认用谐音。\n'

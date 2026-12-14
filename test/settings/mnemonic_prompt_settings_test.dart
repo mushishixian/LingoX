@@ -138,6 +138,12 @@ void main() {
       return messages[0]['content'] as String;
     }
 
+    String userOf() {
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      final messages = body['messages'] as List;
+      return messages[1]['content'] as String;
+    }
+
     test('default preset keeps the built-in strategy', () async {
       final result = await withClient(
         (_) => _chatResponse(reply),
@@ -151,6 +157,25 @@ void main() {
       final system = systemOf();
       expect(system, contains(kDefaultAiMnemonicPromptPreset.prompt));
       expect(system, contains('只返回一个 JSON 对象'));
+      // Confusable-first priority stays; the model picks the confusable
+      // itself and is explicitly told not to stick to any stored list.
+      expect(system, contains('易混词组句（优先，必须先尝试）'));
+      expect(system, contains('不要局限于任何现成的词典易混词清单'));
+    });
+
+    test('dictionary confusables are never sent to the prompt', () async {
+      await withClient(
+        (_) => _chatResponse(reply),
+        () => AiClient().generateMnemonic(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃',
+        ),
+      );
+      // No stored confusable list is injected into the user message, so
+      // the model is free to choose any real confusable word.
+      expect(userOf(), isNot(contains('易混')));
+      expect(userOf(), isNot(contains('abundant')));
     });
 
     test('active custom preset replaces the strategy section', () async {
@@ -169,7 +194,7 @@ void main() {
       );
       final system = systemOf();
       expect(system, contains('只用中文谐音编口诀，口诀要押韵。'));
-      expect(system, isNot(contains('策略优先级（从高到低选一条')));
+      expect(system, isNot(contains(kDefaultAiMnemonicPromptPreset.prompt)));
       // The fixed JSON contract stays in front of the strategy.
       expect(system, contains('只返回一个 JSON 对象'));
     });

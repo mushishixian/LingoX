@@ -673,9 +673,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         settings: settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
-        confusables: lookup == null
-            ? const []
-            : dictConfusableWords(lookup.entry),
       );
       if (!mounted) return;
       final mnemonic = result.mnemonic.trim();

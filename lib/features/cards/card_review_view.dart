@@ -860,9 +860,6 @@ class _CardReviewViewState extends State<CardReviewView>
         settings: settings,
         word: term,
         meaningZh: _meaningHint(card, term, lookup),
-        confusables: lookup == null
-            ? const []
-            : dictConfusableWords(lookup.entry),
       );
       if (!mounted) return;
       final mnemonic = result.mnemonic.trim();

@@ -2454,7 +2454,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _FormCard(
         title: 'AI 助记提示',
         description: 'AI 助记按当前选中的提示预设生成（自动生成也一样）。'
-            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底），不可编辑；'
+            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底；易混词由 AI 自行挑选，不限于词典收录的清单），不可编辑；'
             '自定义预设最多 $kMaxAiMnemonicCustomPrompts 个。'
             '在复习页长按（桌面右键）AI 助记按钮可切换预设，点下方任意一项即可设为当前预设，'
             '配置与切换都会同步到其他设备。',
