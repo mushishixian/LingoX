@@ -623,10 +623,7 @@ class _CardReviewViewState extends State<CardReviewView>
     if (!mounted) return;
     _replaceCard(card.id, saved);
     _controller.notifyCardsChanged();
-    showFToast(
-      context: context,
-      title: const Text('已补充到卡片背面'),
-    );
+    showFToast(context: context, title: const Text('已补充到卡片背面'));
   }
 
   // --- AI完善 / AI助记： same AiWordInfo record as the 墨墨 page. Pure
@@ -639,8 +636,7 @@ class _CardReviewViewState extends State<CardReviewView>
   static final _phraseLike = RegExp(r'^[^\n.!?;:,，。？！；：、…]{1,60}$');
 
   static bool _looksLikePhrase(String term) {
-    final tokens =
-        term.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).length;
+    final tokens = term.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).length;
     return tokens >= 1 && tokens <= 5 && _phraseLike.hasMatch(term);
   }
 
@@ -778,8 +774,7 @@ class _CardReviewViewState extends State<CardReviewView>
         missingCategories: missing,
       );
       if (!mounted) return;
-      final enrich =
-          raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
+      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
         if (!silent) {
           if (entry != null) {
@@ -922,15 +917,13 @@ class _CardReviewViewState extends State<CardReviewView>
   /// (first AI sense as meaning, AI examples), or null when no AI senses
   /// are stored.
   WordCardDraft? _aiInfoCardDraft(String word) {
-    final enrich =
-        _aiInfoByWord[normalizeAiWordKey(word)]?.enrich ?? const {};
+    final enrich = _aiInfoByWord[normalizeAiWordKey(word)]?.enrich ?? const {};
     if (enrich.isEmpty) return null;
     String? firstMeaning;
     final senses = enrich['senses'];
     if (senses is List) {
       for (final s in senses) {
-        if (s is Map &&
-            (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
           firstMeaning = s['meaning'].toString().trim();
           break;
         }
@@ -1145,8 +1138,9 @@ class _CardReviewViewState extends State<CardReviewView>
     final pad = compact ? 16.0 : 28.0;
 
     final Widget content;
-    // Phone layout pins the answer button (or rating row) to a bottom bar so
-    // it sits in thumb reach; desktop keeps it directly under the card.
+    // The answer button / rating row is pinned to a bottom bar on every
+    // layout (thumb reach on phone, always visible on desktop) instead of
+    // scrolling away under long card backs.
     Widget? actionBar;
     if (!_loaded) {
       content = const SizedBox.shrink();
@@ -1160,20 +1154,18 @@ class _CardReviewViewState extends State<CardReviewView>
         );
       } else {
         final settings = _settings;
-        if (compact) {
-          actionBar = _buildActionBar(
-            context,
-            AnswerFxStage(
-              controller: _fx,
-              child: _buildAction(context, card, settings, compact: true),
-            ),
-          );
-        }
+        actionBar = _buildActionBar(
+          context,
+          AnswerFxStage(
+            controller: _fx,
+            child: _buildAction(context, card, settings, compact: compact),
+          ),
+        );
         content = _buildReview(
           context,
           card,
           compact: compact,
-          showAction: actionBar == null,
+          showAction: false,
         );
       }
     } else if (_cards.isEmpty) {
@@ -1183,15 +1175,13 @@ class _CardReviewViewState extends State<CardReviewView>
     } else {
       final card = _current!;
       final settings = _settings;
-      if (compact) {
-        actionBar = _buildActionBar(
-          context,
-          AnswerFxStage(
-            controller: _fx,
-            child: _buildAction(context, card, settings, compact: true),
-          ),
-        );
-      }
+      actionBar = _buildActionBar(
+        context,
+        AnswerFxStage(
+          controller: _fx,
+          child: _buildAction(context, card, settings, compact: compact),
+        ),
+      );
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1201,7 +1191,7 @@ class _CardReviewViewState extends State<CardReviewView>
             context,
             card,
             compact: compact,
-            showAction: actionBar == null,
+            showAction: false,
           ),
         ],
       );
@@ -1241,8 +1231,9 @@ class _CardReviewViewState extends State<CardReviewView>
     );
   }
 
-  /// Bottom bar for phone layout: hairline top border, page background, and
-  /// the answer action centred within the same 720 max width as the content.
+  /// Pinned bottom bar (all layouts): hairline top border, page background,
+  /// and the answer action centred within the same 720 max width as the
+  /// content.
   Widget _buildActionBar(BuildContext context, Widget action) {
     final lx = LxColors.of(context);
     return DecoratedBox(
@@ -1380,8 +1371,7 @@ class _CardReviewViewState extends State<CardReviewView>
     // Preview only: a word card's marked examples sit under its front as
     // context. Phrase cards are excluded — their front is a cloze question
     // and a full example would give the answer away (it stays on the back).
-    final previewExamples =
-        _preview && card.effectiveKind == 'word'
+    final previewExamples = _preview && card.effectiveKind == 'word'
         ? markedCardExamples(card.back).take(2).toList()
         : const <String>[];
     final bodyPad = compact ? 16.0 : 24.0;
@@ -1744,4 +1734,3 @@ class _Pill extends StatelessWidget {
     );
   }
 }
-

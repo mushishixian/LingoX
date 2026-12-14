@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
@@ -86,6 +88,9 @@ class _GenOptions {
 class _SetItem {
   final TranslationPrompt prompt;
   final TextEditingController ctrl = TextEditingController();
+
+  /// Answer-box focus, so Tab can jump between questions' blanks.
+  final FocusNode focusNode = FocusNode(debugLabel: 'translation-set-item');
   WritingCorrectionResult? result;
   String? gradedText; // raw text that produced [result]
   bool grading = false;
@@ -240,6 +245,9 @@ class _TranslationPageState extends State<TranslationPage> {
   final TextEditingController _userController = TextEditingController();
   final TextEditingController _historySearchCtrl = TextEditingController();
 
+  /// Single-question answer box focus (Tab to the next question refocuses).
+  final FocusNode _userFocus = FocusNode(debugLabel: 'translation-user');
+
   String _selectedLevel = '全部';
   String _direction = 'zh2en';
   int _promptIndex = 0;
@@ -333,6 +341,7 @@ class _TranslationPageState extends State<TranslationPage> {
     _sourceController.dispose();
     _userController.dispose();
     _historySearchCtrl.dispose();
+    _userFocus.dispose();
     if (_set != null) _retireItems(_set!);
     super.dispose();
   }
@@ -343,6 +352,7 @@ class _TranslationPageState extends State<TranslationPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final item in items) {
         item.ctrl.dispose();
+        item.focusNode.dispose();
         item.stream.dispose();
       }
     });
@@ -456,7 +466,11 @@ class _TranslationPageState extends State<TranslationPage> {
     });
   }
 
-  void _newPrompt() {
+  void _newPrompt() => _stepPrompt(1);
+
+  /// Moves [delta] questions through the pool (Tab/Shift+Tab in the answer
+  /// box), wrapping around the ends.
+  void _stepPrompt(int delta) {
     final pool = _filteredPrompts;
     if (pool.isEmpty) return;
     setState(() {
@@ -466,7 +480,7 @@ class _TranslationPageState extends State<TranslationPage> {
         (p) => p.source == _sourceController.text,
       );
       final from = current >= 0 ? current : _promptIndex;
-      _promptIndex = (from + 1) % pool.length;
+      _promptIndex = (from + delta) % pool.length;
       _applyPrompt(pool[_promptIndex]);
     });
   }
@@ -507,6 +521,78 @@ class _TranslationPageState extends State<TranslationPage> {
       }
       _referenceRevealed = false;
     });
+  }
+
+  /// Ctrl/Cmd+Enter in an answer box means "grade now" instead of the
+  /// newline a plain Enter inserts.
+  static bool _isGradeShortcut(KeyDownEvent event) {
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return false;
+    }
+    final keys = HardwareKeyboard.instance;
+    return keys.isControlPressed || keys.isMetaPressed;
+  }
+
+  /// Single-question answer box keys: Ctrl+Enter starts AI 批改， Tab jumps
+  /// to the next question's blank (Shift+Tab back), plain Enter stays a
+  /// newline. During IME composition Enter commits instead.
+  KeyEventResult _handleEditorKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (_isGradeShortcut(event)) {
+      if (_userController.value.composing.isValid) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(_requestCorrection());
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      // Tabbing away mid-correction would orphan the in-flight result.
+      if (_correcting) return KeyEventResult.handled;
+      final backward = HardwareKeyboard.instance.isShiftPressed;
+      _stepPrompt(backward ? -1 : 1);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _userFocus.requestFocus();
+      });
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// 题组 answer box keys: Ctrl+Enter grades the set （全部批改）, Tab moves
+  /// focus to the next question's blank (Shift+Tab back), wrapping around.
+  KeyEventResult _handleSetItemKey(int index, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final set = _set;
+    if (set == null || index < 0 || index >= set.length) {
+      return KeyEventResult.ignored;
+    }
+    if (_isGradeShortcut(event)) {
+      if (set[index].ctrl.value.composing.isValid) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(_gradeAll());
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.tab) {
+      final backward = HardwareKeyboard.instance.isShiftPressed;
+      final next = (index + (backward ? -1 : 1)) % set.length;
+      final target = set[next];
+      target.focusNode.requestFocus();
+      final targetContext = target.focusNode.context;
+      if (targetContext != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            targetContext,
+            alignment: 0.15,
+            duration: const Duration(milliseconds: 200),
+          ),
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   Future<void> _requestCorrection() async {
@@ -1352,16 +1438,22 @@ class _TranslationPageState extends State<TranslationPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const LxSectionTitle('你的译文'),
-          FTextField.multiline(
-            control: FTextFieldControl.managed(
-              controller: _userController,
-              onChange: (_) => setState(() {}),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _handleEditorKey,
+            child: FTextField.multiline(
+              control: FTextFieldControl.managed(
+                controller: _userController,
+                onChange: (_) => setState(() {}),
+              ),
+              focusNode: _userFocus,
+              minLines: 6,
+              maxLines: 10,
+              hint: _direction == 'zh2en'
+                  ? '在这里输入你的英文译文（Ctrl+Enter 批改，Tab 下一题）...'
+                  : '在这里输入你的中文译文（Ctrl+Enter 批改，Tab 下一题）...',
             ),
-            minLines: 6,
-            maxLines: 10,
-            hint: _direction == 'zh2en'
-                ? '在这里输入你的英文译文，然后点击「AI 批改」...'
-                : '在这里输入你的中文译文，然后点击「AI 批改」...',
           ),
           const SizedBox(height: 10),
           if (compact) ...[
@@ -1672,14 +1764,22 @@ class _TranslationPageState extends State<TranslationPage> {
           const SizedBox(height: 10),
           LxSelectable(child: _buildPromptBlock(context, lx, prompt.source)),
           const SizedBox(height: 10),
-          FTextField.multiline(
-            control: FTextFieldControl.managed(
-              controller: item.ctrl,
-              onChange: (_) => setState(() {}),
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: (node, event) => _handleSetItemKey(index, event),
+            child: FTextField.multiline(
+              control: FTextFieldControl.managed(
+                controller: item.ctrl,
+                onChange: (_) => setState(() {}),
+              ),
+              focusNode: item.focusNode,
+              minLines: 3,
+              maxLines: 8,
+              hint: prompt.direction == 'zh2en'
+                  ? '输入英文译文…（Tab 下一题）'
+                  : '输入中文译文…（Tab 下一题）',
             ),
-            minLines: 3,
-            maxLines: 8,
-            hint: prompt.direction == 'zh2en' ? '输入英文译文…' : '输入中文译文…',
           ),
           if (showReference) ...[
             const SizedBox(height: 10),
@@ -2739,7 +2839,12 @@ class _StreamingFeedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final lx = LxColors.of(context);
-    final body = _ts(context, size: 14, color: lx.text, weight: FontWeight.w400);
+    final body = _ts(
+      context,
+      size: 14,
+      color: lx.text,
+      weight: FontWeight.w400,
+    );
     if (text.isEmpty && items.isEmpty) {
       return Row(
         children: [
@@ -2808,7 +2913,12 @@ class _StreamedIssuePreview extends StatelessWidget {
         children: [
           Text(
             [original, if (suggestion.isNotEmpty) '→ $suggestion'].join('  '),
-            style: _ts(context, size: 14, color: lx.text, weight: FontWeight.w600),
+            style: _ts(
+              context,
+              size: 14,
+              color: lx.text,
+              weight: FontWeight.w600,
+            ),
           ),
           if (explanation.isNotEmpty) ...[
             const SizedBox(height: 4),

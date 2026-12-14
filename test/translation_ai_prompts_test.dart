@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lingox/app/app.dart';
@@ -127,6 +129,19 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await _settle(tester);
 }
 
+Finder _setField(int index) => find.descendant(
+  of: find.byKey(ValueKey('set-item-$index')),
+  matching: find.byType(EditableText),
+);
+
+/// Sends Ctrl+Enter (the grade shortcut) with Control held down.
+Future<void> _ctrlEnter(WidgetTester tester) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await _settle(tester);
+}
+
 Future<void> _typeInto(WidgetTester tester, int index, String text) async {
   final field = find.descendant(
     of: find.byKey(ValueKey('set-item-$index')),
@@ -223,6 +238,92 @@ void main() {
             (await controller.repository.listTranslationRecords()).length,
             2,
           );
+          expect(tester.takeException(), isNull);
+        }, () => MockClient(ai.handle));
+      });
+
+      testWidgets('Ctrl+Enter corrects; Tab jumps to the next question', (
+        tester,
+      ) async {
+        final ai = _FakeAi();
+        await http.runWithClient(() async {
+          final controller = await _pump(tester, size);
+
+          final editorField = find.ancestor(
+            of: find.textContaining('在这里输入你的英文译文'),
+            matching: find.byType(FTextField),
+          );
+          final editor = find.descendant(
+            of: editorField,
+            matching: find.byType(EditableText),
+          );
+          await tester.ensureVisible(editor);
+          await tester.enterText(editor, 'I go to school yesterday.');
+          await _settle(tester);
+
+          // Ctrl+Enter goes straight to AI correction. (Plain Enter is
+          // left to the editor as a newline — only the shortcut keys are
+          // intercepted, and widget tests cannot simulate IME newline
+          // insertion via sendKeyEvent.)
+          await _ctrlEnter(tester);
+          expect(ai.correctRequests, hasLength(1));
+          expect(
+            (await controller.repository.listTranslationRecords()).length,
+            1,
+          );
+
+          // Tab moves to the next question with its blank focused.
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await _settle(tester);
+          // (The first prompt's text may still appear in the history list
+          // on desktop; the prompt block itself has moved on.)
+          expect(find.text('请详细说明一下你们是如何精简这个工作流程的。'), findsOneWidget);
+          final nextEditor = find.descendant(
+            of: editorField,
+            matching: find.byType(EditableText),
+          );
+          expect(tester.widget<EditableText>(nextEditor).controller.text, '');
+          expect(
+            tester.widget<EditableText>(nextEditor).focusNode.hasFocus,
+            isTrue,
+          );
+          expect(tester.takeException(), isNull);
+        }, () => MockClient(ai.handle));
+      });
+
+      testWidgets('题组 Tab jumps between blanks; Ctrl+Enter grades all', (
+        tester,
+      ) async {
+        final ai = _FakeAi();
+        await http.runWithClient(() async {
+          await _pump(tester, size);
+          await _generate(tester, size);
+
+          await _typeInto(tester, 0, 'I go to the meeting yesterday.');
+          await _typeInto(tester, 1, 'We go to the restaurant for roast duck.');
+
+          // Focus sits in question 2's box after typing. Tab -> question 3.
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await _settle(tester);
+          expect(
+            tester.widget<EditableText>(_setField(2)).focusNode.hasFocus,
+            isTrue,
+          );
+
+          // Shift+Tab -> back to question 2.
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await _settle(tester);
+          expect(
+            tester.widget<EditableText>(_setField(1)).focusNode.hasFocus,
+            isTrue,
+          );
+
+          // Ctrl+Enter grades the answered questions.
+          await _ctrlEnter(tester);
+          expect(ai.correctRequests, hasLength(2));
+          expect(find.text('已批改 2 题 · 共 2 个问题'), findsOneWidget);
           expect(tester.takeException(), isNull);
         }, () => MockClient(ai.handle));
       });
