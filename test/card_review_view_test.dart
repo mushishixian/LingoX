@@ -47,6 +47,7 @@ class _FakeAiClient extends AiClient {
     String? meaningZhHint,
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
+    bool exampleMustContainWord = false,
   }) async => {
     'phonetic': 'tʃɒŋˈsɑːm',
     'senses': [

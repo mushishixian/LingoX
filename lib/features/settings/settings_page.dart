@@ -2139,6 +2139,270 @@ class _SettingsPageState extends State<SettingsPage> {
     ];
   }
 
+  /// One AI助记 preset row in 设置 → 卡片设置： tapping the text activates
+  /// the preset (saved immediately, synced); custom presets also get
+  /// edit/delete icon buttons. The built-in default is not editable.
+  Widget _mnemonicPresetRow(
+    BuildContext context,
+    AppSettings settings,
+    AiMnemonicPromptPreset preset,
+  ) {
+    final lx = LxColors.of(context);
+    final isActive = preset.id == settings.aiMnemonicActivePromptId;
+    final isCustom = preset.id != kDefaultAiMnemonicPromptPreset.id;
+
+    Widget iconButton(IconData icon, Color color, VoidCallback onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(child: Icon(icon, size: 18, color: color)),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+      decoration: BoxDecoration(
+        color: lx.surface,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+        border: Border.all(color: isActive ? lx.accent : lx.border),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                if (isActive) return;
+                _saveSettings(
+                  settings.copyWith(aiMnemonicActivePromptId: preset.id),
+                  showToast: false,
+                );
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          preset.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _ts(
+                            context,
+                            size: 15,
+                            weight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (isActive) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: lx.accentSoft,
+                            borderRadius: BorderRadius.circular(LxRadius.md),
+                          ),
+                          child: Text(
+                            '使用中',
+                            style: _ts(context, size: 12, color: lx.accent),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    preset.prompt.trim().isEmpty
+                        ? '（空提示词）'
+                        : preset.prompt.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _ts(context, size: 13, color: lx.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (isCustom) ...[
+            iconButton(FIcons.pencil, lx.textMuted, () =>
+                _editAiMnemonicPreset(preset: preset)),
+            iconButton(FIcons.trash2, lx.danger, () =>
+                _deleteAiMnemonicPreset(context, preset)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// Add/edit one custom AI助记 prompt preset in a sheet. A blank name
+  /// becomes 「自定义 N」; a blank prompt is rejected with a toast.
+  Future<void> _editAiMnemonicPreset({AiMnemonicPromptPreset? preset}) async {
+    final nameCtrl = TextEditingController(text: preset?.name ?? '');
+    final promptCtrl = TextEditingController(text: preset?.prompt ?? '');
+    try {
+      final saved = await showLxSheet<bool>(
+        context,
+        title: preset == null ? '添加 AI 助记提示' : '编辑 AI 助记提示',
+        builder: (sheetContext) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FTextField(
+              control: FTextFieldControl.managed(controller: nameCtrl),
+              label: const Text('名称'),
+              hint: '自定义 1',
+            ),
+            const SizedBox(height: 12),
+            FTextField(
+              control: FTextFieldControl.managed(controller: promptCtrl),
+              label: const Text('提示词'),
+              hint: '写给 AI 的助记策略，例如：只用谐音编口诀…',
+              minLines: 4,
+              maxLines: 8,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '提示词替换现有的策略部分；JSON 输出格式固定不变。',
+              style: _ts(sheetContext, size: 13, color: LxColors.of(sheetContext).textMuted),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                FButton(
+                  variant: FButtonVariant.outline,
+                  onPress: () => Navigator.of(sheetContext).pop(false),
+                  child: const Text('取消'),
+                ),
+                const SizedBox(width: 8),
+                FButton(
+                  onPress: () {
+                    if (promptCtrl.text.trim().isEmpty) {
+                      showFToast(
+                        context: sheetContext,
+                        title: const Text('提示词不能为空'),
+                      );
+                      return;
+                    }
+                    Navigator.of(sheetContext).pop(true);
+                  },
+                  child: const Text('保存'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      if (saved != true || !mounted) return;
+      final current = widget.controller.settings;
+      final prompt = promptCtrl.text.trim();
+      final name = nameCtrl.text.trim().isEmpty
+          ? '自定义 ${current.aiMnemonicCustomPrompts.length + 1}'
+          : nameCtrl.text.trim();
+      if (preset == null) {
+        if (current.aiMnemonicCustomPrompts.length >=
+            kMaxAiMnemonicCustomPrompts) {
+          return;
+        }
+        final created = AiMnemonicPromptPreset(
+          id: 'custom_${DateTime.now().microsecondsSinceEpoch}',
+          name: name,
+          prompt: prompt,
+        );
+        await _saveSettings(
+          current.copyWith(
+            aiMnemonicCustomPrompts: [
+              ...current.aiMnemonicCustomPrompts,
+              created,
+            ],
+          ),
+          showToast: false,
+        );
+      } else {
+        await _saveSettings(
+          current.copyWith(
+            aiMnemonicCustomPrompts: [
+              for (final p in current.aiMnemonicCustomPrompts)
+                if (p.id == preset.id)
+                  p.copyWith(name: name, prompt: prompt)
+                else
+                  p,
+            ],
+          ),
+          showToast: false,
+        );
+      }
+    } finally {
+      nameCtrl.dispose();
+      promptCtrl.dispose();
+    }
+  }
+
+  /// Deletes a custom AI助记 preset after confirmation; deleting the
+  /// active preset falls back to the built-in default.
+  Future<void> _deleteAiMnemonicPreset(
+    BuildContext context,
+    AiMnemonicPromptPreset preset,
+  ) async {
+    final confirmed = await showLxSheet<bool>(
+      context,
+      title: '删除自定义提示？',
+      builder: (sheetContext) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '确定删除「${preset.name}」吗？删除后无法恢复。',
+            style: _ts(
+              sheetContext,
+              size: 14,
+              color: LxColors.of(sheetContext).text,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              FButton(
+                variant: FButtonVariant.outline,
+                onPress: () => Navigator.of(sheetContext).pop(false),
+                child: const Text('取消'),
+              ),
+              const SizedBox(width: 8),
+              FButton(
+                onPress: () => Navigator.of(sheetContext).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final current = widget.controller.settings;
+    await _saveSettings(
+      current.copyWith(
+        aiMnemonicCustomPrompts: [
+          for (final p in current.aiMnemonicCustomPrompts)
+            if (p.id != preset.id) p,
+        ],
+        aiMnemonicActivePromptId:
+            current.aiMnemonicActivePromptId == preset.id
+            ? kDefaultAiMnemonicPromptPreset.id
+            : current.aiMnemonicActivePromptId,
+      ),
+      showToast: false,
+    );
+  }
+
   /// 卡片设置： the word-detail block order. Each move saves immediately
   /// (synced), so the detail pages pick the new order up on next display.
   List<Widget> _cardSettingsCards(BuildContext context) {
@@ -2184,6 +2448,40 @@ class _SettingsPageState extends State<SettingsPage> {
               settings.copyWith(autoAiMnemonic: v),
               showToast: false,
             ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: 'AI 助记提示',
+        description: 'AI 助记按当前选中的提示预设生成（自动生成也一样）。'
+            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底），不可编辑；'
+            '自定义预设最多 $kMaxAiMnemonicCustomPrompts 个。'
+            '在复习页长按（桌面右键）AI 助记按钮可切换预设，点下方任意一项即可设为当前预设，'
+            '配置与切换都会同步到其他设备。',
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, preset) in settings.aiMnemonicPrompts.indexed) ...[
+                _mnemonicPresetRow(context, settings, preset),
+                if (index < settings.aiMnemonicPrompts.length - 1)
+                  const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 12),
+              FButton(
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.plus, size: 15),
+                onPress:
+                    settings.aiMnemonicCustomPrompts.length >=
+                        kMaxAiMnemonicCustomPrompts
+                    ? null
+                    : () => _editAiMnemonicPreset(),
+                child: Text(
+                  '添加自定义提示（${settings.aiMnemonicCustomPrompts.length}/$kMaxAiMnemonicCustomPrompts）',
+                ),
+              ),
+            ],
           ),
         ],
       ),

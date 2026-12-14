@@ -34,29 +34,83 @@ enum MaiMemoPracticeMode {
 /// Blanks the [target] word out of an example sentence for a spelling clue,
 /// or returns null when the sentence does not use [target] at all (such an
 /// example would not clue the spelling, and showing it unblanked would leak
-/// the answer). An exact (case-insensitive) match wins; otherwise an
-/// inflected form sharing the target as a prefix (abandoned/abandons for
-/// abandon) is blanked instead.
-String? blankedSpellingExample(String en, String target) {
+/// the answer). An exact (case-insensitive) match wins; otherwise inflected
+/// forms are tried, in order:
+///
+/// * [alternateForms] (the dictionary entry's lemma and inflected forms,
+///   e.g. `went` for `go`) — exact first, then stem-prefix;
+/// * a form sharing the target as a prefix (abandoned/abandons for abandon);
+/// * stem-changing inflections of the target's first word: e-drop before
+///   -ing/-ed (smuggle → smuggling) and consonant+y → i (exemplify →
+///   exemplifies/exemplified, try → tried).
+String? blankedSpellingExample(
+  String en,
+  String target, {
+  List<String> alternateForms = const [],
+}) {
   final word = target.trim();
   final sentence = en.trim();
   if (word.isEmpty || sentence.isEmpty) return null;
-  final exact = RegExp(
+
+  RegExp exactOf(String form) => RegExp(
     r'\b'
-    '${word.split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+')}'
+    '${form.split(RegExp(r'\s+')).map(RegExp.escape).join(r'\s+')}'
     r'\b',
     caseSensitive: false,
   );
-  if (exact.hasMatch(sentence)) {
-    return sentence.replaceAll(exact, '______');
+  RegExp stemOf(String form) {
+    final first = form.split(RegExp(r'\s+')).first;
+    return RegExp(
+      r'\b' + RegExp.escape(first) + r"[\w'’\-]*",
+      caseSensitive: false,
+    );
   }
-  final first = word.split(RegExp(r'\s+')).first;
-  final stem = RegExp(
-    r'\b' + RegExp.escape(first) + r"[\w'’\-]*",
-    caseSensitive: false,
-  );
-  if (stem.hasMatch(sentence)) {
-    return sentence.replaceAll(stem, '______');
+
+  final forms = <String>[
+    word,
+    for (final f in alternateForms)
+      if (f.trim().isNotEmpty &&
+          f.trim().toLowerCase() != word.toLowerCase())
+        f.trim(),
+  ];
+  for (final form in forms) {
+    final exact = exactOf(form);
+    if (exact.hasMatch(sentence)) {
+      return sentence.replaceAll(exact, '______');
+    }
+  }
+  for (final form in forms) {
+    final stem = stemOf(form);
+    if (stem.hasMatch(sentence)) {
+      return sentence.replaceAll(stem, '______');
+    }
+  }
+
+  // Stem-changing inflections of the target's first word. The suffix is
+  // required, so a shorter unrelated token sharing the stem (the pronoun
+  // "us" for "use") never matches.
+  final first = word.split(RegExp(r'\s+')).first.toLowerCase();
+  final variants = <RegExp>[
+    if (first.length > 2 && first.endsWith('e'))
+      RegExp(
+        r'\b' + RegExp.escape(first.substring(0, first.length - 1)) +
+            r'(?:ing|ed)\b',
+        caseSensitive: false,
+      ),
+    if (first.length > 2 &&
+        first.endsWith('y') &&
+        !'aeiou'.contains(first[first.length - 2]))
+      RegExp(
+        r'\b' +
+            RegExp.escape('${first.substring(0, first.length - 1)}i') +
+            r'(?:es|ed|er|est)\b',
+        caseSensitive: false,
+      ),
+  ];
+  for (final variant in variants) {
+    if (variant.hasMatch(sentence)) {
+      return sentence.replaceAll(variant, '______');
+    }
   }
   return null;
 }

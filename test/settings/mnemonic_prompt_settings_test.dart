@@ -1,0 +1,196 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_client.dart';
+
+AppSettings _configured({AppSettings? base}) =>
+    (base ?? const AppSettings()).copyWith(
+      aiBaseUrl: 'https://ai.example.com/v1',
+      aiApiKey: 'test-key',
+      aiModel: 'test-model',
+    );
+
+http.Response _chatResponse(String content) => http.Response(
+  jsonEncode({
+    'choices': [
+      {
+        'message': {'role': 'assistant', 'content': content},
+      },
+    ],
+  }),
+  200,
+  headers: {'content-type': 'application/json; charset=utf-8'},
+);
+
+const _custom = AiMnemonicPromptPreset(
+  id: 'custom_1',
+  name: '谐音优先',
+  prompt: '只用中文谐音编口诀，口诀要押韵。',
+);
+
+void main() {
+  group('AppSettings AI mnemonic prompt presets', () {
+    test('default settings expose only the built-in preset', () {
+      const settings = AppSettings();
+      expect(settings.aiMnemonicPrompts, [
+        kDefaultAiMnemonicPromptPreset,
+      ]);
+      expect(settings.activeAiMnemonicPrompt, kDefaultAiMnemonicPromptPreset);
+      expect(settings.aiMnemonicActivePromptId, 'default');
+    });
+
+    test('custom presets follow the default and resolve when active', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicCustomPrompts: const [_custom],
+        aiMnemonicActivePromptId: 'custom_1',
+      );
+      expect(settings.aiMnemonicPrompts.map((p) => p.id), [
+        'default',
+        'custom_1',
+      ]);
+      expect(settings.activeAiMnemonicPrompt, _custom);
+    });
+
+    test('unknown active id falls back to the built-in default', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicCustomPrompts: const [_custom],
+        aiMnemonicActivePromptId: 'custom_gone',
+      );
+      expect(settings.activeAiMnemonicPrompt, kDefaultAiMnemonicPromptPreset);
+    });
+
+    test('getter caps custom presets at the maximum', () {
+      final many = [
+        for (var i = 0; i < kMaxAiMnemonicCustomPrompts + 2; i++)
+          AiMnemonicPromptPreset(
+            id: 'custom_$i',
+            name: 'c$i',
+            prompt: 'p$i',
+          ),
+      ];
+      final settings = const AppSettings().copyWith(
+        aiMnemonicCustomPrompts: many,
+      );
+      expect(settings.aiMnemonicPrompts, hasLength(1 + kMaxAiMnemonicCustomPrompts));
+    });
+
+    test('toJson/fromJson round trip keeps presets and active id', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicCustomPrompts: const [_custom],
+        aiMnemonicActivePromptId: 'custom_1',
+      );
+      final back = AppSettings.fromJson(
+        jsonDecode(jsonEncode(settings.toJson())) as Map<String, dynamic>,
+      );
+      expect(back.aiMnemonicCustomPrompts.single.id, 'custom_1');
+      expect(back.aiMnemonicCustomPrompts.single.name, '谐音优先');
+      expect(back.aiMnemonicCustomPrompts.single.prompt, '只用中文谐音编口诀，口诀要押韵。');
+      expect(back.aiMnemonicActivePromptId, 'custom_1');
+      expect(back.activeAiMnemonicPrompt, _custom);
+    });
+
+    test('toSyncJson includes both fields and merge restores them', () {
+      final settings = const AppSettings().copyWith(
+        aiMnemonicCustomPrompts: const [_custom],
+        aiMnemonicActivePromptId: 'custom_1',
+      );
+      final sync = settings.toSyncJson();
+      expect(sync['aiMnemonicCustomPrompts'], [_custom.toJson()]);
+      expect(sync['aiMnemonicActivePromptId'], 'custom_1');
+
+      final merged = const AppSettings().mergeFromSyncJson(
+        jsonDecode(jsonEncode(sync)) as Map<String, dynamic>,
+      );
+      expect(merged.aiMnemonicCustomPrompts.single, _custom);
+      expect(merged.activeAiMnemonicPrompt, _custom);
+    });
+  });
+
+  group('AiClient.generateMnemonic preset prompt', () {
+    late List<http.Request> requests;
+
+    T withClient<T>(
+      http.Response Function(http.Request) handler,
+      T Function() body,
+    ) {
+      return http.runWithClient(body, () {
+        return MockClient((req) async {
+          requests.add(req);
+          return handler(req);
+        });
+      });
+    }
+
+    setUp(() => requests = []);
+
+    final reply = jsonEncode({
+      'mnemonic': '【谐音】测试口诀',
+      'example_en': 'I will abandon the plan.',
+      'example_zh': '我会放弃这个计划。',
+    });
+
+    String systemOf() {
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      final messages = body['messages'] as List;
+      return messages[0]['content'] as String;
+    }
+
+    test('default preset keeps the built-in strategy', () async {
+      final result = await withClient(
+        (_) => _chatResponse(reply),
+        () => AiClient().generateMnemonic(
+          settings: _configured(),
+          word: 'abandon',
+          meaningZh: '放弃',
+        ),
+      );
+      expect(result.mnemonic, '【谐音】测试口诀');
+      final system = systemOf();
+      expect(system, contains(kDefaultAiMnemonicPromptPreset.prompt));
+      expect(system, contains('只返回一个 JSON 对象'));
+    });
+
+    test('active custom preset replaces the strategy section', () async {
+      await withClient(
+        (_) => _chatResponse(reply),
+        () => AiClient().generateMnemonic(
+          settings: _configured(
+            base: const AppSettings().copyWith(
+              aiMnemonicCustomPrompts: const [_custom],
+              aiMnemonicActivePromptId: 'custom_1',
+            ),
+          ),
+          word: 'abandon',
+          meaningZh: '放弃',
+        ),
+      );
+      final system = systemOf();
+      expect(system, contains('只用中文谐音编口诀，口诀要押韵。'));
+      expect(system, isNot(contains('策略优先级（从高到低选一条')));
+      // The fixed JSON contract stays in front of the strategy.
+      expect(system, contains('只返回一个 JSON 对象'));
+    });
+
+    test('empty custom prompt falls back to the built-in strategy', () async {
+      await withClient(
+        (_) => _chatResponse(reply),
+        () => AiClient().generateMnemonic(
+          settings: _configured(
+            base: const AppSettings().copyWith(
+              aiMnemonicCustomPrompts: const [
+                AiMnemonicPromptPreset(id: 'custom_1', name: '空', prompt: '  '),
+              ],
+              aiMnemonicActivePromptId: 'custom_1',
+            ),
+          ),
+          word: 'abandon',
+          meaningZh: '放弃',
+        ),
+      );
+      expect(systemOf(), contains(kDefaultAiMnemonicPromptPreset.prompt));
+    });
+  });
+}

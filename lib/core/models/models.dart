@@ -681,6 +681,82 @@ class AiQueryMode {
   );
 }
 
+/// A user-selectable AI助记 generation prompt. The built-in default preset
+/// ([kDefaultAiMnemonicPromptPreset]) carries the original strategy;
+/// custom presets (at most [kMaxAiMnemonicCustomPrompts]) are configured in
+/// 设置 → 卡片设置 → AI 助记提示 and selected by long-pressing the AI助记
+/// button. A preset's [prompt] replaces only the strategy section of the
+/// mnemonic system prompt; the JSON output contract in
+/// `AiClient.generateMnemonic` stays fixed.
+class AiMnemonicPromptPreset {
+  /// 'default' for the built-in preset; custom: `custom_<micros>`.
+  final String id;
+  final String name;
+  final String prompt;
+
+  const AiMnemonicPromptPreset({
+    required this.id,
+    required this.name,
+    required this.prompt,
+  });
+
+  AiMnemonicPromptPreset copyWith({
+    String? id,
+    String? name,
+    String? prompt,
+  }) => AiMnemonicPromptPreset(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    prompt: prompt ?? this.prompt,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AiMnemonicPromptPreset &&
+      other.id == id &&
+      other.name == name &&
+      other.prompt == prompt;
+
+  @override
+  int get hashCode => Object.hash(id, name, prompt);
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'prompt': prompt,
+  };
+
+  factory AiMnemonicPromptPreset.fromJson(Map<String, dynamic> m) =>
+      AiMnemonicPromptPreset(
+        id: m['id'] as String? ?? '',
+        name: m['name'] as String? ?? '',
+        prompt: m['prompt'] as String? ?? '',
+      );
+}
+
+/// Maximum number of user-defined AI助记 prompt presets.
+const int kMaxAiMnemonicCustomPrompts = 3;
+
+/// The shipped AI助记 strategy: confusable-sentence hook first, then
+/// root/scene association, homophone only as the last fallback.
+const AiMnemonicPromptPreset kDefaultAiMnemonicPromptPreset =
+    AiMnemonicPromptPreset(
+      id: 'default',
+      name: '默认',
+      prompt:
+          '策略优先级（从高到低选一条，不要混用）：\n'
+          '1. 易混词组句（优先，必须先尝试）：先自行找出与目标词/词组最容易混淆的一个真实词或短语'
+          '（拼写相近、发音相近或词义相近均可）——用户消息给出「已知易混词」时优先从中选，'
+          '没给出时就用你熟知的常用易混词，不要因为没给出清单就跳过这条策略；'
+          '只有当你确实找不到任何真实易混词时，才进入策略2。不要编造不存在的词。'
+          '选定易混词后，把目标词与易混词放进同一个句子里，用语境对比各自含义，让句子本身帮学习者区分'
+          '（如一句话里同时出现本词和易混词、含义对照鲜明），mnemonic 写清这句和区别。能成立时必须选这条。\n'
+          '2. 词根词缀拆解或具体场景联想：拆词根/前缀/后缀讲组合，或把词义编进具体生活画面、故事。\n'
+          '3. 谐音法：只是最后兜底。仅当既没有可用易混词组句、也没有词根或场景关联时，才用中文谐音编口诀。'
+          '不要默认用谐音。\n'
+          'mnemonic 开头用【】标注所用策略：【易混词组句】【词根拆解】【场景联想】【谐音】，谐音仅在兜底时标注。',
+    );
+
 /// Built-in AI query types. The AI chooses one per question; `hint` is the
 /// 适用场景 it routes by. Users can override each prompt via
 /// `AppSettings.aiQueryPromptOverrides`.
@@ -1035,6 +1111,14 @@ final String grammarQuizKind;
   /// is revealed and no mnemonic exists yet (manual edits never auto-
   /// overwritten).
   final bool autoAiMnemonic;
+  /// Synced: user-defined AI助记 prompt presets (at most
+  /// [kMaxAiMnemonicCustomPrompts]); the built-in default preset always
+  /// comes first. Configured in 设置 → 卡片设置 → AI 助记提示.
+  final List<AiMnemonicPromptPreset> aiMnemonicCustomPrompts;
+  /// Synced: id of the active AI助记 preset ('default' = built-in);
+  /// switched by long-pressing the AI助记 button (see
+  /// [activeAiMnemonicPrompt]).
+  final String aiMnemonicActivePromptId;
   /// Device-local: check for app updates on startup (at most every 12 h).
   final bool autoCheckUpdates;
   /// Device-local: ISO time of the last automatic update check; '' = never.
@@ -1155,6 +1239,8 @@ this.grammarQuizKind = 'auto',
     this.ttsAutoPlayReview = false,
     this.autoAiEnrich = false,
     this.autoAiMnemonic = false,
+    this.aiMnemonicCustomPrompts = const <AiMnemonicPromptPreset>[],
+    this.aiMnemonicActivePromptId = 'default',
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
     this.wordDetailOrder = const <String>[],
@@ -1173,6 +1259,23 @@ this.grammarQuizKind = 'auto',
       for (final mode in kBuiltInAiQueryModes) withOverride(mode),
       ...aiQueryCustomModes,
     ];
+  }
+
+  /// All AI助记 presets: the built-in default first, then the custom ones
+  /// (capped at [kMaxAiMnemonicCustomPrompts] even if synced data has more).
+  List<AiMnemonicPromptPreset> get aiMnemonicPrompts => [
+    kDefaultAiMnemonicPromptPreset,
+    ...aiMnemonicCustomPrompts.take(kMaxAiMnemonicCustomPrompts),
+  ];
+
+  /// The preset new AI助记 generations use; falls back to the built-in
+  /// default when the active id is unknown (e.g. the preset was deleted
+  /// on another device).
+  AiMnemonicPromptPreset get activeAiMnemonicPrompt {
+    for (final p in aiMnemonicPrompts) {
+      if (p.id == aiMnemonicActivePromptId) return p;
+    }
+    return kDefaultAiMnemonicPromptPreset;
   }
 
   AiProfile get activeProfile {
@@ -1293,6 +1396,8 @@ String? grammarQuizKind,
     bool? ttsAutoPlayReview,
     bool? autoAiEnrich,
     bool? autoAiMnemonic,
+    List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
+    String? aiMnemonicActivePromptId,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
     List<String>? wordDetailOrder,
@@ -1398,6 +1503,10 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     ttsAutoPlayReview: ttsAutoPlayReview ?? this.ttsAutoPlayReview,
     autoAiEnrich: autoAiEnrich ?? this.autoAiEnrich,
     autoAiMnemonic: autoAiMnemonic ?? this.autoAiMnemonic,
+    aiMnemonicCustomPrompts:
+        aiMnemonicCustomPrompts ?? this.aiMnemonicCustomPrompts,
+    aiMnemonicActivePromptId:
+        aiMnemonicActivePromptId ?? this.aiMnemonicActivePromptId,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
     wordDetailOrder: wordDetailOrder ?? this.wordDetailOrder,
@@ -1438,6 +1547,10 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAutoPlayReview': ttsAutoPlayReview,
     'autoAiEnrich': autoAiEnrich,
     'autoAiMnemonic': autoAiMnemonic,
+    'aiMnemonicCustomPrompts': [
+      for (final p in aiMnemonicCustomPrompts) p.toJson(),
+    ],
+    'aiMnemonicActivePromptId': aiMnemonicActivePromptId,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
     'wordDetailOrder': wordDetailOrder,
@@ -1587,6 +1700,10 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'ttsAutoPlayReview': ttsAutoPlayReview,
     'autoAiEnrich': autoAiEnrich,
     'autoAiMnemonic': autoAiMnemonic,
+    'aiMnemonicCustomPrompts': [
+      for (final p in aiMnemonicCustomPrompts) p.toJson(),
+    ],
+    'aiMnemonicActivePromptId': aiMnemonicActivePromptId,
     'wordDetailOrder': wordDetailOrder,
     'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
   };
@@ -1842,6 +1959,12 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
         for (final e in (m['aiQueryCustomModes'] as List? ?? const []))
           if (e is Map<String, dynamic>) AiQueryMode.fromJson(e),
       ],
+      aiMnemonicCustomPrompts: [
+        for (final e in (m['aiMnemonicCustomPrompts'] as List? ?? const []))
+          if (e is Map<String, dynamic>) AiMnemonicPromptPreset.fromJson(e),
+      ],
+      aiMnemonicActivePromptId:
+          m['aiMnemonicActivePromptId'] as String? ?? 'default',
       wordDetailOrder:
           (m['wordDetailOrder'] as List?)?.map((e) => e.toString()).toList() ??
           const <String>[],

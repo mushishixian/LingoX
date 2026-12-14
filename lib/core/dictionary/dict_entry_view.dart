@@ -8,6 +8,7 @@ import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/dictionary/word_detail_blocks.dart';
 import 'package:lingox/core/dictionary/word_resources.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -86,13 +87,16 @@ String dictCardBack(DictLookup lookup) => buildWordCardDraft(
 /// [onAiEnrich]/[onAiMnemonic] show the AI完善/AI助记 buttons when given
 /// (callers that own an AI client and the repository); [aiBusyKinds] marks
 /// which ones are running ('enrich' and/or 'mnemonic'). [isSticking] marks a
-/// 墨墨顽固词 with a pill.
+/// 墨墨顽固词 with a pill. [onAiMnemonicLongPress] enables long-press (and
+/// desktop right-click) on the AI助记 button to pick a different mnemonic
+/// prompt preset; callers that own the settings pass it.
 class DictEntryView extends StatelessWidget {
   final DictLookup lookup;
   final bool compact;
   final AiWordInfo? aiInfo;
   final Future<void> Function()? onAiEnrich;
   final Future<void> Function()? onAiMnemonic;
+  final VoidCallback? onAiMnemonicLongPress;
   final Set<String> aiBusyKinds;
   final bool isSticking;
 
@@ -124,6 +128,7 @@ class DictEntryView extends StatelessWidget {
     this.aiInfo,
     this.onAiEnrich,
     this.onAiMnemonic,
+    this.onAiMnemonicLongPress,
     this.aiBusyKinds = const {},
     this.isSticking = false,
     this.detailOrder,
@@ -601,6 +606,7 @@ class DictEntryView extends StatelessWidget {
           AiWordActionRow(
             onEnrich: onAiEnrich,
             onMnemonic: onAiMnemonic,
+            onMnemonicLongPress: onAiMnemonicLongPress,
             busyKinds: aiBusyKinds,
           ),
         ],
@@ -1034,9 +1040,14 @@ Map<String, List<Widget>> buildAiWordInfoExtraItems(
 /// [busyKinds] ('enrich' and/or 'mnemonic') spins and disables only its own
 /// button, so the two generation kinds can run side by side. [compact]
 /// makes the row shorter (34px, smaller label) for pinned bottom bars.
+///
+/// Long-pressing (touch) or right-clicking (desktop) the AI助记 button
+/// calls [onMnemonicLongPress] so the caller can offer the mnemonic
+/// prompt-preset picker; a plain tap still generates with the active preset.
 class AiWordActionRow extends StatelessWidget {
   final Future<void> Function()? onEnrich;
   final Future<void> Function()? onMnemonic;
+  final VoidCallback? onMnemonicLongPress;
   final Set<String> busyKinds;
   final bool compact;
 
@@ -1044,6 +1055,7 @@ class AiWordActionRow extends StatelessWidget {
     super.key,
     this.onEnrich,
     this.onMnemonic,
+    this.onMnemonicLongPress,
     this.busyKinds = const {},
     this.compact = false,
   });
@@ -1063,9 +1075,18 @@ class AiWordActionRow extends StatelessWidget {
       );
       // Compact uses the button's own small-size height; forcing a tight
       // fixed height clips the label. Full size keeps the 40px row.
-      return Expanded(
-        child: compact ? fbutton : SizedBox(height: 40, child: fbutton),
-      );
+      final sized = compact ? fbutton : SizedBox(height: 40, child: fbutton);
+      if (kind == 'mnemonic' && onMnemonicLongPress != null) {
+        return Expanded(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: onMnemonicLongPress,
+            onSecondaryTap: onMnemonicLongPress,
+            child: sized,
+          ),
+        );
+      }
+      return Expanded(child: sized);
     }
 
     return Row(
@@ -1076,6 +1097,92 @@ class AiWordActionRow extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Long-press picker for the AI助记 prompt preset: lists [presets] (the
+/// built-in default first) in a sheet/dialog and resolves with the chosen
+/// preset id, or null when dismissed. The active preset is check-marked.
+/// Callers persist the choice (synced settings) so later generations —
+/// manual and automatic alike — use it.
+Future<String?> showAiMnemonicPromptPicker(
+  BuildContext context, {
+  required List<AiMnemonicPromptPreset> presets,
+  required String activePromptId,
+}) {
+  return showLxSheet<String>(
+    context,
+    title: '选择 AI 助记提示',
+    builder: (sheetContext) {
+      final lx = LxColors.of(sheetContext);
+      final typo = sheetContext.theme.typography;
+      TextStyle style(double size, Color color, {FontWeight? weight}) =>
+          typo.sm.copyWith(fontSize: size, color: color, fontWeight: weight);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '点击 AI 助记按所选提示生成；预设在「设置 → 卡片设置 → AI 助记提示」里配置（最多 3 个自定义）。',
+            style: style(13, lx.textMuted, weight: FontWeight.w400),
+          ),
+          const SizedBox(height: 12),
+          for (final (index, preset) in presets.indexed) ...[
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(sheetContext).pop(preset.id),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: lx.surface,
+                  borderRadius: BorderRadius.circular(LxRadius.md),
+                  border: Border.all(color: lx.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            preset.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style(15, lx.text, weight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            preset.prompt.trim().isEmpty
+                                ? '（空提示词）'
+                                : preset.prompt.trim(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: style(
+                              13,
+                              lx.textMuted,
+                              weight: FontWeight.w400,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (preset.id == activePromptId) ...[
+                      const SizedBox(width: 8),
+                      Icon(FIcons.check, size: 18, color: lx.accent),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (index < presets.length - 1) const SizedBox(height: 8),
+          ],
+        ],
+      );
+    },
+  );
 }
 
 /// One 易混词 group (from the practice sets) as a soft card: the group title,

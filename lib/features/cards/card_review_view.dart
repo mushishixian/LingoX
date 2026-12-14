@@ -915,6 +915,29 @@ class _CardReviewViewState extends State<CardReviewView>
     }
   }
 
+  /// Long-press on the AI助记 button: pick the active mnemonic prompt
+  /// preset (saved to synced settings, so later manual and automatic
+  /// generations use it).
+  Future<void> _showAiMnemonicPromptPicker() async {
+    final settings = _controller.settings;
+    final picked = await showAiMnemonicPromptPicker(
+      context,
+      presets: settings.aiMnemonicPrompts,
+      activePromptId: settings.aiMnemonicActivePromptId,
+    );
+    if (picked == null || !mounted) return;
+    if (picked == _controller.settings.aiMnemonicActivePromptId) return;
+    await _controller.updateSettings(
+      _controller.settings.copyWith(aiMnemonicActivePromptId: picked),
+    );
+    if (!mounted) return;
+    _toastAiCard(
+      'AI 助记提示',
+      '已切换为「${_controller.settings.activeAiMnemonicPrompt.name}」'
+      '，点击 AI 助记将按此生成',
+    );
+  }
+
   /// Manual mnemonic edit from the pencil on a mnemonic line: saves
   /// through the repository (synced) and marks the record manually
   /// edited, so the next AI助记 asks before overwriting.
@@ -1081,6 +1104,7 @@ class _CardReviewViewState extends State<CardReviewView>
         AiWordActionRow(
           onEnrich: pure != null ? () => _runAiEnrich(card, term) : null,
           onMnemonic: () => _runAiMnemonic(card, term),
+          onMnemonicLongPress: _showAiMnemonicPromptPicker,
           busyKinds: _aiBusyKindsFor(term),
           compact: compact,
         ),

@@ -74,6 +74,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// silent AI完善 pre-generation for a missing example this page mount;
   /// stops rebuilds from re-calling AI for the same word.
   final Set<String> _exampleAttempts = {};
+
+  /// Words whose forced-example auto enrich already ran this page mount
+  /// (see [_maybeAutoGenerateAi]); bounded like [_exampleAttempts] so a
+  /// word whose AI reply keeps omitting a usable example is not re-asked
+  /// on every reveal/prefetch.
+  final Set<String> _autoExampleAttempts = {};
   final TextEditingController _spellCtrl = TextEditingController();
 
   /// Keyboard handling: the review subtree's focus node owns 回车/空格/1–4
@@ -311,6 +317,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   AiWordInfo? _aiInfoFor(String word) =>
       _aiInfoByWord[normalizeAiWordKey(word)];
 
+  /// Stored AI info for a spelling question: the info keyed by the reviewed
+  /// spelling, else the one keyed by the dictionary lemma (an inflected
+  /// spelling like "crippled" resolves to the "cripple" entry, whose AI
+  /// info may be stored under the lemma).
+  AiWordInfo? _aiInfoForSpelling(String word, DictLookup? lookup) =>
+      _aiInfoFor(word) ??
+      (lookup == null ? null : _aiInfoFor(lookup.entry.word));
+
   bool _isStickingWord(MaiMemoWordEntry word) =>
       !_isToday ||
       _stickingKeys.contains(word.vocId) ||
@@ -338,7 +352,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (lookup != null && lookup.entry.senses.isNotEmpty) {
       return lookup.entry.senses.first.meaning;
     }
-    final senses = _aiInfoFor(word)?.enrich['senses'];
+    final senses = _aiInfoForSpelling(word, lookup)?.enrich['senses'];
     if (senses is List) {
       for (final s in senses) {
         if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
@@ -352,16 +366,22 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool get _isSpelling => _mode.isSpelling;
 
   /// The first usable example for a spelling question on [word]: a
-  /// dictionary example first, then stored AI完善 examples, keeping the
-  /// first whose sentence actually uses [word] (so it can be blanked into a
-  /// clue). Returns the blanked English sentence and its Chinese
-  /// translation, or null when no usable example exists yet.
+  /// dictionary example first (including the phrasal example the detail
+  /// page shows), then stored AI完善 examples, keeping the first whose
+  /// sentence actually uses [word] (so it can be blanked into a clue).
+  /// Inflected forms from the entry (its lemma and forms map, e.g. `went`
+  /// for `go`) count as uses of [word]. Returns the blanked English
+  /// sentence and its Chinese translation, or null when no usable example
+  /// exists yet.
   ({String en, String zh})? _spellingExample(String word, DictLookup? lookup) {
+    final entry = lookup?.entry;
     final candidates = <({String en, String zh})>[
-      for (final e in lookup?.entry.extras?.examples ?? const <DictExample>[])
+      for (final e in entry?.extras?.examples ?? const <DictExample>[])
         (en: e.en, zh: e.zh),
+      if ((entry?.extras?.phrasalExample ?? '').isNotEmpty)
+        (en: entry!.extras!.phrasalExample, zh: ''),
     ];
-    final aiExamples = _aiInfoFor(word)?.enrich['examples'];
+    final aiExamples = _aiInfoForSpelling(word, lookup)?.enrich['examples'];
     if (aiExamples is List) {
       for (final e in aiExamples) {
         if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
@@ -372,8 +392,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
       }
     }
+    final alternateForms = <String>[
+      if (entry != null) entry.word,
+      if (entry != null) ...entry.forms.values,
+    ];
     for (final c in candidates) {
-      final blanked = blankedSpellingExample(c.en, word);
+      final blanked = blankedSpellingExample(
+        c.en,
+        word,
+        alternateForms: alternateForms,
+      );
       if (blanked != null) return (en: blanked, zh: c.zh);
     }
     return null;
@@ -385,7 +413,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (lookup != null && lookup.entry.senses.isNotEmpty) {
       return dictSensesText(lookup.entry, max: 2);
     }
-    final senses = _aiInfoFor(word)?.enrich['senses'];
+    final senses = _aiInfoForSpelling(word, lookup)?.enrich['senses'];
     if (senses is List) {
       final parts = <String>[];
       for (final s in senses) {
@@ -448,12 +476,23 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (!settings.autoAiEnrich) return;
     if (!widget.controller.aiClient.isConfigured(settings)) return;
     _exampleAttempts.add(key);
-    await _runAiEnrich(word.spelling, lookup, silent: true);
+    // Force the examples category: the dictionary may have examples that
+    // cannot be blanked into a clue, which the missing-only request would
+    // never regenerate.
+    await _runAiEnrich(
+      word.spelling,
+      lookup,
+      silent: true,
+      forceExamples: needsExample,
+    );
   }
 
   /// Auto-generation on reveal / prefetch (settings-gated, silent): enrich
   /// words whose record is still empty and mnemonic words with no mnemonic
-  /// yet. Manual mnemonics are never auto-overwritten.
+  /// yet. Manual mnemonics are never auto-overwritten. A word whose stored
+  /// enrich completed without a usable spelling example (the AI reply
+  /// omitted examples, or they cannot be blanked) gets one forced-example
+  /// retry per mount, so a later spelling round does not start example-less.
   Future<void> _maybeAutoGenerateAi(MaiMemoWordEntry word) async {
     final settings = widget.controller.settings;
     if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
@@ -478,6 +517,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final info = _aiInfoByWord[key];
       if (info == null || info.enrich.isEmpty) {
         await _runAiEnrich(word.spelling, await lookupOnce(), silent: true);
+      }
+      if (mounted &&
+          _spellingExample(word.spelling, await lookupOnce()) == null &&
+          !_autoExampleAttempts.contains(key)) {
+        _autoExampleAttempts.add(key);
+        await _runAiEnrich(
+          word.spelling,
+          await lookupOnce(),
+          silent: true,
+          forceExamples: true,
+        );
       }
     }
     if (!mounted || !settings.autoAiMnemonic) return;
@@ -504,15 +554,27 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// when none are missing AI is not called at all, and whatever comes back
   /// is pruned against the entry before saving so it never duplicates the
   /// dictionary part of the detail.
+  ///
+  /// [forceExamples] additionally requests the examples category even when
+  /// the dictionary already has examples (they may not be usable as a
+  /// spelling clue — see [_spellingExample]) and requires each returned
+  /// example to contain [word] itself, so it can be blanked.
   Future<void> _runAiEnrich(
     String word,
     DictLookup? lookup, {
     bool silent = false,
+    bool forceExamples = false,
   }) async {
     final key = normalizeAiWordKey(word);
     if (_aiBusyEnrichWords.contains(key)) return;
     final entry = lookup?.entry;
-    final missing = missingAiEnrichCategories(entry);
+    final baseMissing = missingAiEnrichCategories(entry);
+    final missing = forceExamples && !baseMissing.contains('examples')
+        ? [
+            for (final c in kAiEnrichCategories)
+              if (c == 'examples' || baseMissing.contains(c)) c,
+          ]
+        : baseMissing;
     if (entry != null && missing.isEmpty) {
       if (!silent) _toastAi('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
       return;
@@ -530,6 +592,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         meaningZhHint: _firstMeaning(word, lookup),
         existingContext: aiEnrichExistingContext(entry),
         missingCategories: missing,
+        exampleMustContainWord: forceExamples,
       );
       if (!mounted) return;
       final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
@@ -662,6 +725,31 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
+  /// Long-press on the AI助记 button: pick the active mnemonic prompt
+  /// preset (saved to synced settings, so later manual and automatic
+  /// generations — here and on other devices — use it).
+  Future<void> _showAiMnemonicPromptPicker() async {
+    final settings = widget.controller.settings;
+    final picked = await showAiMnemonicPromptPicker(
+      context,
+      presets: settings.aiMnemonicPrompts,
+      activePromptId: settings.aiMnemonicActivePromptId,
+    );
+    if (picked == null || !mounted) return;
+    if (picked == widget.controller.settings.aiMnemonicActivePromptId) {
+      return;
+    }
+    await widget.controller.updateSettings(
+      widget.controller.settings.copyWith(aiMnemonicActivePromptId: picked),
+    );
+    if (!mounted) return;
+    _toastAi(
+      'AI 助记提示',
+      '已切换为「${widget.controller.settings.activeAiMnemonicPrompt.name}」'
+      '，点击 AI 助记将按此生成',
+    );
+  }
+
   /// Manual mnemonic edit from the pencil on a mnemonic line: saves through
   /// the repository (synced) and marks the record manually edited, so the
   /// next AI助记 asks before overwriting. Empty text deletes the line.
@@ -754,6 +842,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           AiWordActionRow(
             onEnrich: onEnrich ?? () => _runAiEnrich(spelling, null),
             onMnemonic: onMnemonic ?? () => _runAiMnemonic(spelling, null),
+            onMnemonicLongPress: _showAiMnemonicPromptPicker,
             busyKinds: _busyKindsFor(spelling),
           ),
         ],
@@ -1655,6 +1744,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     busyKinds: _busyKindsFor(word.spelling),
                     onEnrich: () => _runAiEnrich(word.spelling, lookup),
                     onMnemonic: () => _runAiMnemonic(word.spelling, lookup),
+                    onMnemonicLongPress: _showAiMnemonicPromptPicker,
                   ),
                   const SizedBox(height: 8),
                 ],
@@ -2315,6 +2405,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       await _runAiMnemonic(word.spelling, lookup);
                       if (sheetOpen) setSheet(() {});
                     },
+                    onAiMnemonicLongPress: _showAiMnemonicPromptPicker,
                   ),
                 if (!_isToday) ...[
                   const SizedBox(height: LxSpace.md),

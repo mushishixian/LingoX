@@ -44,6 +44,9 @@ class _MissingBundle extends AssetBundle {
 
 /// Canned AI replies for the AI完善/AI助记 actions.
 class _FakeAiClient extends AiClient {
+  int enrichCalls = 0;
+  int mnemonicCalls = 0;
+
   @override
   Future<Map<String, dynamic>?> enrichWord({
     required AppSettings settings,
@@ -51,15 +54,19 @@ class _FakeAiClient extends AiClient {
     String? meaningZhHint,
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
-  }) async => {
-    'phonetic': 'tʃɒŋˈsɑːm',
-    'senses': [
-      {'pos': 'n.', 'meaning': '旗袍'},
-    ],
-    'examples': [
-      {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
-    ],
-  };
+    bool exampleMustContainWord = false,
+  }) async {
+    enrichCalls++;
+    return {
+      'phonetic': 'tʃɒŋˈsɑːm',
+      'senses': [
+        {'pos': 'n.', 'meaning': '旗袍'},
+      ],
+      'examples': [
+        {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
+      ],
+    };
+  }
 
   @override
   Future<AiMnemonicResult> generateMnemonic({
@@ -69,11 +76,14 @@ class _FakeAiClient extends AiClient {
     List<String> confusables = const [],
     void Function(AiStreamUpdate update)? onUpdate,
     AiCancelToken? cancel,
-  }) async => const AiMnemonicResult(
-    mnemonic: '【场景故事】穿着旗袍的女士走过老街，记住 cheongsam。',
-    exampleEn: 'She wore a cheongsam.',
-    exampleZh: '她穿着旗袍。',
-  );
+  }) async {
+    mnemonicCalls++;
+    return const AiMnemonicResult(
+      mnemonic: '【场景故事】穿着旗袍的女士走过老街，记住 cheongsam。',
+      exampleEn: 'She wore a cheongsam.',
+      exampleZh: '她穿着旗袍。',
+    );
+  }
 }
 
 /// AI client whose replies wait for [release], so a test can hold AI完善
@@ -88,6 +98,7 @@ class _GatedAiClient extends AiClient {
     String? meaningZhHint,
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
+    bool exampleMustContainWord = false,
   }) async {
     await release.future;
     return {
@@ -173,6 +184,8 @@ Future<void> _pumpPage(
   int? todayPlanTotal,
   AiClient? aiClient,
   bool autoAiEnrich = false,
+  List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
+  String? aiMnemonicActivePromptId,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -191,6 +204,8 @@ Future<void> _pumpPage(
     controller.settings.copyWith(
       aiApiKey: 'test-key',
       autoAiEnrich: autoAiEnrich,
+      aiMnemonicCustomPrompts: aiMnemonicCustomPrompts,
+      aiMnemonicActivePromptId: aiMnemonicActivePromptId,
     ),
   );
   await tester.pumpWidget(
@@ -1086,6 +1101,106 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'stored enrich without a usable example is force-regenerated',
+    (tester) async {
+      final repository = LocalFallbackRepository.inMemory();
+      await repository.init();
+      // AI完善 already completed in an earlier review (enrich non-empty),
+      // but its only example cannot be blanked for "hive" (and the bundled
+      // dictionary has no example for hive either): recall auto-enrich
+      // would never re-run, and the missing-only request would never ask
+      // for a new example.
+      await repository.saveAiWordInfo(
+        AiWordInfo(
+          word: 'hive',
+          enrich: {
+            'senses': [
+              {'pos': 'n.', 'meaning': '蜂巢'},
+            ],
+            'examples': [
+              {'en': 'Bees live there in swarms.', 'zh': '蜜蜂成群地住在那里。'},
+            ],
+          },
+          updatedAt: '2026-12-11T00:00:00.000Z',
+        ),
+      );
+      final ai = _FakeAiClient();
+      await _pumpPage(
+        tester,
+        items: [_item('hive', null, 0, isFinished: false)],
+        repository: repository,
+        aiClient: ai,
+        autoAiEnrich: true,
+      );
+
+      // The recall reveal forces one regeneration (no usable example).
+      await _finishRecallRound(tester);
+      expect(ai.enrichCalls, greaterThanOrEqualTo(1));
+
+      // The fake reply only has a cheongsam example, still unusable for
+      // "hive", so the 中到英 question proceeds without a clue — but the
+      // pre-generation must have run and saved its reply.
+      await _tapText(tester, '中到英巩固（1）');
+      expect(find.text('暂无例句'), findsOneWidget);
+      final infos = await repository.listAiWordInfos();
+      expect(infos.single.word, 'hive');
+      expect(infos.single.enrich['examples'], [
+        {'en': 'She wore a cheongsam.', 'zh': '她穿着旗袍。'},
+      ]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('long-press AI助记 picks a mnemonic prompt preset', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    final ai = _FakeAiClient();
+    await _pumpPage(
+      tester,
+      items: [_item('cheongsam', null, 0, isFinished: false)],
+      repository: repository,
+      aiClient: ai,
+      aiMnemonicCustomPrompts: const [
+        AiMnemonicPromptPreset(
+          id: 'custom_1',
+          name: '谐音优先',
+          prompt: '只用中文谐音编口诀。',
+        ),
+      ],
+    );
+
+    // Reveal the word so the pinned AI action row shows.
+    await _tapText(tester, '显示释义');
+    for (var i = 0; i < 100; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      if (find.text('AI 助记').evaluate().isNotEmpty) break;
+    }
+    expect(find.text('AI 助记'), findsWidgets);
+
+    // Long-press opens the preset picker instead of generating.
+    await tester.longPress(find.text('AI 助记').first);
+    await tester.pumpAndSettle();
+    expect(find.text('选择 AI 助记提示'), findsOneWidget);
+    expect(find.text('谐音优先'), findsOneWidget);
+    expect(ai.mnemonicCalls, 0);
+
+    await _tapText(tester, '谐音优先');
+    final saved = await repository.getSettings();
+    expect(saved.aiMnemonicActivePromptId, 'custom_1');
+    expect(saved.activeAiMnemonicPrompt.name, '谐音优先');
+    // Picking a preset must not itself generate a mnemonic.
+    expect(ai.mnemonicCalls, 0);
+    expect(await repository.listAiWordInfos(), isEmpty);
+
+    // A plain tap still generates with the selected preset active.
+    await _tapText(tester, 'AI 助记');
+    expect(ai.mnemonicCalls, 1);
+    expect(await repository.listAiWordInfos(), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   group('spelling helpers', () {
     test('blankedSpellingExample blanks exact and inflected forms', () {
       expect(
@@ -1102,6 +1217,59 @@ void main() {
       );
       expect(blankedSpellingExample('', 'abandon'), isNull);
       expect(blankedSpellingExample('Anything.', ''), isNull);
+    });
+
+    test('blankedSpellingExample blanks stem-changing inflections', () {
+      // e-drop before -ing.
+      expect(
+        blankedSpellingExample(
+          'The police arrested him for smuggling.',
+          'smuggle',
+        ),
+        'The police arrested him for ______.',
+      );
+      // consonant + y -> i before -es/-ed.
+      expect(
+        blankedSpellingExample(
+          'Her career exemplifies the American dream.',
+          'exemplify',
+        ),
+        'Her career ______ the American dream.',
+      );
+      expect(
+        blankedSpellingExample('He tried his best.', 'try'),
+        'He ______ his best.',
+      );
+      // The pronoun "us" must not be mistaken for an e-drop form of "use".
+      expect(blankedSpellingExample('Tell us a story.', 'use'), isNull);
+      // A vowel + y keeps its stem (play -> played, already prefix-matched).
+      expect(
+        blankedSpellingExample('She played the piano.', 'play'),
+        'She ______ the piano.',
+      );
+    });
+
+    test('blankedSpellingExample blanks alternate dictionary forms', () {
+      // Irregular past via the entry's forms map.
+      expect(
+        blankedSpellingExample(
+          'He went home early.',
+          'go',
+          alternateForms: ['went', 'gone', 'going', 'goes'],
+        ),
+        'He ______ home early.',
+      );
+      // Lemma alternate for an inflected target.
+      expect(
+        blankedSpellingExample(
+          'Debt can cripple an economy.',
+          'crippled',
+          alternateForms: ['cripple'],
+        ),
+        'Debt can ______ an economy.',
+      );
+      // Without the alternate, the same sentence stays unblankable.
+      expect(blankedSpellingExample('He went home early.', 'go'), isNull);
     });
 
     test('spellingMatches ignores case and surrounding whitespace', () {

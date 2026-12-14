@@ -1119,6 +1119,13 @@ class AiClient {
       for (final c in confusables)
         if (c.trim().isNotEmpty) c.trim(),
     ];
+    // The strategy section comes from the active preset (built-in default
+    // or a user-defined one); the JSON contract around it stays fixed. An
+    // empty custom prompt (synced junk) falls back to the built-in.
+    final presetPrompt = settings.activeAiMnemonicPrompt.prompt.trim();
+    final strategyPrompt = presetPrompt.isEmpty
+        ? kDefaultAiMnemonicPromptPreset.prompt
+        : presetPrompt;
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
@@ -1131,17 +1138,7 @@ class AiClient {
               '为给定英文词或词组生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
               '（example_en/example_zh 用目标词造句；策略1时就用那句对比句）。'
               '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
-              '策略优先级（从高到低选一条，不要混用）：\n'
-              '1. 易混词组句（优先，必须先尝试）：先自行找出与目标词/词组最容易混淆的一个真实词或短语'
-              '（拼写相近、发音相近或词义相近均可）——用户消息给出「已知易混词」时优先从中选，'
-              '没给出时就用你熟知的常用易混词，不要因为没给出清单就跳过这条策略；'
-              '只有当你确实找不到任何真实易混词时，才进入策略2。不要编造不存在的词。'
-              '选定易混词后，把目标词与易混词放进同一个句子里，用语境对比各自含义，让句子本身帮学习者区分'
-              '（如一句话里同时出现本词和易混词、含义对照鲜明），mnemonic 写清这句和区别。能成立时必须选这条。\n'
-              '2. 词根词缀拆解或具体场景联想：拆词根/前缀/后缀讲组合，或把词义编进具体生活画面、故事。\n'
-              '3. 谐音法：只是最后兜底。仅当既没有可用易混词组句、也没有词根或场景关联时，才用中文谐音编口诀。'
-              '不要默认用谐音。\n'
-              'mnemonic 开头用【】标注所用策略：【易混词组句】【词根拆解】【场景联想】【谐音】，谐音仅在兜底时标注。',
+              '$strategyPrompt',
         },
         {
           'role': 'user',
@@ -1190,6 +1187,7 @@ class AiClient {
     String? meaningZhHint,
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
+    bool exampleMustContainWord = false,
   }) async {
     if (!_canCallRemote(settings) || word.trim().isEmpty) return null;
     final emitter = AiUpdateEmitter(null, textKey: 'wordInfo');
@@ -1202,6 +1200,14 @@ class AiClient {
               '已有类别一律不要生成（留空数组或省略键），'
               '列表类别（collocations/synonyms/antonyms/family/confusables/phrases/examples）'
               '只能给出已有列表之外的条目，禁止与已有信息重复。'
+        : '';
+    // Spelling practice blanks the headword out of an example, so a forced
+    // example must use the headword itself — an inflected-only example
+    // (went for go, exemplifies for exemplify) cannot be blanked.
+    final exampleRule = exampleMustContainWord
+        ? 'examples 至少返回一条，其 en 必须原样包含单词「${word.trim()}」'
+              '（词形用原形，不要只用它的过去式、复数、-ing 等屈折形式），'
+              '以便挖空出题。'
         : '';
     final raw = await _chatCompletion(
       settings: settings,
@@ -1229,7 +1235,8 @@ class AiClient {
               '最多3个含该词的短语或短语动词）、irregular（object 或 null，仅不规则动词时填 '
               '{"past":[...],"participle":[...]}，否则 null）。不要生成助记口诀。'
               '不确定的类别留空数组，宁缺毋滥，不要编造明显错误的信息。'
-              '$existingRule',
+              '$existingRule'
+              '$exampleRule',
         },
         {
           'role': 'user',
