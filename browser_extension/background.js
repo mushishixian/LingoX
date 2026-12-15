@@ -1,8 +1,9 @@
 const BRIDGE_BASE = 'http://127.0.0.1:38471';
 const ALARM_NAME = 'lingox-hot-reload';
+const VALID_WORD_TRIGGERS = new Set(['ctrl_hover', 'ctrl_click', 'alt_click', 'off']);
 const DEFAULT_SETTINGS = {
   ytCaptions: true,
-  altClick: true,
+  wordTrigger: 'ctrl_hover',
   shiftTranslate: true,
   autoSelect: false,
   autoReload: true,
@@ -21,7 +22,9 @@ async function syncSettingsFromHealth(remote) {
   if (!remote || typeof remote !== 'object') return;
   const next = {
     ytCaptions: remote.ytCaptions !== undefined ? Boolean(remote.ytCaptions) : DEFAULT_SETTINGS.ytCaptions,
-    altClick: remote.altClick !== undefined ? Boolean(remote.altClick) : DEFAULT_SETTINGS.altClick,
+    wordTrigger: VALID_WORD_TRIGGERS.has(remote.wordTrigger)
+      ? remote.wordTrigger
+      : DEFAULT_SETTINGS.wordTrigger,
     shiftTranslate: remote.shiftTranslate !== undefined ? Boolean(remote.shiftTranslate) : DEFAULT_SETTINGS.shiftTranslate,
     autoSelect: remote.autoSelect !== undefined ? Boolean(remote.autoSelect) : DEFAULT_SETTINGS.autoSelect,
     autoReload: remote.autoReload !== undefined ? Boolean(remote.autoReload) : DEFAULT_SETTINGS.autoReload,

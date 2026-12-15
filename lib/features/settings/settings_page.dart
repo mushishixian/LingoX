@@ -3372,11 +3372,37 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.browserExtYtCaptions,
             onChange: (v) => save(settings.copyWith(browserExtYtCaptions: v)),
           ),
-          FSwitch(
-            label: const Text('网页 Alt + 点击取词'),
-            description: _help(context, '按住 Alt 单击英文词高亮并唤起 LingoX 弹窗'),
-            value: settings.browserExtAltClick,
-            onChange: (v) => save(settings.copyWith(browserExtAltClick: v)),
+          _Labeled(
+            label: '网页单词取词',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (value, label) in const [
+                      ('ctrl_hover', '悬停单按 Ctrl'),
+                      ('ctrl_click', 'Ctrl + 点击'),
+                      ('alt_click', 'Alt + 点击'),
+                      ('off', '关闭'),
+                    ])
+                      LxChip(
+                        label: label,
+                        selected: settings.browserExtWordTrigger == value,
+                        onTap: () => save(
+                          settings.copyWith(browserExtWordTrigger: value),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _help(
+                  context,
+                  '高亮英文词并唤起 LingoX 弹窗；悬停单按 Ctrl 不会触发浏览器菜单，也不会误点链接',
+                ),
+              ],
+            ),
           ),
           FSwitch(
             label: const Text('按 Shift 翻译鼠标所在段落'),

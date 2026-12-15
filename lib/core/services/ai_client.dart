@@ -296,7 +296,7 @@ const String _kAiQueryFormatBlock =
     '"answer": "给用户看的回答，纯文本，以中文为主；不要使用 #、*、** 等 Markdown 符号；用换行分段，小标题用【小标题】格式", '
     '"headword": "仅当类型为 word 时填写：所查英文单词或短语的原形；其他类型为空字符串", '
     '"mnemonics": ["仅当类型为 word 时填写：恰好 5 条针对 headword 的中文助记，每条不超过 60 个汉字，每条使用不同的记忆技巧，并以技巧名放在【】中作为开头，技巧从【词根词缀】【拆分联想】【谐音】【场景故事】【形近对比】中选取；若某种技巧确实不适用，可用【同源词】或【搭配记忆】代替；其他类型为空数组 []"], '
-    '"cards": [{"question": "清晰具体的中文提示或挖空题", '
+    '"cards": [{"question": "卡片正面：核心知识点本身（英文词/短语/句型）或清晰的中文提示；若用户指定了卡片形式则严格遵循用户要求", '
     '"answer": "完整但简洁的答案", '
     '"typingAnswer": "用于拼写练习的简短英文答案，没有则为空字符串", '
     '"category": "grammar|preposition|tense|vocabulary|spelling|style|other"}]}。'

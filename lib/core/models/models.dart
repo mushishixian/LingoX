@@ -1009,7 +1009,8 @@ class AppSettings {
   final String captureDoubleClickModifier;
   /// Desktop browser extension settings (served over GET /health).
   final bool browserExtYtCaptions;
-  final bool browserExtAltClick;
+  /// Word capture trigger in browser extension: 'ctrl_hover' | 'ctrl_click' | 'alt_click' | 'off'.
+  final String browserExtWordTrigger;
   final bool browserExtShiftTranslate;
   final bool browserExtAutoSelect;
   final bool browserExtAutoReload;
@@ -1192,7 +1193,7 @@ final String grammarQuizKind;
     this.captureDoubleClick = true,
     this.captureDoubleClickModifier = 'none',
     this.browserExtYtCaptions = true,
-    this.browserExtAltClick = true,
+    this.browserExtWordTrigger = 'ctrl_hover',
     this.browserExtShiftTranslate = true,
     this.browserExtAutoSelect = false,
     this.browserExtAutoReload = true,
@@ -1363,7 +1364,7 @@ this.grammarQuizKind = 'auto',
     bool? captureDoubleClick,
     String? captureDoubleClickModifier,
     bool? browserExtYtCaptions,
-    bool? browserExtAltClick,
+    String? browserExtWordTrigger,
     bool? browserExtShiftTranslate,
     bool? browserExtAutoSelect,
     bool? browserExtAutoReload,
@@ -1476,7 +1477,7 @@ String? grammarQuizKind,
     captureDoubleClick: captureDoubleClick ?? this.captureDoubleClick,
     captureDoubleClickModifier: captureDoubleClickModifier ?? this.captureDoubleClickModifier,
     browserExtYtCaptions: browserExtYtCaptions ?? this.browserExtYtCaptions,
-    browserExtAltClick: browserExtAltClick ?? this.browserExtAltClick,
+    browserExtWordTrigger: browserExtWordTrigger ?? this.browserExtWordTrigger,
     browserExtShiftTranslate: browserExtShiftTranslate ?? this.browserExtShiftTranslate,
     browserExtAutoSelect: browserExtAutoSelect ?? this.browserExtAutoSelect,
     browserExtAutoReload: browserExtAutoReload ?? this.browserExtAutoReload,
@@ -1614,7 +1615,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'captureDoubleClick': captureDoubleClick,
     'captureDoubleClickModifier': captureDoubleClickModifier,
     'browserExtYtCaptions': browserExtYtCaptions,
-    'browserExtAltClick': browserExtAltClick,
+    'browserExtWordTrigger': browserExtWordTrigger,
     'browserExtShiftTranslate': browserExtShiftTranslate,
     'browserExtAutoSelect': browserExtAutoSelect,
     'browserExtAutoReload': browserExtAutoReload,
@@ -1826,7 +1827,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       captureDoubleClick: captureDoubleClick,
       captureDoubleClickModifier: captureDoubleClickModifier,
       browserExtYtCaptions: browserExtYtCaptions,
-      browserExtAltClick: browserExtAltClick,
+      browserExtWordTrigger: browserExtWordTrigger,
       browserExtShiftTranslate: browserExtShiftTranslate,
       browserExtAutoSelect: browserExtAutoSelect,
       browserExtAutoReload: browserExtAutoReload,
@@ -1908,7 +1909,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       captureDoubleClick: m['captureDoubleClick'] as bool? ?? true,
       captureDoubleClickModifier: m['captureDoubleClickModifier'] as String? ?? 'none',
       browserExtYtCaptions: m['browserExtYtCaptions'] as bool? ?? true,
-      browserExtAltClick: m['browserExtAltClick'] as bool? ?? true,
+      browserExtWordTrigger: _parseBrowserExtWordTrigger(m),
       browserExtShiftTranslate: m['browserExtShiftTranslate'] as bool? ?? true,
       browserExtAutoSelect: m['browserExtAutoSelect'] as bool? ?? false,
       browserExtAutoReload: m['browserExtAutoReload'] as bool? ?? true,
@@ -2042,6 +2043,13 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
               .toList() ??
           const <String>[],
     );
+  }
+
+  static String _parseBrowserExtWordTrigger(Map<String, dynamic> m) {
+    const valid = {'ctrl_hover', 'ctrl_click', 'alt_click', 'off'};
+    final raw = m['browserExtWordTrigger'];
+    if (raw is String && valid.contains(raw)) return raw;
+    return (m['browserExtAltClick'] as bool? ?? true) ? 'ctrl_hover' : 'off';
   }
 }
 

@@ -128,7 +128,9 @@ class _QueryPopupState extends State<QueryPopup> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.autoSubmit && _input.text.trim().isNotEmpty) {
-        _onAsk();
+        Future<void>.delayed(const Duration(milliseconds: 80), () {
+          if (mounted) _onAsk();
+        });
       } else {
         _inputFocus.requestFocus();
       }

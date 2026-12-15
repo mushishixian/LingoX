@@ -1,7 +1,8 @@
 (() => {
+  const VALID_WORD_TRIGGERS = new Set(['ctrl_hover', 'ctrl_click', 'alt_click', 'off']);
   const DEFAULT_SETTINGS = {
     ytCaptions: true,
-    altClick: true,
+    wordTrigger: 'ctrl_hover',
     shiftTranslate: true,
     autoSelect: false,
   };
@@ -23,7 +24,13 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
-      if (changes[key]) {
+      if (!changes[key]) continue;
+      if (key === 'wordTrigger') {
+        const nextVal = changes[key].newValue;
+        settings.wordTrigger = VALID_WORD_TRIGGERS.has(nextVal)
+          ? nextVal
+          : DEFAULT_SETTINGS.wordTrigger;
+      } else {
         settings[key] = Boolean(changes[key].newValue);
       }
     }
@@ -335,39 +342,138 @@
     return { word, context, textNode, start, end };
   }
 
+  function captureWordAtPoint(x, y) {
+    const hit = wordAtPoint(x, y);
+    if (!hit) return false;
+
+    const range = document.createRange();
+    range.setStart(hit.textNode, hit.start);
+    range.setEnd(hit.textNode, hit.end);
+    highlightRange('lx-picked-word', range, 2500);
+
+    openNativePopup({
+      text: hit.word,
+      context: hit.context,
+      url: isYouTube() ? youtubeTimestampUrl() : location.href,
+      title: document.title,
+      app: isYouTube() ? 'YouTube' : 'Browser',
+    });
+    return true;
+  }
+
+  let suppressNextAltKeyup = false;
+
   document.addEventListener(
     'click',
     (e) => {
-      if (!settings.altClick || !e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.button !== 0) {
-        return;
-      }
+      if (e.button !== 0 || e.shiftKey || e.metaKey) return;
       if (e.target && e.target.closest && e.target.closest('[data-lx-word]')) return;
-      const hit = wordAtPoint(e.clientX, e.clientY);
-      if (!hit) return;
 
+      const isCtrlClick = settings.wordTrigger === 'ctrl_click' && e.ctrlKey && !e.altKey;
+      const isAltClick = settings.wordTrigger === 'alt_click' && e.altKey && !e.ctrlKey;
+      if (!isCtrlClick && !isAltClick) return;
+
+      if (!captureWordAtPoint(e.clientX, e.clientY)) return;
+
+      if (isAltClick) {
+        suppressNextAltKeyup = true;
+      }
       e.preventDefault();
       e.stopPropagation();
-
-      const range = document.createRange();
-      range.setStart(hit.textNode, hit.start);
-      range.setEnd(hit.textNode, hit.end);
-      highlightRange('lx-picked-word', range, 2500);
-
-      openNativePopup({
-        text: hit.word,
-        context: hit.context,
-        url: isYouTube() ? youtubeTimestampUrl() : location.href,
-        title: document.title,
-        app: isYouTube() ? 'YouTube' : 'Browser',
-      });
     },
     true,
   );
 
-  // --- Single Shift tap: bilingual paragraph translation (built-in Translator -> LingoX AI fallback) ---
+  // --- Single Shift tap: bilingual paragraph translation & single Ctrl tap: word capture ---
   let lastMouse = null;
   let shiftTapPending = false;
+  let ctrlTapPending = false;
   const translatorCache = new Map();
+  const TRANSLATION_STYLE_ID = 'lingox-translation-style';
+
+  function ensureTranslationStyles() {
+    if (document.getElementById(TRANSLATION_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = TRANSLATION_STYLE_ID;
+    style.textContent = `
+      button.lx-split-card-btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        margin: 0 !important;
+        padding: 2px 10px 2px 8px !important;
+        border: 1px solid currentColor !important;
+        border-color: color-mix(in srgb, currentColor 24%, transparent) !important;
+        border-radius: 999px !important;
+        background: transparent !important;
+        background: color-mix(in srgb, currentColor 8%, transparent) !important;
+        color: inherit !important;
+        font: inherit !important;
+        font-size: 0.78em !important;
+        font-weight: 500 !important;
+        line-height: 1.6 !important;
+        letter-spacing: 0.01em !important;
+        white-space: nowrap !important;
+        cursor: pointer !important;
+        opacity: 0.9;
+        transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease;
+        -webkit-appearance: none !important;
+        appearance: none !important;
+        box-shadow: none !important;
+      }
+      button.lx-split-card-btn:hover {
+        background: color-mix(in srgb, currentColor 16%, transparent) !important;
+        border-color: color-mix(in srgb, currentColor 40%, transparent) !important;
+        opacity: 1;
+      }
+      button.lx-split-card-btn:active {
+        transform: scale(0.97);
+      }
+      button.lx-split-card-btn:focus-visible {
+        outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+        outline-offset: 2px;
+      }
+      .lx-split-card-btn svg {
+        width: 12px;
+        height: 12px;
+        flex: none;
+        display: block;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function createSplitCardButton(onClick) {
+    const splitBtn = document.createElement('button');
+    splitBtn.type = 'button';
+    splitBtn.className = 'lx-split-card-btn';
+    splitBtn.title = '提炼生词、短语和句型，生成复习卡片';
+
+    const iconNs = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(iconNs, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'width:12px;height:12px;flex:none;display:block;';
+    const starPath = document.createElementNS(iconNs, 'path');
+    starPath.setAttribute('d', 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z');
+    const sparkPath = document.createElementNS(iconNs, 'path');
+    sparkPath.setAttribute('d', 'M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z');
+    svg.append(starPath, sparkPath);
+
+    const label = document.createElement('span');
+    label.textContent = 'AI 拆卡';
+    label.style.cssText = 'display:inline-block;line-height:1;';
+
+    splitBtn.append(svg, label);
+    splitBtn.addEventListener('click', onClick);
+    ensureTranslationStyles();
+    return splitBtn;
+  }
 
   document.addEventListener(
     'mousemove',
@@ -381,9 +487,24 @@
     'mousedown',
     () => {
       shiftTapPending = false;
+      ctrlTapPending = false;
     },
     true,
   );
+
+  document.addEventListener(
+    'wheel',
+    () => {
+      ctrlTapPending = false;
+    },
+    { passive: true, capture: true },
+  );
+
+  window.addEventListener('blur', () => {
+    shiftTapPending = false;
+    ctrlTapPending = false;
+    suppressNextAltKeyup = false;
+  });
 
   const translatorWarmups = new Set();
 
@@ -475,15 +596,16 @@
     box.dataset.lxTranslation = '1';
     box.style.cssText = [
       'margin: 4px 0 8px 0',
-      'padding: 4px 10px',
+      'padding: 2px 0 2px 10px',
       'border-left: 2px solid rgba(59, 130, 246, 0.55)',
       'font-size: 0.94em',
       'line-height: 1.55',
       'color: inherit',
-      'opacity: 0.82',
-      'white-space: pre-wrap',
     ].join(';');
-    box.textContent = '翻译中…';
+    const textEl = document.createElement('div');
+    textEl.style.cssText = 'white-space: pre-wrap; opacity: 0.86;';
+    textEl.textContent = '翻译中…';
+    box.appendChild(textEl);
     blockEl.insertAdjacentElement('afterend', box);
 
     let translated = null;
@@ -503,30 +625,30 @@
     }
     if (!box.isConnected) return;
     if (translated) {
-      box.textContent = '';
-      box.appendChild(document.createTextNode(translated));
+      textEl.textContent = translated;
+      const meta = document.createElement('div');
+      meta.style.cssText = [
+        'display: flex',
+        'align-items: center',
+        'gap: 8px',
+        'margin-top: 5px',
+        'white-space: normal',
+      ].join(';');
       if (engineLabel) {
         const badge = document.createElement('span');
-        badge.textContent = `（${engineLabel}）`;
-        badge.style.cssText = 'margin-left: 6px; font-size: 0.78em; opacity: 0.55;';
-        box.appendChild(badge);
+        badge.textContent = engineLabel;
+        badge.style.cssText = [
+          'font-size: 0.72em',
+          'line-height: 1.5',
+          'opacity: 0.55',
+          'padding: 1px 6px',
+          'border-radius: 999px',
+          'background: rgba(127, 127, 127, 0.16)',
+          'background: color-mix(in srgb, currentColor 8%, transparent)',
+        ].join(';');
+        meta.appendChild(badge);
       }
-      const splitBtn = document.createElement('button');
-      splitBtn.type = 'button';
-      splitBtn.textContent = 'AI 拆卡';
-      splitBtn.style.cssText = [
-        'margin-left: 8px',
-        'padding: 1px 6px',
-        'font-size: 0.75em',
-        'line-height: 1.4',
-        'color: inherit',
-        'background: transparent',
-        'border: 1px solid currentColor',
-        'border-radius: 4px',
-        'opacity: 0.65',
-        'cursor: pointer',
-      ].join(';');
-      splitBtn.addEventListener('click', (ev) => {
+      const splitBtn = createSplitCardButton((ev) => {
         ev.preventDefault();
         ev.stopPropagation();
         chrome.runtime.sendMessage(
@@ -534,7 +656,9 @@
             type: 'openQuery',
             payload: {
               text:
-                '请从以下英文段落中提炼值得学习的生词、实用短语或核心句型并生成复习卡片：\n\n' +
+                '请从下面这段英文中提取 2-4 个最值得识记的独立知识点（核心生词、地道短语/固定搭配或实用句型结构）生成复习卡片。\n' +
+                '要求：不要出填空题/挖空题（不要出现下划线），也不要整句或整段翻译题；每张卡片的 question 直接写英文知识点本身（如单词、短语或简短句型框架），answer 写中文释义、简明用法要点及一句来自原文的例句，typingAnswer 填该英文知识点。\n\n' +
+                '原文：\n' +
                 paragraph,
             },
           },
@@ -543,15 +667,24 @@
           },
         );
       });
-      box.appendChild(splitBtn);
+      meta.appendChild(splitBtn);
+      box.appendChild(meta);
     } else {
       box.style.opacity = '0.65';
-      box.textContent = '翻译失败：当前浏览器未开启内置翻译且 LingoX AI 未配置';
+      textEl.textContent = '翻译失败：当前浏览器未开启内置翻译且 LingoX AI 未配置';
     }
   }
 
   function isShiftEvent(e) {
     return e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight';
+  }
+
+  function isCtrlEvent(e) {
+    return e.key === 'Control' || e.code === 'ControlLeft' || e.code === 'ControlRight';
+  }
+
+  function isAltEvent(e) {
+    return e.key === 'Alt' || e.code === 'AltLeft' || e.code === 'AltRight';
   }
 
   document.addEventListener(
@@ -561,6 +694,11 @@
         shiftTapPending = true;
       } else {
         shiftTapPending = false;
+      }
+      if (isCtrlEvent(e) && !e.repeat && !e.shiftKey && !e.altKey && !e.metaKey) {
+        ctrlTapPending = true;
+      } else {
+        ctrlTapPending = false;
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
         sendCurrentSelection();
@@ -572,6 +710,23 @@
   document.addEventListener(
     'keyup',
     (e) => {
+      if (isAltEvent(e) && suppressNextAltKeyup) {
+        suppressNextAltKeyup = false;
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (isCtrlEvent(e) && ctrlTapPending) {
+        ctrlTapPending = false;
+        if (settings.wordTrigger !== 'ctrl_hover') return;
+        if (isEditableTarget(document.activeElement)) return;
+        if (lastMouse) {
+          captureWordAtPoint(lastMouse.x, lastMouse.y);
+        }
+        return;
+      }
+
       if (!isShiftEvent(e) || !shiftTapPending) return;
       shiftTapPending = false;
       if (!settings.shiftTranslate) return;

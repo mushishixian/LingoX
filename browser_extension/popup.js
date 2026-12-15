@@ -1,14 +1,21 @@
 const DEFAULT_SETTINGS = {
   ytCaptions: true,
-  altClick: true,
+  wordTrigger: 'ctrl_hover',
   shiftTranslate: true,
   autoSelect: false,
   autoReload: true,
 };
 
+const WORD_TRIGGER_LABELS = {
+  ctrl_hover: '悬停单按 Ctrl',
+  ctrl_click: 'Ctrl + 点击',
+  alt_click: 'Alt + 点击',
+  off: '已关闭',
+};
+
 const LABELS = [
   ['ytCaptions', 'YouTube 字幕点词'],
-  ['altClick', 'Alt + 点击取词'],
+  ['wordTrigger', '网页单词取词'],
   ['shiftTranslate', '按 Shift 双语翻译段落'],
   ['autoSelect', '划词自动弹窗'],
   ['autoReload', '开发自动热重载'],
@@ -26,9 +33,15 @@ function renderSummary(settings) {
     const nameSpan = document.createElement('span');
     nameSpan.textContent = label;
     const valSpan = document.createElement('span');
-    const on = Boolean(s[key]);
-    valSpan.textContent = on ? '已开启' : '已关闭';
-    valSpan.className = on ? 'badge-on' : 'badge-off';
+    if (key === 'wordTrigger') {
+      const mode = WORD_TRIGGER_LABELS[s.wordTrigger] ? s.wordTrigger : DEFAULT_SETTINGS.wordTrigger;
+      valSpan.textContent = WORD_TRIGGER_LABELS[mode];
+      valSpan.className = mode !== 'off' ? 'badge-on' : 'badge-off';
+    } else {
+      const on = Boolean(s[key]);
+      valSpan.textContent = on ? '已开启' : '已关闭';
+      valSpan.className = on ? 'badge-on' : 'badge-off';
+    }
     li.appendChild(nameSpan);
     li.appendChild(valSpan);
     summaryEl.appendChild(li);

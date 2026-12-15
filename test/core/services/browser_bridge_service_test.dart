@@ -51,7 +51,7 @@ void main() {
       expect(first['app'], 'LingoX');
       expect(first['settings'], {
         'ytCaptions': true,
-        'altClick': true,
+        'wordTrigger': 'ctrl_hover',
         'shiftTranslate': true,
         'autoSelect': false,
         'autoReload': true,

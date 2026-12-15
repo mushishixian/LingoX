@@ -91,7 +91,7 @@ class BrowserBridgeService {
         'version': _extensionVersionSignature(),
         'settings': {
           'ytCaptions': s.browserExtYtCaptions,
-          'altClick': s.browserExtAltClick,
+          'wordTrigger': s.browserExtWordTrigger,
           'shiftTranslate': s.browserExtShiftTranslate,
           'autoSelect': s.browserExtAutoSelect,
           'autoReload': s.browserExtAutoReload,
