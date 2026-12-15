@@ -1007,6 +1007,13 @@ class AppSettings {
   /// Double-click capture (Windows): the modifier is 'none' | 'ctrl' | 'alt' | 'shift'.
   final bool captureDoubleClick;
   final String captureDoubleClickModifier;
+  /// Desktop browser extension settings (served over GET /health).
+  final bool browserExtYtCaptions;
+  /// Word capture trigger in browser extension: 'ctrl_hover' | 'ctrl_click' | 'alt_click' | 'off'.
+  final String browserExtWordTrigger;
+  final bool browserExtShiftTranslate;
+  final bool browserExtAutoSelect;
+  final bool browserExtAutoReload;
   /// Card review (FSRS) settings, synced. See lib/core/srs/fsrs.dart.
   /// srsParams: '' = FSRS-6 defaults; srsNewOrder: 'oldest' | 'newest' | 'random';
   /// srsDayStartHour: local hour when a new review day starts (like Anki).
@@ -1185,6 +1192,11 @@ final String grammarQuizKind;
     this.captureCloseOnBlur = true,
     this.captureDoubleClick = true,
     this.captureDoubleClickModifier = 'none',
+    this.browserExtYtCaptions = true,
+    this.browserExtWordTrigger = 'ctrl_hover',
+    this.browserExtShiftTranslate = true,
+    this.browserExtAutoSelect = false,
+    this.browserExtAutoReload = true,
     this.srsDesiredRetention = 0.9,
     this.srsMaxIntervalDays = 36500,
     this.srsNewPerDay = 20,
@@ -1287,14 +1299,15 @@ this.grammarQuizKind = 'auto',
     ...aiMnemonicCustomPrompts.take(kMaxAiMnemonicCustomPrompts),
   ];
 
-  /// The preset new AI助记 generations use; falls back to the built-in
-  /// default when the active id is unknown (e.g. the preset was deleted
-  /// on another device).
+  /// The preset new AI助记 generations use; falls back to the default preset
+  /// (preserving any user edit to [aiMnemonicDefaultPrompt]) when the active
+  /// id is unknown (e.g. the preset was deleted on another device).
   AiMnemonicPromptPreset get activeAiMnemonicPrompt {
-    for (final p in aiMnemonicPrompts) {
+    final presets = aiMnemonicPrompts;
+    for (final p in presets) {
       if (p.id == aiMnemonicActivePromptId) return p;
     }
-    return kDefaultAiMnemonicPromptPreset;
+    return presets.first;
   }
 
   AiProfile get activeProfile {
@@ -1350,6 +1363,11 @@ this.grammarQuizKind = 'auto',
     bool? captureCloseOnBlur,
     bool? captureDoubleClick,
     String? captureDoubleClickModifier,
+    bool? browserExtYtCaptions,
+    String? browserExtWordTrigger,
+    bool? browserExtShiftTranslate,
+    bool? browserExtAutoSelect,
+    bool? browserExtAutoReload,
     double? srsDesiredRetention,
     int? srsMaxIntervalDays,
     int? srsNewPerDay,
@@ -1458,6 +1476,11 @@ String? grammarQuizKind,
     captureCloseOnBlur: captureCloseOnBlur ?? this.captureCloseOnBlur,
     captureDoubleClick: captureDoubleClick ?? this.captureDoubleClick,
     captureDoubleClickModifier: captureDoubleClickModifier ?? this.captureDoubleClickModifier,
+    browserExtYtCaptions: browserExtYtCaptions ?? this.browserExtYtCaptions,
+    browserExtWordTrigger: browserExtWordTrigger ?? this.browserExtWordTrigger,
+    browserExtShiftTranslate: browserExtShiftTranslate ?? this.browserExtShiftTranslate,
+    browserExtAutoSelect: browserExtAutoSelect ?? this.browserExtAutoSelect,
+    browserExtAutoReload: browserExtAutoReload ?? this.browserExtAutoReload,
     srsDesiredRetention: srsDesiredRetention ?? this.srsDesiredRetention,
     srsMaxIntervalDays: srsMaxIntervalDays ?? this.srsMaxIntervalDays,
     srsNewPerDay: srsNewPerDay ?? this.srsNewPerDay,
@@ -1591,6 +1614,11 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'captureCloseOnBlur': captureCloseOnBlur,
     'captureDoubleClick': captureDoubleClick,
     'captureDoubleClickModifier': captureDoubleClickModifier,
+    'browserExtYtCaptions': browserExtYtCaptions,
+    'browserExtWordTrigger': browserExtWordTrigger,
+    'browserExtShiftTranslate': browserExtShiftTranslate,
+    'browserExtAutoSelect': browserExtAutoSelect,
+    'browserExtAutoReload': browserExtAutoReload,
     'srsDesiredRetention': srsDesiredRetention,
     'srsMaxIntervalDays': srsMaxIntervalDays,
     'srsNewPerDay': srsNewPerDay,
@@ -1798,6 +1826,11 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       captureCloseOnBlur: captureCloseOnBlur,
       captureDoubleClick: captureDoubleClick,
       captureDoubleClickModifier: captureDoubleClickModifier,
+      browserExtYtCaptions: browserExtYtCaptions,
+      browserExtWordTrigger: browserExtWordTrigger,
+      browserExtShiftTranslate: browserExtShiftTranslate,
+      browserExtAutoSelect: browserExtAutoSelect,
+      browserExtAutoReload: browserExtAutoReload,
       pbUrl: pbUrl,
       pbEmail: pbEmail,
       pbToken: pbToken,
@@ -1875,6 +1908,11 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       captureCloseOnBlur: m['captureCloseOnBlur'] as bool? ?? true,
       captureDoubleClick: m['captureDoubleClick'] as bool? ?? true,
       captureDoubleClickModifier: m['captureDoubleClickModifier'] as String? ?? 'none',
+      browserExtYtCaptions: m['browserExtYtCaptions'] as bool? ?? true,
+      browserExtWordTrigger: _parseBrowserExtWordTrigger(m),
+      browserExtShiftTranslate: m['browserExtShiftTranslate'] as bool? ?? true,
+      browserExtAutoSelect: m['browserExtAutoSelect'] as bool? ?? false,
+      browserExtAutoReload: m['browserExtAutoReload'] as bool? ?? true,
       srsDesiredRetention: (m['srsDesiredRetention'] as num?)?.toDouble() ?? 0.9,
       srsMaxIntervalDays: (m['srsMaxIntervalDays'] as num?)?.toInt() ?? 36500,
       srsNewPerDay: (m['srsNewPerDay'] as num?)?.toInt() ?? 20,
@@ -2005,6 +2043,13 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
               .toList() ??
           const <String>[],
     );
+  }
+
+  static String _parseBrowserExtWordTrigger(Map<String, dynamic> m) {
+    const valid = {'ctrl_hover', 'ctrl_click', 'alt_click', 'off'};
+    final raw = m['browserExtWordTrigger'];
+    if (raw is String && valid.contains(raw)) return raw;
+    return (m['browserExtAltClick'] as bool? ?? true) ? 'ctrl_hover' : 'off';
   }
 }
 

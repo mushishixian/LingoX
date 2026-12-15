@@ -93,6 +93,12 @@ void main() {
         aiMnemonicActivePromptId: 'custom_gone',
       );
       expect(settings.activeAiMnemonicPrompt, kDefaultAiMnemonicPromptPreset);
+
+      final edited = settings.copyWith(
+        aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
+      );
+      expect(edited.activeAiMnemonicPrompt.id, kDefaultAiMnemonicPromptPreset.id);
+      expect(edited.activeAiMnemonicPrompt.prompt, '我的默认策略：先拆词根。');
     });
 
     test('getter caps custom presets at the maximum', () {
@@ -275,24 +281,34 @@ void main() {
       expect(system, contains('只返回一个 JSON 对象'));
     });
 
-    test('edited default prompt is used for generation', () async {
-      await withClient(
-        (_) => _chatResponse(reply),
-        () => AiClient().generateMnemonic(
-          settings: _configured(
-            base: const AppSettings().copyWith(
-              aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
-            ),
-          ),
-          word: 'abandon',
-          meaningZh: '放弃',
+    test('edited default prompt is used for generation and skips rotation', () async {
+      final client = AiClient();
+      final settings = _configured(
+        base: const AppSettings().copyWith(
+          aiMnemonicDefaultPrompt: '我的默认策略：先拆词根。',
         ),
       );
-      expect(systemOf(), contains('我的默认策略：先拆词根。'));
-      expect(
-        systemOf(),
-        isNot(contains(kDefaultAiMnemonicPromptPreset.prompt)),
-      );
+      for (var i = 0; i < 3; i++) {
+        await withClient(
+          (_) => _chatResponse(
+            jsonEncode({
+              'mnemonic': '【易混词组句】测试',
+              'example_en': 'I will abandon the plan.',
+              'example_zh': '我会放弃这个计划。',
+            }),
+          ),
+          () => client.generateMnemonic(
+            settings: settings,
+            word: 'abandon',
+            meaningZh: '放弃',
+          ),
+        );
+      }
+      final lastBody = jsonDecode(requests.last.body) as Map<String, dynamic>;
+      final lastSystem = (lastBody['messages'] as List)[0]['content'] as String;
+      expect(lastSystem, contains('我的默认策略：先拆词根。'));
+      expect(lastSystem, isNot(contains(kDefaultAiMnemonicPromptPreset.prompt)));
+      expect(lastSystem, isNot(contains('本次特别要求')));
     });
 
     test('empty custom prompt falls back to the built-in strategy', () async {

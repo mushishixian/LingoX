@@ -8,6 +8,7 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
+import 'package:lingox/core/services/browser_bridge_service.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 import 'package:lingox/core/services/pocketbase_sync_service.dart';
@@ -54,6 +55,7 @@ class AppController extends ChangeNotifier {
   late final AnkiSyncService ankiSync;
   late final PocketBaseSyncService pbSync;
   late final CaptureService capture = CaptureService(this);
+  late final BrowserBridgeService browserBridge = BrowserBridgeService(this);
 
   int _currentTab = 0;
   AppSettings _settings = const AppSettings();
@@ -191,6 +193,7 @@ class AppController extends ChangeNotifier {
     // Not awaited: hotkey registration talks to the native side and must not
     // hold up startup.
     unawaited(capture.start());
+    unawaited(browserBridge.start());
 
     // Cards saved from the Android 划词翻译 popup wait in the capture inbox.
     _lifecycle ??= AppLifecycleListener(
@@ -553,6 +556,7 @@ class AppController extends ChangeNotifier {
     repository.onLocalMutation = null;
     _lifecycle?.dispose();
     capture.dispose();
+    unawaited(browserBridge.stop());
     update.dispose();
     super.dispose();
   }

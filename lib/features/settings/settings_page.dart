@@ -3361,6 +3361,76 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      _FormCard(
+        title: '浏览器扩展',
+        description:
+            'Chrome / Edge 扩展设置（监听 127.0.0.1:38471，修改后数秒内自动同步到浏览器）',
+        children: [
+          FSwitch(
+            label: const Text('YouTube 字幕点词'),
+            description: _help(context, '点击字幕英文词自动暂停并唤起 LingoX 弹窗，存卡带时间戳'),
+            value: settings.browserExtYtCaptions,
+            onChange: (v) => save(settings.copyWith(browserExtYtCaptions: v)),
+          ),
+          _Labeled(
+            label: '网页单词取词',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (value, label) in const [
+                      ('ctrl_hover', '悬停单按 Ctrl'),
+                      ('ctrl_click', 'Ctrl + 点击'),
+                      ('alt_click', 'Alt + 点击'),
+                      ('off', '关闭'),
+                    ])
+                      LxChip(
+                        label: label,
+                        selected: settings.browserExtWordTrigger == value,
+                        onTap: () => save(
+                          settings.copyWith(browserExtWordTrigger: value),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _help(
+                  context,
+                  '高亮英文词并唤起 LingoX 弹窗；悬停单按 Ctrl 不会触发浏览器菜单，也不会误点链接',
+                ),
+              ],
+            ),
+          ),
+          FSwitch(
+            label: const Text('按 Shift 翻译鼠标所在段落'),
+            description: _help(
+              context,
+              '鼠标指向段落单按 Shift，在下方插入双语译文（优先浏览器内置翻译，不可用时回退 LingoX AI）',
+            ),
+            value: settings.browserExtShiftTranslate,
+            onChange: (v) =>
+                save(settings.copyWith(browserExtShiftTranslate: v)),
+          ),
+          FSwitch(
+            label: const Text('划词自动弹窗'),
+            description: _help(
+              context,
+              '网页选中英文松手后自动唤起 LingoX 弹窗；关闭时可按 Alt+L 手动触发',
+            ),
+            value: settings.browserExtAutoSelect,
+            onChange: (v) => save(settings.copyWith(browserExtAutoSelect: v)),
+          ),
+          FSwitch(
+            label: const Text('开发自动热重载'),
+            description: _help(context, '修改扩展源码后自动重载扩展，无需重新安装'),
+            value: settings.browserExtAutoReload,
+            onChange: (v) => save(settings.copyWith(browserExtAutoReload: v)),
+          ),
+        ],
+      ),
     ];
   }
 

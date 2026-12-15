@@ -40,6 +40,7 @@ class WordCardDraft {
     this.tags = const [],
     this.originApp = '',
     this.originTitle = '',
+    this.originUrl = '',
     this.originContext = '',
     this.originalText = '',
     this.suggestionText = '',
@@ -64,6 +65,7 @@ class WordCardDraft {
 
   final String originApp;
   final String originTitle;
+  final String originUrl;
   final String originContext;
   final String originalText;
   final String suggestionText;
@@ -72,6 +74,7 @@ class WordCardDraft {
     String? sourceLabel,
     String? originApp,
     String? originTitle,
+    String? originUrl,
     String? originContext,
   }) => WordCardDraft(
     front: front,
@@ -84,10 +87,11 @@ class WordCardDraft {
     tags: tags,
     originApp: originApp ?? this.originApp,
     originTitle: originTitle ?? this.originTitle,
-        originContext: originContext ?? this.originContext,
-        originalText: originalText,
-        suggestionText: suggestionText,
-      );
+    originUrl: originUrl ?? this.originUrl,
+    originContext: originContext ?? this.originContext,
+    originalText: originalText,
+    suggestionText: suggestionText,
+  );
 }
 
 enum WordCardAddResult { added, exists }
@@ -111,6 +115,7 @@ Future<WordCardAddResult> addWordCard(
       kind: draft.kind,
       originApp: draft.originApp,
       originTitle: draft.originTitle,
+      originUrl: draft.originUrl,
       originContext: draft.originContext,
     );
     return WordCardAddResult.added;
@@ -159,6 +164,7 @@ WordCardDraft buildWordCardDraft({
   required String sourceLabel,
   String originApp = '',
   String originTitle = '',
+  String originUrl = '',
   String originContext = '',
   String originalText = '',
   String suggestionText = '',
@@ -284,6 +290,7 @@ WordCardDraft buildWordCardDraft({
     tags: tags,
     originApp: originApp,
     originTitle: originTitle,
+    originUrl: originUrl,
     originContext: originContext,
     originalText: originalText,
     suggestionText: suggestionText,

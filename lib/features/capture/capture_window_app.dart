@@ -241,6 +241,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               settings: _settings,
               aiClient: widget.aiClient,
               initialText: text,
+              autoSubmit: text.trim().isNotEmpty,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
               onSaveQuery: widget.onSaveQuery,

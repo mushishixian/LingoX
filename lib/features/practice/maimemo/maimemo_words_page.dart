@@ -521,63 +521,71 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   /// Auto-generation on reveal / prefetch (settings-gated, silent): enrich
   /// words whose record is still empty and mnemonic words with no mnemonic
-  /// yet. Manual mnemonics are never auto-overwritten. A word whose stored
-  /// enrich completed without a usable spelling example (the AI reply
-  /// omitted examples, or they cannot be blanked) gets one forced-example
-  /// retry per mount, so a later spelling round does not start example-less.
+  /// yet, running both in parallel. Manual mnemonics are never
+  /// auto-overwritten. A word whose stored enrich completed without a usable
+  /// spelling example (the AI reply omitted examples, or they cannot be
+  /// blanked) gets one forced-example retry per mount, so a later spelling
+  /// round does not start example-less.
   Future<void> _maybeAutoGenerateAi(MaiMemoWordEntry word) async {
     final settings = widget.controller.settings;
     if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
     if (!mounted) return;
     final key = normalizeAiWordKey(word.spelling);
-    DictLookup? lookup;
-    var lookedUp = false;
-    Future<DictLookup?> lookupOnce() async {
-      if (!lookedUp) {
-        lookedUp = true;
+    Future<DictLookup?>? lookupFuture;
+    Future<DictLookup?> lookupOnce() {
+      return lookupFuture ??= () async {
         try {
           await _ensureDict();
         } catch (_) {
           // No dictionary: lookups miss and AI works from hints alone.
         }
-        lookup = _dict?.lookup(word.spelling);
-      }
-      return lookup;
+        return _dict?.lookup(word.spelling);
+      }();
     }
 
+    final tasks = <Future<void>>[];
     if (settings.autoAiEnrich) {
+      tasks.add(() async {
+        final info = _aiInfoByWord[key];
+        if (info == null || info.enrich.isEmpty) {
+          await _runAiEnrich(word.spelling, await lookupOnce(), silent: true);
+        }
+        if (mounted &&
+            _spellingExample(word.spelling, await lookupOnce()) == null &&
+            !_autoExampleAttempts.contains(key)) {
+          _autoExampleAttempts.add(key);
+          await _runAiEnrich(
+            word.spelling,
+            await lookupOnce(),
+            silent: true,
+            forceExamples: true,
+          );
+        }
+      }());
+    }
+    if (settings.autoAiMnemonic) {
       final info = _aiInfoByWord[key];
-      if (info == null || info.enrich.isEmpty) {
-        await _runAiEnrich(word.spelling, await lookupOnce(), silent: true);
-      }
-      if (mounted &&
-          _spellingExample(word.spelling, await lookupOnce()) == null &&
-          !_autoExampleAttempts.contains(key)) {
-        _autoExampleAttempts.add(key);
-        await _runAiEnrich(
-          word.spelling,
-          await lookupOnce(),
-          silent: true,
-          forceExamples: true,
-        );
+      final hasMnemonic =
+          info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
+      if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
+        tasks.add(() async {
+          await _runAiMnemonic(word.spelling, await lookupOnce(), silent: true);
+        }());
       }
     }
-    if (!mounted || !settings.autoAiMnemonic) return;
-    final info = _aiInfoByWord[key];
-    final hasMnemonic =
-        info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
-    if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
-      await _runAiMnemonic(word.spelling, await lookupOnce(), silent: true);
-    }
+    if (tasks.isNotEmpty) await Future.wait(tasks);
   }
 
-  /// Warms the next word in the queue while the current one is up, so
-  /// revealing it later does not wait on generation. Settings-gated and
+  /// Warms the current and next word in the queue while the current one is up,
+  /// so revealing them does not wait on generation. Settings-gated and
   /// missing-only inside [_maybeAutoGenerateAi].
   void _prefetchNextAi() {
     final queue = _session?.queue ?? const <MaiMemoWordEntry>[];
-    if (queue.length < 2) return;
-    unawaited(_maybeAutoGenerateAi(queue[1]));
+    if (queue.isEmpty) return;
+    unawaited(_maybeAutoGenerateAi(queue[0]));
+    if (queue.length >= 2) {
+      unawaited(_maybeAutoGenerateAi(queue[1]));
+    }
   }
 
   /// AI完善： generates the detail categories for [word] in one request and
@@ -643,6 +651,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         word: key,
         enrich: enrich,
         mnemonics: existing?.mnemonics ?? const [],
+        mnemonicsManual: existing?.mnemonicsManual ?? false,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
@@ -864,6 +873,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             order: widget.controller.settings.wordDetailOrder,
             hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
             onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
+            onAddWord: (w) => addWordFromPopup(
+              context,
+              widget.controller,
+              w,
+              sourceLabel: '墨墨背词',
+            ),
           ),
         ],
         if (showActions) ...[
@@ -2178,6 +2193,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                           hoverEnglishText(
                             ex,
                             frontExampleStyle,
+                            onAddWord: (w) => addWordFromPopup(
+                              context,
+                              widget.controller,
+                              w,
+                              sourceLabel: '墨墨背词',
+                            ),
                             highlightedWords: frontHighlightWords,
                             highlightStyle: frontExampleStyle.copyWith(
                               color: lx.accent,
@@ -2274,6 +2295,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
                       onEditMnemonic: (i, t) =>
                           _editMnemonic(word.spelling, i, t),
+                      onAddWord: (w) => addWordFromPopup(
+                        context,
+                        widget.controller,
+                        w,
+                        sourceLabel: '墨墨背词',
+                      ),
                     ),
                 ],
               ],
@@ -2648,6 +2675,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       if (sheetOpen) setSheet(() {});
                     },
                     onAiMnemonicLongPress: _showAiMnemonicPromptPicker,
+                    onAddWord: (w) => addWordFromPopup(
+                      context,
+                      widget.controller,
+                      w,
+                      sourceLabel: '墨墨背词',
+                    ),
                   ),
                 if (!_isToday) ...[
                   const SizedBox(height: LxSpace.md),

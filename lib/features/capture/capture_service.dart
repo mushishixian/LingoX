@@ -50,6 +50,7 @@ class CaptureService extends ChangeNotifier {
   /// Where the text in the open translate popup was taken from; saved with
   /// the card. Empty when unknown (input or clipboard).
   ({String app, String title}) _popupOrigin = (app: '', title: '');
+  String _popupOriginUrl = '';
 
   /// Word and sentence the open popup was opened with (指针取词 path); the
   /// sentence is saved as the card's origin context when the saved front
@@ -57,7 +58,13 @@ class CaptureService extends ChangeNotifier {
   String _popupWord = '';
   String _popupContext = '';
   bool _capturing = false;
+  DateTime? _lastBrowserOpenAt;
+  static const Duration _browserPriorityWindow = Duration(seconds: 1);
   Map<String, bool> _hotkeyStatus = const {};
+
+  bool get _browserPriorityActive =>
+      _lastBrowserOpenAt != null &&
+      DateTime.now().difference(_lastBrowserOpenAt!) < _browserPriorityWindow;
 
   /// Settings key the hotkeys were last registered for; null means never.
   String? _appliedKey;
@@ -193,10 +200,14 @@ class CaptureService extends ChangeNotifier {
   Future<void> open({
     String text = '',
     ({String app, String title}) origin = (app: '', title: ''),
+    String originUrl = '',
     String context = '',
+    bool fromBrowser = false,
   }) async {
+    if (fromBrowser) _lastBrowserOpenAt = DateTime.now();
     _openMode = 'translate';
     _popupOrigin = origin;
+    _popupOriginUrl = originUrl;
     _popupWord = text;
     _popupContext = context;
     _setOpen(true);
@@ -213,14 +224,15 @@ class CaptureService extends ChangeNotifier {
   }
 
   /// Shows the popup in AI查询 (query) mode, centred on the monitor.
-  Future<void> openQuery() async {
+  Future<void> openQuery({String text = ''}) async {
     _openMode = 'query';
     _popupOrigin = (app: '', title: '');
+    _popupOriginUrl = '';
     _popupWord = '';
     _popupContext = '';
     _setOpen(true);
     await CaptureChannel.showPopup(
-      text: '',
+      text: text,
       settingsJson: jsonEncode(controller.settings.toJson()),
       position: 'center',
       closeOnBlur: controller.settings.captureCloseOnBlur,
@@ -246,6 +258,7 @@ class CaptureService extends ChangeNotifier {
   Future<void> saveCard(
     CaptureCardDraft d, {
     ({String app, String title}) origin = (app: '', title: ''),
+    String originUrl = '',
   }) async {
     // Cards from the AI查询 popup come through here too; they keep their own
     // source and origin, not the app the text was captured from.
@@ -270,6 +283,7 @@ class CaptureService extends ChangeNotifier {
       originTitle: fromQuery
           ? (d.originTitle.isNotEmpty ? d.originTitle : 'AI查询')
           : origin.title,
+      originUrl: fromQuery ? '' : originUrl,
     );
     // Duplicates still throw so popup callers can show “already a card”.
     if (await addWordCard(controller.repository, draft) ==
@@ -285,7 +299,11 @@ class CaptureService extends ChangeNotifier {
   Future<void> _saveCardFromPopup(String draftJson) async {
     final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
     try {
-      await saveCard(CaptureCardDraft.fromJson(decoded), origin: _popupOrigin);
+      await saveCard(
+        CaptureCardDraft.fromJson(decoded),
+        origin: _popupOrigin,
+        originUrl: _popupOriginUrl,
+      );
     } on DuplicateStudyCardException catch (error) {
       throw PlatformException(code: 'DUPLICATE', message: error.existing.front);
     }
@@ -448,13 +466,14 @@ class CaptureService extends ChangeNotifier {
   /// the popup with it (replacing an open popup's text). Ignored while a
   /// previous double-click capture is still running.
   Future<void> _translateDoubleClick() async {
-    if (_capturing) return;
+    if (_capturing || _browserPriorityActive) return;
     _capturing = true;
     try {
       final sel = await CaptureChannel.captureSelection(
         restoreClipboard: controller.settings.captureRestoreClipboard,
         source: 'doubleClick',
       );
+      if (_browserPriorityActive) return;
       final text = sel.text.trim();
       debugPrint(
         '[capture] doubleClick method=${sel.method} chars=${text.length}',

@@ -4,7 +4,10 @@ import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
@@ -16,9 +19,120 @@ import 'package:lingox/core/ui/tokens.dart';
 /// never nest. A host may pass [WordPopupAddCallback] to show a
 /// plus button in the popup.
 
-/// Callback that adds a word as a study card (card review passes its
-/// add-word handler; the word detail passes none).
+/// Callback that adds a word as a study card.
 typedef WordPopupAddCallback = Future<void> Function(String word);
+
+/// Inherited default [WordPopupAddCallback] for every [HoverWord] below
+/// (word details, AI query results, etc.) when an explicit callback is not
+/// passed directly to [hoverEnglishText] / [hoverEnglishSpans].
+class WordPopupAddScope extends InheritedWidget {
+  final WordPopupAddCallback? onAddWord;
+
+  const WordPopupAddScope({
+    super.key,
+    required this.onAddWord,
+    required super.child,
+  });
+
+  static WordPopupAddCallback? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WordPopupAddScope>()?.onAddWord;
+
+  @override
+  bool updateShouldNotify(WordPopupAddScope oldWidget) =>
+      onAddWord != oldWidget.onAddWord;
+}
+
+/// Standard plus-button handler for in-app word/card details: looks [word] up
+/// in the offline dictionary (falling back to stored AI info when absent),
+/// adds it as a study card, notifies [controller], and shows a toast.
+Future<void> addWordFromPopup(
+  BuildContext context,
+  AppController controller,
+  String word, {
+  required String sourceLabel,
+}) async {
+  try {
+    final dict = await OfflineDictionary.instance();
+    final lookup = dict.lookup(word);
+    WordCardDraft? draft;
+    if (lookup != null) {
+      draft = buildWordCardDraft(
+        front: lookup.entry.word,
+        dict: lookup,
+        source: 'manual',
+        sourceLabel: sourceLabel,
+      );
+    } else {
+      final info = await controller.repository.getAiWordInfo(
+        normalizeAiWordKey(word),
+      );
+      if (info != null && info.enrich.isNotEmpty) {
+        final rawSenses = info.enrich['senses'];
+        String? firstMeaning;
+        if (rawSenses is List) {
+          for (final s in rawSenses) {
+            if (s is Map) {
+              final m = s['meaning']?.toString().trim() ?? '';
+              if (m.isNotEmpty) {
+                firstMeaning = m;
+                break;
+              }
+            }
+          }
+        }
+        final examples = <WordCardExample>[];
+        final rawExamples = info.enrich['examples'];
+        if (rawExamples is List) {
+          for (final e in rawExamples) {
+            if (e is Map &&
+                (e['en']?.toString().trim().isNotEmpty ?? false)) {
+              examples.add(
+                WordCardExample(
+                  en: e['en'].toString().trim(),
+                  zh: e['zh']?.toString().trim() ?? '',
+                ),
+              );
+            }
+          }
+        }
+        if (firstMeaning != null || examples.isNotEmpty) {
+          draft = buildWordCardDraft(
+            front: word.trim(),
+            fallbackMeaning: firstMeaning,
+            examples: examples,
+            source: 'manual',
+            sourceLabel: sourceLabel,
+          );
+        }
+      }
+    }
+    String title;
+    if (draft == null) {
+      title = '词典未收录';
+    } else {
+      final added = await addWordCard(controller.repository, draft);
+      controller.notifyCardsChanged();
+      title = added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
+    }
+    if (!context.mounted) return;
+    if (context.findAncestorStateOfType<FToasterState>() != null) {
+      showFToast(
+        context: context,
+        icon: title == '已加入卡片' ? const Icon(FIcons.check) : null,
+        title: Text(title),
+      );
+    }
+  } catch (e) {
+    if (!context.mounted) return;
+    if (context.findAncestorStateOfType<FToasterState>() != null) {
+      showFToast(
+        context: context,
+        title: const Text('加入失败'),
+        description: Text('$e'),
+      );
+    }
+  }
+}
 
 /// Every English token in [text] becomes a [HoverWord]: hovering (mouse) or
 /// tapping (touch) it pops up that word's dictionary explanation. Non-English
@@ -120,6 +234,9 @@ class HoverWordState extends State<HoverWord> {
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
+  WordPopupAddCallback? _effectiveOnAddWord() =>
+      widget.onAddWord ?? WordPopupAddScope.maybeOf(context);
+
   void _show({required bool modal}) {
     final rect = _anchorRect();
     if (rect == null || !mounted) return;
@@ -128,7 +245,7 @@ class HoverWordState extends State<HoverWord> {
       _word,
       rect,
       modal: modal,
-      onAddWord: widget.onAddWord,
+      onAddWord: _effectiveOnAddWord(),
     );
   }
 
@@ -169,7 +286,7 @@ class HoverWordState extends State<HoverWord> {
                 context,
                 _word,
                 rect,
-                onAddWord: widget.onAddWord,
+                onAddWord: _effectiveOnAddWord(),
               );
             }
           }

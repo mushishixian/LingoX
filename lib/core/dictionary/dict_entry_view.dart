@@ -98,6 +98,9 @@ class DictEntryView extends StatelessWidget {
   /// only: hidden blocks are still generated and stored as usual.
   final List<String>? hiddenBlocks;
 
+  /// Optional plus-button handler for English-word popups inside this detail.
+  final WordPopupAddCallback? onAddWord;
+
   const DictEntryView(
     this.lookup, {
     super.key,
@@ -113,6 +116,7 @@ class DictEntryView extends StatelessWidget {
     this.showAiActions = true,
     this.onEditMnemonic,
     this.hiddenBlocks,
+    this.onAddWord,
   });
 
   @override
@@ -610,7 +614,11 @@ class DictEntryView extends StatelessWidget {
         ],
       ],
     );
-    return selectable ? LxSelectable(child: body) : body;
+    Widget result = selectable ? LxSelectable(child: body) : body;
+    if (onAddWord != null) {
+      result = WordPopupAddScope(onAddWord: onAddWord, child: result);
+    }
+    return result;
   }
 }
 
@@ -637,6 +645,9 @@ class AiWordInfoSections extends StatelessWidget {
   /// Block keys hidden from display (see [DictEntryView.hiddenBlocks]).
   final List<String>? hiddenBlocks;
 
+  /// Optional plus-button handler for English-word popups inside these blocks.
+  final WordPopupAddCallback? onAddWord;
+
   const AiWordInfoSections({
     super.key,
     required this.info,
@@ -644,6 +655,7 @@ class AiWordInfoSections extends StatelessWidget {
     this.order,
     this.onEditMnemonic,
     this.hiddenBlocks,
+    this.onAddWord,
   });
 
   @override
@@ -679,7 +691,7 @@ class AiWordInfoSections extends StatelessWidget {
                 ));
       if (w != null) widgets.add(w);
     }
-    return Column(
+    Widget result = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         for (var i = 0; i < widgets.length; i++) ...[
@@ -688,6 +700,10 @@ class AiWordInfoSections extends StatelessWidget {
         ],
       ],
     );
+    if (onAddWord != null) {
+      result = WordPopupAddScope(onAddWord: onAddWord, child: result);
+    }
+    return result;
   }
 }
 
