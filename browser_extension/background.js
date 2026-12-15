@@ -1,30 +1,53 @@
-const BRIDGE_BASE = 'http://127.0.0.1:47831';
+const BRIDGE_BASE = 'http://127.0.0.1:38471';
 const ALARM_NAME = 'lingox-hot-reload';
 const DEFAULT_SETTINGS = {
   ytCaptions: true,
   altClick: true,
+  shiftTranslate: true,
   autoSelect: false,
   autoReload: true,
 };
 
 let lastVersion = null;
 let autoReloadEnabled = true;
+let syncedSettingsJson = '';
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
   return { ...DEFAULT_SETTINGS, ...stored };
 }
 
+async function syncSettingsFromHealth(remote) {
+  if (!remote || typeof remote !== 'object') return;
+  const next = {
+    ytCaptions: remote.ytCaptions !== undefined ? Boolean(remote.ytCaptions) : DEFAULT_SETTINGS.ytCaptions,
+    altClick: remote.altClick !== undefined ? Boolean(remote.altClick) : DEFAULT_SETTINGS.altClick,
+    shiftTranslate: remote.shiftTranslate !== undefined ? Boolean(remote.shiftTranslate) : DEFAULT_SETTINGS.shiftTranslate,
+    autoSelect: remote.autoSelect !== undefined ? Boolean(remote.autoSelect) : DEFAULT_SETTINGS.autoSelect,
+    autoReload: remote.autoReload !== undefined ? Boolean(remote.autoReload) : DEFAULT_SETTINGS.autoReload,
+  };
+  autoReloadEnabled = next.autoReload;
+  const json = JSON.stringify(next);
+  if (json !== syncedSettingsJson) {
+    syncedSettingsJson = json;
+    await chrome.storage.local.set(next);
+  }
+}
+
 async function fetchHealth() {
   const res = await fetch(`${BRIDGE_BASE}/health`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return await res.json();
+  const data = await res.json();
+  if (data && data.settings) {
+    await syncSettingsFromHealth(data.settings);
+  }
+  return data;
 }
 
 async function checkHotReload() {
-  if (!autoReloadEnabled) return;
   try {
     const data = await fetchHealth();
+    if (!autoReloadEnabled) return;
     const version = data && typeof data.version === 'string' ? data.version : null;
     if (!version || version === 'none' || version === 'err') return;
     if (lastVersion === null) {
@@ -55,20 +78,13 @@ chrome.runtime.onStartup.addListener(() => {
   initHotReload();
 });
 
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.autoReload) {
-    autoReloadEnabled = Boolean(changes.autoReload.newValue);
-    if (autoReloadEnabled) checkHotReload();
-  }
-});
-
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
     checkHotReload();
   }
 });
 
-// Fast poll while Service Worker is awake during active development.
+// Fast poll while Service Worker is awake: syncs LingoX settings & hot-reloads.
 setInterval(() => {
   checkHotReload();
 }, 3000);

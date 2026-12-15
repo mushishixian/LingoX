@@ -49,6 +49,13 @@ void main() {
       final first = await getHealth();
       expect(first['ok'], isTrue);
       expect(first['app'], 'LingoX');
+      expect(first['settings'], {
+        'ytCaptions': true,
+        'altClick': true,
+        'shiftTranslate': true,
+        'autoSelect': false,
+        'autoReload': true,
+      });
       final v1 = first['version'] as String;
       expect(v1, isNot('none'));
 

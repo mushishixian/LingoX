@@ -3361,6 +3361,47 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      _FormCard(
+        title: '浏览器扩展',
+        description:
+            'Chrome / Edge 扩展设置（监听 127.0.0.1:38471，修改后数秒内自动同步到浏览器）',
+        children: [
+          FSwitch(
+            label: const Text('YouTube 字幕点词'),
+            description: _help(context, '点击字幕英文词自动暂停并唤起 LingoX 弹窗，存卡带时间戳'),
+            value: settings.browserExtYtCaptions,
+            onChange: (v) => save(settings.copyWith(browserExtYtCaptions: v)),
+          ),
+          FSwitch(
+            label: const Text('网页 Alt + 点击取词'),
+            description: _help(context, '按住 Alt 单击英文词高亮并唤起 LingoX 弹窗'),
+            value: settings.browserExtAltClick,
+            onChange: (v) => save(settings.copyWith(browserExtAltClick: v)),
+          ),
+          FSwitch(
+            label: const Text('网页 Shift + 点击翻译段落'),
+            description: _help(context, '按住 Shift 单击段落高亮并调用 LingoX 原生弹窗翻译整段'),
+            value: settings.browserExtShiftTranslate,
+            onChange: (v) =>
+                save(settings.copyWith(browserExtShiftTranslate: v)),
+          ),
+          FSwitch(
+            label: const Text('划词自动弹窗'),
+            description: _help(
+              context,
+              '网页选中英文松手后自动唤起 LingoX 弹窗；关闭时可按 Alt+L 手动触发',
+            ),
+            value: settings.browserExtAutoSelect,
+            onChange: (v) => save(settings.copyWith(browserExtAutoSelect: v)),
+          ),
+          FSwitch(
+            label: const Text('开发自动热重载'),
+            description: _help(context, '修改扩展源码后自动重载扩展，无需重新安装'),
+            value: settings.browserExtAutoReload,
+            onChange: (v) => save(settings.copyWith(browserExtAutoReload: v)),
+          ),
+        ],
+      ),
     ];
   }
 

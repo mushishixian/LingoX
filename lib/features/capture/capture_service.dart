@@ -58,7 +58,13 @@ class CaptureService extends ChangeNotifier {
   String _popupWord = '';
   String _popupContext = '';
   bool _capturing = false;
+  DateTime? _lastBrowserOpenAt;
+  static const Duration _browserPriorityWindow = Duration(seconds: 1);
   Map<String, bool> _hotkeyStatus = const {};
+
+  bool get _browserPriorityActive =>
+      _lastBrowserOpenAt != null &&
+      DateTime.now().difference(_lastBrowserOpenAt!) < _browserPriorityWindow;
 
   /// Settings key the hotkeys were last registered for; null means never.
   String? _appliedKey;
@@ -196,7 +202,9 @@ class CaptureService extends ChangeNotifier {
     ({String app, String title}) origin = (app: '', title: ''),
     String originUrl = '',
     String context = '',
+    bool fromBrowser = false,
   }) async {
+    if (fromBrowser) _lastBrowserOpenAt = DateTime.now();
     _openMode = 'translate';
     _popupOrigin = origin;
     _popupOriginUrl = originUrl;
@@ -458,13 +466,14 @@ class CaptureService extends ChangeNotifier {
   /// the popup with it (replacing an open popup's text). Ignored while a
   /// previous double-click capture is still running.
   Future<void> _translateDoubleClick() async {
-    if (_capturing) return;
+    if (_capturing || _browserPriorityActive) return;
     _capturing = true;
     try {
       final sel = await CaptureChannel.captureSelection(
         restoreClipboard: controller.settings.captureRestoreClipboard,
         source: 'doubleClick',
       );
+      if (_browserPriorityActive) return;
       final text = sel.text.trim();
       debugPrint(
         '[capture] doubleClick method=${sel.method} chars=${text.length}',

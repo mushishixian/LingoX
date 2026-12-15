@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:lingox/core/state/app_controller.dart';
 
 /// Default loopback port for the LingoX desktop browser extension bridge.
-const int kBrowserBridgeDefaultPort = 47831;
+const int kBrowserBridgeDefaultPort = 38471;
 
 /// Lightweight localhost HTTP server on desktop that lets the Chrome/Edge
 /// extension forward captured words/sentences directly to LingoX's native
@@ -35,7 +35,11 @@ class BrowserBridgeService {
       return;
     }
     try {
-      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+      final server = await HttpServer.bind(
+        InternetAddress.loopbackIPv4,
+        port,
+        shared: true,
+      );
       _server = server;
       unawaited(_serve(server));
     } catch (e) {
@@ -79,10 +83,18 @@ class BrowserBridgeService {
 
     final path = req.uri.path;
     if (req.method == 'GET' && path == '/health') {
+      final s = controller.settings;
       _sendJson(res, HttpStatus.ok, {
         'ok': true,
         'app': 'LingoX',
         'version': _extensionVersionSignature(),
+        'settings': {
+          'ytCaptions': s.browserExtYtCaptions,
+          'altClick': s.browserExtAltClick,
+          'shiftTranslate': s.browserExtShiftTranslate,
+          'autoSelect': s.browserExtAutoSelect,
+          'autoReload': s.browserExtAutoReload,
+        },
       });
       return;
     }
@@ -120,6 +132,7 @@ class BrowserBridgeService {
         context: context,
         origin: (app: app.isEmpty ? 'Browser' : app, title: title),
         originUrl: url,
+        fromBrowser: true,
       );
       _sendJson(res, HttpStatus.ok, {'ok': true});
       return;

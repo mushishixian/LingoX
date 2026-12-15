@@ -2,13 +2,18 @@
   const DEFAULT_SETTINGS = {
     ytCaptions: true,
     altClick: true,
+    shiftTranslate: true,
     autoSelect: false,
   };
   const WORD_RE = /[A-Za-z][A-Za-z'-]*/g;
   const SINGLE_WORD_RE = /^[A-Za-z][A-Za-z'-]*$/;
+  const HIGHLIGHT_STYLE_ID = 'lingox-highlight-style';
 
   let settings = { ...DEFAULT_SETTINGS };
   let ytObserver = null;
+  let highlightTimer = null;
+  let fallbackOutlineEl = null;
+  let fallbackSpanEl = null;
 
   chrome.storage.local.get(DEFAULT_SETTINGS, (stored) => {
     settings = { ...DEFAULT_SETTINGS, ...stored };
@@ -24,6 +29,71 @@
     }
     syncYouTubeObserver();
   });
+
+  function ensureHighlightStyles() {
+    if (document.getElementById(HIGHLIGHT_STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = HIGHLIGHT_STYLE_ID;
+    style.textContent = `
+      ::highlight(lx-picked-word) {
+        background-color: rgba(250, 204, 21, 0.55);
+        color: inherit;
+      }
+      ::highlight(lx-picked-para) {
+        background-color: rgba(59, 130, 246, 0.16);
+        color: inherit;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function clearHighlights() {
+    if (highlightTimer) {
+      clearTimeout(highlightTimer);
+      highlightTimer = null;
+    }
+    if (typeof CSS !== 'undefined' && CSS.highlights) {
+      CSS.highlights.delete('lx-picked-word');
+      CSS.highlights.delete('lx-picked-para');
+    }
+    if (fallbackOutlineEl) {
+      fallbackOutlineEl.style.outline = '';
+      fallbackOutlineEl.style.backgroundColor = '';
+      fallbackOutlineEl = null;
+    }
+    if (fallbackSpanEl) {
+      fallbackSpanEl.style.backgroundColor = '';
+      fallbackSpanEl.style.borderRadius = '';
+      fallbackSpanEl = null;
+    }
+  }
+
+  function highlightRange(name, range, durationMs, fallbackEl) {
+    clearHighlights();
+    ensureHighlightStyles();
+    if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined') {
+      CSS.highlights.set(name, new Highlight(range));
+    } else if (name === 'lx-picked-word') {
+      const sel = window.getSelection();
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } else if (fallbackEl) {
+      fallbackEl.style.outline = '2px solid rgba(59, 130, 246, 0.45)';
+      fallbackEl.style.backgroundColor = 'rgba(59, 130, 246, 0.08)';
+      fallbackOutlineEl = fallbackEl;
+    }
+    highlightTimer = setTimeout(clearHighlights, durationMs);
+  }
+
+  function highlightSpan(span, durationMs) {
+    clearHighlights();
+    span.style.backgroundColor = 'rgba(250, 204, 21, 0.45)';
+    span.style.borderRadius = '3px';
+    fallbackSpanEl = span;
+    highlightTimer = setTimeout(clearHighlights, durationMs);
+  }
 
   function openNativePopup(payload) {
     if (!payload || !payload.text || !payload.text.trim()) return;
@@ -47,16 +117,41 @@
     return clean.slice(0, 280);
   }
 
-  function blockTextAround(node) {
+  function isEditableTarget(target) {
+    if (!target || !target.closest) return false;
+    return Boolean(target.closest('input, textarea, select, [contenteditable="true"]'));
+  }
+
+  function blockElementAround(node) {
     let el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
-    while (el && el !== document.body) {
+    const preferred = 'p, li, blockquote, td, th, dd, dt, h1, h2, h3, h4, h5, h6, figcaption';
+    if (el && el.closest) {
+      const match = el.closest(preferred);
+      if (match) {
+        const len = (match.innerText || match.textContent || '').replace(/\s+/g, ' ').trim().length;
+        if (len >= 2 && len <= 2000) return match;
+      }
+    }
+    let fallback = null;
+    while (el && el !== document.body && el !== document.documentElement) {
       const display = getComputedStyle(el).display;
-      if (display === 'block' || display === 'list-item' || display === 'table-cell' || el.tagName === 'P') {
-        return el.innerText || el.textContent || '';
+      const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (display === 'block' || display === 'list-item' || display === 'table-cell') {
+        if (text.length >= 2 && text.length <= 2000) {
+          return el;
+        }
+        if (!fallback && text.length >= 2) {
+          fallback = el;
+        }
       }
       el = el.parentElement;
     }
-    return '';
+    return fallback;
+  }
+
+  function blockTextAround(node) {
+    const el = blockElementAround(node);
+    return el ? el.innerText || el.textContent || '' : '';
   }
 
   // --- YouTube clickable captions ---
@@ -160,6 +255,8 @@
       const word = (target.dataset.lxWord || target.textContent || '').trim();
       if (!word) return;
 
+      highlightSpan(target, 2500);
+
       const video = document.querySelector('video');
       if (video && !video.paused) {
         video.pause();
@@ -185,7 +282,7 @@
     true,
   );
 
-  // --- Web page word capture (Alt + Click) ---
+  // --- Web page word capture (Alt + Click, with highlight) ---
   function wordAtPoint(x, y) {
     let textNode = null;
     let offset = 0;
@@ -221,23 +318,34 @@
     while (start > 0 && isWordChar(text[start - 1])) start -= 1;
     while (end < text.length && isWordChar(text[end])) end += 1;
 
-    const word = text.slice(start, end).replace(/^['-]+|['-]+$/g, '');
+    while (start < end && (text[start] === "'" || text[start] === '-')) start += 1;
+    while (end > start && (text[end - 1] === "'" || text[end - 1] === '-')) end -= 1;
+
+    const word = text.slice(start, end);
     if (!word || !SINGLE_WORD_RE.test(word)) return null;
 
     const context = extractSentenceFromText(blockTextAround(textNode), word);
-    return { word, context };
+    return { word, context, textNode, start, end };
   }
 
   document.addEventListener(
     'click',
     (e) => {
-      if (!settings.altClick || !e.altKey || e.button !== 0) return;
+      if (!settings.altClick || !e.altKey || e.shiftKey || e.ctrlKey || e.metaKey || e.button !== 0) {
+        return;
+      }
       if (e.target && e.target.closest && e.target.closest('[data-lx-word]')) return;
       const hit = wordAtPoint(e.clientX, e.clientY);
       if (!hit) return;
 
       e.preventDefault();
       e.stopPropagation();
+
+      const range = document.createRange();
+      range.setStart(hit.textNode, hit.start);
+      range.setEnd(hit.textNode, hit.end);
+      highlightRange('lx-picked-word', range, 2500);
+
       openNativePopup({
         text: hit.word,
         context: hit.context,
@@ -245,6 +353,83 @@
         title: document.title,
         app: isYouTube() ? 'YouTube' : 'Browser',
       });
+    },
+    true,
+  );
+
+  // --- Shift + Click to translate the whole paragraph via LingoX ---
+  let shiftDown = null;
+  let suppressNextShiftClick = false;
+
+  function triggerShiftTranslate(target) {
+    const blockEl = blockElementAround(target);
+    if (!blockEl) return;
+    let paragraph = (blockEl.innerText || blockEl.textContent || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (paragraph.length < 2) return;
+    if (paragraph.length > 2000) {
+      paragraph = paragraph.slice(0, 2000);
+    }
+
+    const range = document.createRange();
+    range.selectNodeContents(blockEl);
+    highlightRange('lx-picked-para', range, 2000, blockEl);
+
+    openNativePopup({
+      text: paragraph,
+      context: '',
+      url: isYouTube() ? youtubeTimestampUrl() : location.href,
+      title: document.title,
+      app: isYouTube() ? 'YouTube' : 'Browser',
+    });
+  }
+
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (!settings.shiftTranslate || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.button !== 0) {
+        shiftDown = null;
+        return;
+      }
+      if (isEditableTarget(e.target)) {
+        shiftDown = null;
+        return;
+      }
+      shiftDown = { x: e.clientX, y: e.clientY, target: e.target };
+      // Prevent Chrome's native Shift-click selection expansion from swallowing the gesture.
+      e.preventDefault();
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'mouseup',
+    (e) => {
+      const down = shiftDown;
+      shiftDown = null;
+      if (!down || e.button !== 0) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) return;
+
+      suppressNextShiftClick = true;
+      setTimeout(() => {
+        suppressNextShiftClick = false;
+      }, 300);
+      triggerShiftTranslate(down.target);
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (!suppressNextShiftClick) return;
+      suppressNextShiftClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === 'function') {
+        e.stopImmediatePropagation();
+      }
     },
     true,
   );
@@ -267,9 +452,7 @@
 
   document.addEventListener('mouseup', (e) => {
     if (!settings.autoSelect) return;
-    if (e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable="true"]')) {
-      return;
-    }
+    if (isEditableTarget(e.target)) return;
     setTimeout(sendCurrentSelection, 20);
   });
 

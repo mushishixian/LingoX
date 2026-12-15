@@ -6,7 +6,7 @@ class BrowserBridgeService {
 
   int? get boundPort => null;
 
-  Future<void> start({int port = 47831, bool allowInTest = false}) async {}
+  Future<void> start({int port = 38471, bool allowInTest = false}) async {}
 
   Future<void> stop() async {}
 }
