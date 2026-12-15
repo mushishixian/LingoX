@@ -3379,8 +3379,11 @@ class _SettingsPageState extends State<SettingsPage> {
             onChange: (v) => save(settings.copyWith(browserExtAltClick: v)),
           ),
           FSwitch(
-            label: const Text('网页 Shift + 点击翻译段落'),
-            description: _help(context, '按住 Shift 单击段落高亮并调用 LingoX 原生弹窗翻译整段'),
+            label: const Text('按 Shift 翻译鼠标所在段落'),
+            description: _help(
+              context,
+              '鼠标指向段落单按 Shift，在下方插入双语译文（优先浏览器内置翻译，不可用时回退 LingoX AI）',
+            ),
             value: settings.browserExtShiftTranslate,
             onChange: (v) =>
                 save(settings.copyWith(browserExtShiftTranslate: v)),

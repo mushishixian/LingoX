@@ -121,6 +121,16 @@ void main() {
       expect(saved.originTitle, 'English Podcast - YouTube');
       expect(saved.originUrl, 'https://www.youtube.com/watch?v=abc&t=42s');
       expect(saved.originContext, 'It was pure serendipity that we met.');
+
+      final queryReq = await client.postUrl(
+        Uri.parse('http://127.0.0.1:$port/query'),
+      );
+      queryReq.headers.contentType = ContentType.json;
+      queryReq.write(jsonEncode({'text': 'Analyze this paragraph.'}));
+      final queryRes = await queryReq.close();
+      expect(queryRes.statusCode, HttpStatus.ok);
+      expect(controller.capture.isOpen, isTrue);
+      expect(controller.capture.openMode, 'query');
     },
   );
 }

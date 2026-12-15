@@ -224,7 +224,7 @@ class CaptureService extends ChangeNotifier {
   }
 
   /// Shows the popup in AI查询 (query) mode, centred on the monitor.
-  Future<void> openQuery() async {
+  Future<void> openQuery({String text = ''}) async {
     _openMode = 'query';
     _popupOrigin = (app: '', title: '');
     _popupOriginUrl = '';
@@ -232,7 +232,7 @@ class CaptureService extends ChangeNotifier {
     _popupContext = '';
     _setOpen(true);
     await CaptureChannel.showPopup(
-      text: '',
+      text: text,
       settingsJson: jsonEncode(controller.settings.toJson()),
       position: 'center',
       closeOnBlur: controller.settings.captureCloseOnBlur,

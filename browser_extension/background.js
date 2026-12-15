@@ -70,13 +70,68 @@ async function initHotReload() {
   await checkHotReload();
 }
 
+function registerContextMenus() {
+  if (!chrome.contextMenus) return;
+  chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    chrome.contextMenus.create(
+      {
+        id: 'lingox-translate',
+        title: '用 LingoX 翻译',
+        contexts: ['selection'],
+      },
+      () => {
+        void chrome.runtime.lastError;
+      },
+    );
+  });
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   initHotReload();
+  registerContextMenus();
 });
 
 chrome.runtime.onStartup.addListener(() => {
   initHotReload();
+  registerContextMenus();
 });
+
+if (chrome.contextMenus) {
+  chrome.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== 'lingox-translate') return;
+    const fallbackText = (info.selectionText || '').trim();
+    const sendFallback = () => {
+      if (!fallbackText) return;
+      fetch(`${BRIDGE_BASE}/popup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: fallbackText,
+          context: '',
+          url: info.pageUrl || (tab && tab.url) || '',
+          title: (tab && tab.title) || '',
+          app: 'Browser',
+        }),
+      }).catch(() => {});
+    };
+    if (tab && typeof tab.id === 'number' && tab.id >= 0) {
+      chrome.tabs.sendMessage(
+        tab.id,
+        { type: 'captureSelectionContext', fallbackText },
+        (res) => {
+          if (chrome.runtime.lastError || !res || !res.ok) {
+            sendFallback();
+          }
+        },
+      );
+    } else {
+      sendFallback();
+    }
+  });
+}
+
+registerContextMenus();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM_NAME) {
@@ -102,6 +157,33 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })
       .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
       .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'translateText') {
+    fetch(`${BRIDGE_BASE}/translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: msg.payload?.text || '',
+        target: msg.payload?.target || 'auto',
+      }),
+    })
+      .then((res) => res.json())
+      .then((data) => sendResponse(data))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'openQuery') {
+    fetch(`${BRIDGE_BASE}/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: msg.payload?.text || '' }),
+    })
+      .then((res) => res.json())
+      .then((data) => sendResponse(data))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
   }

@@ -31,6 +31,7 @@ class QueryPopup extends StatefulWidget {
     required this.settings,
     required this.aiClient,
     this.initialText = '',
+    this.autoSubmit = false,
     required this.onClose,
     required this.onSaveCard,
     this.onSaveQuery,
@@ -43,8 +44,10 @@ class QueryPopup extends StatefulWidget {
   final AppSettings settings;
   final AiClient aiClient;
 
-  /// Pre-fills the input; nothing is asked until the user does.
+  /// Pre-fills the input; nothing is asked until the user does (unless
+  /// [autoSubmit] is true).
   final String initialText;
+  final bool autoSubmit;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
 
@@ -123,7 +126,12 @@ class _QueryPopupState extends State<QueryPopup> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _inputFocus.requestFocus();
+      if (!mounted) return;
+      if (widget.autoSubmit && _input.text.trim().isNotEmpty) {
+        _onAsk();
+      } else {
+        _inputFocus.requestFocus();
+      }
     });
   }
 

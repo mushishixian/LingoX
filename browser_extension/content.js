@@ -124,6 +124,9 @@
 
   function blockElementAround(node) {
     let el = node && node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    if (el && el.closest && el.closest('[data-lx-translation="1"]')) {
+      return null;
+    }
     const preferred = 'p, li, blockquote, td, th, dd, dt, h1, h2, h3, h4, h5, h6, figcaption';
     if (el && el.closest) {
       const match = el.closest(preferred);
@@ -134,6 +137,10 @@
     }
     let fallback = null;
     while (el && el !== document.body && el !== document.documentElement) {
+      if (el.dataset && el.dataset.lxTranslation === '1') {
+        el = el.parentElement;
+        continue;
+      }
       const display = getComputedStyle(el).display;
       const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
       if (display === 'block' || display === 'list-item' || display === 'table-cell') {
@@ -357,13 +364,105 @@
     true,
   );
 
-  // --- Shift + Click to translate the whole paragraph via LingoX ---
-  let shiftDown = null;
-  let suppressNextShiftClick = false;
+  // --- Single Shift tap: bilingual paragraph translation (built-in Translator -> LingoX AI fallback) ---
+  let lastMouse = null;
+  let shiftTapPending = false;
+  const translatorCache = new Map();
 
-  function triggerShiftTranslate(target) {
-    const blockEl = blockElementAround(target);
+  document.addEventListener(
+    'mousemove',
+    (e) => {
+      lastMouse = { x: e.clientX, y: e.clientY };
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'mousedown',
+    () => {
+      shiftTapPending = false;
+    },
+    true,
+  );
+
+  const translatorWarmups = new Set();
+
+  async function translateWithChromeBuiltIn(text) {
+    const hasChinese = /[\u4e00-\u9fff]/.test(text);
+    const sourceLanguage = hasChinese ? 'zh' : 'en';
+    const targetLanguage = hasChinese ? 'en' : 'zh';
+    const key = `${sourceLanguage}->${targetLanguage}`;
+
+    let translator = translatorCache.get(key);
+    if (!translator) {
+      if (typeof self !== 'undefined' && self.Translator && typeof self.Translator.create === 'function') {
+        if (typeof self.Translator.availability === 'function') {
+          const avail = await self.Translator.availability({ sourceLanguage, targetLanguage });
+          if (avail === 'downloadable' || avail === 'downloading') {
+            if (!translatorWarmups.has(key)) {
+              translatorWarmups.add(key);
+              void self.Translator.create({ sourceLanguage, targetLanguage }).catch(() => {});
+            }
+            return null;
+          }
+          if (avail !== 'available') return null;
+        }
+        translator = await self.Translator.create({ sourceLanguage, targetLanguage });
+      } else if (
+        typeof self !== 'undefined' &&
+        self.translation &&
+        typeof self.translation.createTranslator === 'function'
+      ) {
+        translator = await self.translation.createTranslator({ sourceLanguage, targetLanguage });
+      } else {
+        return null;
+      }
+      if (translator && typeof translator.translate === 'function') {
+        translatorCache.set(key, translator);
+      } else {
+        return null;
+      }
+    }
+
+    const out = await translator.translate(text);
+    return typeof out === 'string' && out.trim() ? out.trim() : null;
+  }
+
+  function translateWithLingoX(text) {
+    return new Promise((resolve) => {
+      chrome.runtime.sendMessage(
+        { type: 'translateText', payload: { text, target: 'auto' } },
+        (res) => {
+          if (chrome.runtime.lastError || !res || !res.ok || !res.translation) {
+            resolve(null);
+            return;
+          }
+          resolve({
+            translation: String(res.translation).trim(),
+            engine: res.engine === 'fast' ? '快速' : 'AI',
+          });
+        },
+      );
+    });
+  }
+
+  async function toggleParagraphTranslation(targetEl) {
+    if (!targetEl) return;
+    const existingBox = targetEl.closest ? targetEl.closest('[data-lx-translation="1"]') : null;
+    if (existingBox) {
+      existingBox.remove();
+      return;
+    }
+
+    const blockEl = blockElementAround(targetEl);
     if (!blockEl) return;
+
+    const nextEl = blockEl.nextElementSibling;
+    if (nextEl && nextEl.dataset && nextEl.dataset.lxTranslation === '1') {
+      nextEl.remove();
+      return;
+    }
+
     let paragraph = (blockEl.innerText || blockEl.textContent || '')
       .replace(/\s+/g, ' ')
       .trim();
@@ -372,67 +471,147 @@
       paragraph = paragraph.slice(0, 2000);
     }
 
-    const range = document.createRange();
-    range.selectNodeContents(blockEl);
-    highlightRange('lx-picked-para', range, 2000, blockEl);
+    const box = document.createElement('div');
+    box.dataset.lxTranslation = '1';
+    box.style.cssText = [
+      'margin: 4px 0 8px 0',
+      'padding: 4px 10px',
+      'border-left: 2px solid rgba(59, 130, 246, 0.55)',
+      'font-size: 0.94em',
+      'line-height: 1.55',
+      'color: inherit',
+      'opacity: 0.82',
+      'white-space: pre-wrap',
+    ].join(';');
+    box.textContent = '翻译中…';
+    blockEl.insertAdjacentElement('afterend', box);
 
+    let translated = null;
+    let engineLabel = '';
+    try {
+      translated = await translateWithChromeBuiltIn(paragraph);
+      if (translated) engineLabel = '内置';
+    } catch (_) {
+      translated = null;
+    }
+    if (!translated) {
+      const remote = await translateWithLingoX(paragraph);
+      if (remote && remote.translation) {
+        translated = remote.translation;
+        engineLabel = remote.engine;
+      }
+    }
+    if (!box.isConnected) return;
+    if (translated) {
+      box.textContent = '';
+      box.appendChild(document.createTextNode(translated));
+      if (engineLabel) {
+        const badge = document.createElement('span');
+        badge.textContent = `（${engineLabel}）`;
+        badge.style.cssText = 'margin-left: 6px; font-size: 0.78em; opacity: 0.55;';
+        box.appendChild(badge);
+      }
+      const splitBtn = document.createElement('button');
+      splitBtn.type = 'button';
+      splitBtn.textContent = 'AI 拆卡';
+      splitBtn.style.cssText = [
+        'margin-left: 8px',
+        'padding: 1px 6px',
+        'font-size: 0.75em',
+        'line-height: 1.4',
+        'color: inherit',
+        'background: transparent',
+        'border: 1px solid currentColor',
+        'border-radius: 4px',
+        'opacity: 0.65',
+        'cursor: pointer',
+      ].join(';');
+      splitBtn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        chrome.runtime.sendMessage(
+          {
+            type: 'openQuery',
+            payload: {
+              text:
+                '请从以下英文段落中提炼值得学习的生词、实用短语或核心句型并生成复习卡片：\n\n' +
+                paragraph,
+            },
+          },
+          () => {
+            void chrome.runtime.lastError;
+          },
+        );
+      });
+      box.appendChild(splitBtn);
+    } else {
+      box.style.opacity = '0.65';
+      box.textContent = '翻译失败：当前浏览器未开启内置翻译且 LingoX AI 未配置';
+    }
+  }
+
+  function isShiftEvent(e) {
+    return e.key === 'Shift' || e.code === 'ShiftLeft' || e.code === 'ShiftRight';
+  }
+
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (isShiftEvent(e) && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        shiftTapPending = true;
+      } else {
+        shiftTapPending = false;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+        sendCurrentSelection();
+      }
+    },
+    true,
+  );
+
+  document.addEventListener(
+    'keyup',
+    (e) => {
+      if (!isShiftEvent(e) || !shiftTapPending) return;
+      shiftTapPending = false;
+      if (!settings.shiftTranslate) return;
+      if (isEditableTarget(document.activeElement)) return;
+      let el = lastMouse ? document.elementFromPoint(lastMouse.x, lastMouse.y) : null;
+      if (!el) {
+        const hovered = document.querySelectorAll(':hover');
+        if (hovered.length > 0) el = hovered[hovered.length - 1];
+      }
+      if (el) {
+        void toggleParagraphTranslation(el);
+      }
+    },
+    true,
+  );
+
+  // --- Context menu selection capture ---
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!msg || msg.type !== 'captureSelectionContext') return false;
+    const sel = window.getSelection();
+    const selected = sel && !sel.isCollapsed ? sel.toString().trim() : '';
+    const text = selected || (msg.fallbackText || '').trim();
+    if (!text) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    const context =
+      sel && !sel.isCollapsed && sel.anchorNode
+        ? extractSentenceFromText(blockTextAround(sel.anchorNode), text)
+        : '';
     openNativePopup({
-      text: paragraph,
-      context: '',
+      text,
+      context,
       url: isYouTube() ? youtubeTimestampUrl() : location.href,
       title: document.title,
       app: isYouTube() ? 'YouTube' : 'Browser',
     });
-  }
-
-  document.addEventListener(
-    'mousedown',
-    (e) => {
-      if (!settings.shiftTranslate || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.button !== 0) {
-        shiftDown = null;
-        return;
-      }
-      if (isEditableTarget(e.target)) {
-        shiftDown = null;
-        return;
-      }
-      shiftDown = { x: e.clientX, y: e.clientY, target: e.target };
-      // Prevent Chrome's native Shift-click selection expansion from swallowing the gesture.
-      e.preventDefault();
-    },
-    true,
-  );
-
-  document.addEventListener(
-    'mouseup',
-    (e) => {
-      const down = shiftDown;
-      shiftDown = null;
-      if (!down || e.button !== 0) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) return;
-
-      suppressNextShiftClick = true;
-      setTimeout(() => {
-        suppressNextShiftClick = false;
-      }, 300);
-      triggerShiftTranslate(down.target);
-    },
-    true,
-  );
-
-  document.addEventListener(
-    'click',
-    (e) => {
-      if (!suppressNextShiftClick) return;
-      suppressNextShiftClick = false;
-      e.preventDefault();
-      e.stopPropagation();
-      if (typeof e.stopImmediatePropagation === 'function') {
-        e.stopImmediatePropagation();
-      }
-    },
-    true,
-  );
+    sendResponse({ ok: true });
+    return false;
+  });
 
   // --- Selection capture (autoSelect or Alt+L) ---
   function sendCurrentSelection() {
@@ -454,11 +633,5 @@
     if (!settings.autoSelect) return;
     if (isEditableTarget(e.target)) return;
     setTimeout(sendCurrentSelection, 20);
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
-      sendCurrentSelection();
-    }
   });
 })();

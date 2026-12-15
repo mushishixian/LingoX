@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:lingox/core/state/app_controller.dart';
 
 /// Default loopback port for the LingoX desktop browser extension bridge.
@@ -138,7 +139,101 @@ class BrowserBridgeService {
       return;
     }
 
+    if (req.method == 'POST' && path == '/translate') {
+      final bodyStr = await utf8.decoder.bind(req).join();
+      final decoded = jsonDecode(bodyStr);
+      if (decoded is! Map) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'invalid json'});
+        return;
+      }
+      final text = (decoded['text'] ?? '').toString().trim();
+      if (text.isEmpty) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'missing text'});
+        return;
+      }
+      final target = (decoded['target'] ?? 'auto').toString().trim();
+      final fast = await _fastTranslate(text, target);
+      if (fast != null) {
+        _sendJson(res, HttpStatus.ok, {
+          'ok': true,
+          'translation': fast,
+          'engine': 'fast',
+        });
+        return;
+      }
+      final result = await controller.aiClient.captureTranslate(
+        settings: controller.settings,
+        text: text,
+        target: target.isEmpty ? 'auto' : target,
+      );
+      final translation = result?.translation.trim() ?? '';
+      if (translation.isEmpty) {
+        _sendJson(res, HttpStatus.ok, {
+          'ok': false,
+          'error': '翻译不可用，请检查网络或 LingoX AI 配置',
+        });
+        return;
+      }
+      _sendJson(res, HttpStatus.ok, {
+        'ok': true,
+        'translation': translation,
+        'engine': 'ai',
+      });
+      return;
+    }
+
+    if (req.method == 'POST' && path == '/query') {
+      final bodyStr = await utf8.decoder.bind(req).join();
+      final decoded = jsonDecode(bodyStr);
+      if (decoded is! Map) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'invalid json'});
+        return;
+      }
+      final text = (decoded['text'] ?? '').toString().trim();
+      if (text.isEmpty) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'missing text'});
+        return;
+      }
+      await controller.capture.openQuery(text: text);
+      _sendJson(res, HttpStatus.ok, {'ok': true});
+      return;
+    }
+
     _sendJson(res, HttpStatus.notFound, {'error': 'not found'});
+  }
+
+  Future<String?> _fastTranslate(String text, String target) async {
+    final hasChinese = RegExp(r'[\u4e00-\u9fff]').hasMatch(text);
+    final tl = switch (target) {
+      'en' => 'en',
+      'zh' => 'zh-CN',
+      _ => hasChinese ? 'en' : 'zh-CN',
+    };
+    final uri = Uri.https('translate.googleapis.com', '/translate_a/single', {
+      'client': 'gtx',
+      'sl': 'auto',
+      'tl': tl,
+      'dt': 't',
+      'q': text,
+    });
+    try {
+      final res = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (res.statusCode != 200) return null;
+      final decoded = jsonDecode(res.body);
+      if (decoded is! List || decoded.isEmpty || decoded[0] is! List) {
+        return null;
+      }
+      final buf = StringBuffer();
+      for (final seg in decoded[0] as List) {
+        if (seg is List && seg.isNotEmpty && seg[0] != null) {
+          buf.write(seg[0].toString());
+        }
+      }
+      final out = buf.toString().trim();
+      return out.isEmpty ? null : out;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Computes a cheap mtime+size signature of files in `browser_extension/` so

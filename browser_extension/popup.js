@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
 const LABELS = [
   ['ytCaptions', 'YouTube 字幕点词'],
   ['altClick', 'Alt + 点击取词'],
-  ['shiftTranslate', 'Shift + 点击翻译段落'],
+  ['shiftTranslate', '按 Shift 双语翻译段落'],
   ['autoSelect', '划词自动弹窗'],
   ['autoReload', '开发自动热重载'],
 ];
