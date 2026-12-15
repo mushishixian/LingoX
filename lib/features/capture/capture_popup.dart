@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/dictionary/dict_example_store.dart';
@@ -638,6 +639,50 @@ class _CapturePopupState extends State<CapturePopup> {
     if (_hasResult) _copy();
   }
 
+  Future<void> _addWordFromDetailPopup(String word) async {
+    try {
+      final dict = await OfflineDictionary.instance();
+      final lookup = dict.lookup(word);
+      if (lookup == null) {
+        if (mounted) {
+          showFToast(context: context, title: const Text('词典未收录'));
+        }
+        return;
+      }
+      final built = buildWordCardDraft(
+        front: lookup.entry.word,
+        dict: lookup,
+        source: 'capture',
+        sourceLabel: '划词翻译',
+      );
+      final draft = CaptureCardDraft(
+        front: built.front,
+        back: built.back,
+        typingAnswer: built.typingAnswer,
+        category: built.category,
+        kind: built.kind,
+        source: built.source,
+        sourceLabel: built.sourceLabel,
+        tags: built.tags,
+      );
+      await widget.onSaveCard(draft);
+      if (mounted) {
+        showFToast(
+          context: context,
+          icon: const Icon(FIcons.check),
+          title: const Text('已加入卡片'),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (_isDuplicateError(e)) {
+        showFToast(context: context, title: const Text('卡片已存在'));
+      } else {
+        showFToast(context: context, title: const Text('加入卡片失败'));
+      }
+    }
+  }
+
   Future<void> _save() async {
     if (_saving || _saved || _inCards) return;
     final draft = _draft;
@@ -1149,6 +1194,7 @@ class _CapturePopupState extends State<CapturePopup> {
           onAiEnrich: () => _runAiEnrich(display.entry.word, display),
           onAiMnemonic: () => _runAiMnemonic(display.entry.word, display),
           onEditMnemonic: _editMnemonic,
+          onAddWord: _addWordFromDetailPopup,
         ),
         if (_examplesLoading && _result == null) ...[
           const SizedBox(height: 8),

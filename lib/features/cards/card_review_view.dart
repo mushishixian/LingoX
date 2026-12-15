@@ -1118,6 +1118,7 @@ class _CardReviewViewState extends State<CardReviewView>
             order: _settings.wordDetailOrder,
             hiddenBlocks: _settings.wordDetailHiddenBlocks,
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+            onAddWord: _addWordFromReview,
           ),
         if (info != null && !info.isEmpty) const SizedBox(height: LxSpace.md),
         AiWordActionRow(
@@ -1548,6 +1549,7 @@ class _CardReviewViewState extends State<CardReviewView>
                           hoverEnglishText(
                             ex,
                             frontExampleStyle,
+                            onAddWord: _addWordFromReview,
                             highlightedWords: frontHighlightWords,
                             highlightStyle: frontExampleStyle.copyWith(
                               color: lx.accent,

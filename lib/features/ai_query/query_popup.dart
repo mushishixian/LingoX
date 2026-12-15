@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
@@ -419,6 +420,56 @@ class _QueryPopupState extends State<QueryPopup> {
     setState(() => _addedCards.add(index));
   }
 
+  Future<void> _addWordFromDetailPopup(String word) async {
+    try {
+      final dict = await OfflineDictionary.instance();
+      final lookup = dict.lookup(word);
+      if (lookup == null) {
+        if (mounted) {
+          showFToast(context: context, title: const Text('词典未收录'));
+        }
+        return;
+      }
+      final built = buildWordCardDraft(
+        front: lookup.entry.word,
+        dict: lookup,
+        source: 'query',
+        sourceLabel: 'AI查询',
+        originApp: 'LingoX',
+        originTitle: 'AI查询',
+      );
+      final draft = CaptureCardDraft(
+        front: built.front,
+        back: built.back,
+        typingAnswer: built.typingAnswer,
+        category: built.category,
+        kind: built.kind,
+        source: built.source,
+        sourceLabel: built.sourceLabel,
+        tags: built.tags,
+        originApp: built.originApp,
+        originTitle: built.originTitle,
+      );
+      await widget.onSaveCard(draft);
+      if (mounted) {
+        showFToast(
+          context: context,
+          icon: const Icon(FIcons.check),
+          title: const Text('已加入卡片'),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      final isDup =
+          e is PlatformException && e.code == 'duplicate' ||
+          e.toString().toLowerCase().contains('duplicate');
+      showFToast(
+        context: context,
+        title: Text(isDup ? '卡片已存在' : '加入卡片失败'),
+      );
+    }
+  }
+
   /// Returns false (after a toast) when the main engine could not save it.
   Future<bool> _saveDraft(CaptureCardDraft draft) async {
     try {
@@ -586,6 +637,7 @@ class _QueryPopupState extends State<QueryPopup> {
                 dict,
                 detailOrder: widget.settings.wordDetailOrder,
                 hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
+                onAddWord: _addWordFromDetailPopup,
               ),
             ],
           ),

@@ -873,6 +873,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             order: widget.controller.settings.wordDetailOrder,
             hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
             onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
+            onAddWord: (w) => addWordFromPopup(
+              context,
+              widget.controller,
+              w,
+              sourceLabel: '墨墨背词',
+            ),
           ),
         ],
         if (showActions) ...[
@@ -2187,6 +2193,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                           hoverEnglishText(
                             ex,
                             frontExampleStyle,
+                            onAddWord: (w) => addWordFromPopup(
+                              context,
+                              widget.controller,
+                              w,
+                              sourceLabel: '墨墨背词',
+                            ),
                             highlightedWords: frontHighlightWords,
                             highlightStyle: frontExampleStyle.copyWith(
                               color: lx.accent,
@@ -2283,6 +2295,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
                       onEditMnemonic: (i, t) =>
                           _editMnemonic(word.spelling, i, t),
+                      onAddWord: (w) => addWordFromPopup(
+                        context,
+                        widget.controller,
+                        w,
+                        sourceLabel: '墨墨背词',
+                      ),
                     ),
                 ],
               ],
@@ -2657,6 +2675,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       if (sheetOpen) setSheet(() {});
                     },
                     onAiMnemonicLongPress: _showAiMnemonicPromptPicker,
+                    onAddWord: (w) => addWordFromPopup(
+                      context,
+                      widget.controller,
+                      w,
+                      sourceLabel: '墨墨背词',
+                    ),
                   ),
                 if (!_isToday) ...[
                   const SizedBox(height: LxSpace.md),

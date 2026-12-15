@@ -16,6 +16,7 @@ import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/ui/word_hover_popup.dart';
 import 'package:lingox/features/cards/card_details.dart';
 
 /// Opens the card editor as a full-screen page. Returns the saved card, or
@@ -1027,7 +1028,19 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         listenable: controller,
         builder: (context, _) => controller.text.trim().isEmpty
             ? Text('暂无内容', style: typo.sm.copyWith(color: lx.textSubtle))
-            : LxSelectable(child: LxMarkdown(controller.text, style: style)),
+            : LxSelectable(
+                child: LxMarkdown(
+                  controller.text,
+                  style: style,
+                  hoverWords: true,
+                  onAddWord: (word) => addWordFromPopup(
+                    context,
+                    widget.controller,
+                    word,
+                    sourceLabel: '卡片详情',
+                  ),
+                ),
+              ),
       ),
     );
   }

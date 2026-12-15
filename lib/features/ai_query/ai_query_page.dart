@@ -17,6 +17,7 @@ import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
+import 'package:lingox/core/ui/word_hover_popup.dart';
 
 part 'ai_query_cards.dart';
 part 'ai_query_history.dart';
@@ -712,9 +713,16 @@ class _AiQueryPageState extends State<AiQueryPage> {
 
   Widget _buildMainColumn(BuildContext context, {required bool compact}) {
     final current = _current;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return WordPopupAddScope(
+      onAddWord: (word) => addWordFromPopup(
+        context,
+        widget.controller,
+        word,
+        sourceLabel: 'AI查询',
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         _QueryInputCard(
           controller: _inputController,
           focusNode: _inputFocus,
@@ -780,6 +788,7 @@ class _AiQueryPageState extends State<AiQueryPage> {
             ),
           ),
       ],
+      ),
     );
   }
 
