@@ -485,6 +485,7 @@ class _CapturePopupState extends State<CapturePopup> {
         word: key,
         enrich: enrich,
         mnemonics: _aiInfo?.mnemonics ?? const [],
+        mnemonicsManual: _aiInfo?.mnemonicsManual ?? false,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       setState(() => _aiInfo = info);

@@ -1134,14 +1134,16 @@ class AiClient {
     final strategyPrompt = presetPrompt.isEmpty
         ? kDefaultAiMnemonicPromptPreset.prompt
         : presetPrompt;
-    // Rotation (default preset only): after two confusable hooks in a row
-    // for this word, force strategy 2 this time so repeated refreshes
-    // actually reach the root/scene hook. Custom presets keep their own
-    // strategy untouched and do not feed the streak.
+    // Rotation (unmodified built-in default preset only): after two
+    // confusable hooks in a row for this word, force strategy 2 this time
+    // so repeated refreshes actually reach the root/scene hook. Custom
+    // presets — and an edited default prompt — keep their own strategy
+    // untouched and do not feed the streak.
     final isDefaultPreset =
-        settings.activeAiMnemonicPrompt.id ==
-            kDefaultAiMnemonicPromptPreset.id ||
-        presetPrompt.isEmpty;
+        presetPrompt.isEmpty ||
+        (settings.activeAiMnemonicPrompt.id ==
+                kDefaultAiMnemonicPromptPreset.id &&
+            settings.aiMnemonicDefaultPrompt.trim().isEmpty);
     final streakKey = normalizeAiWordKey(word);
     final forceRootScene =
         isDefaultPreset && (_confusableStreaks[streakKey] ?? 0) >= 2;

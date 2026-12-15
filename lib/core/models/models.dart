@@ -1287,14 +1287,15 @@ this.grammarQuizKind = 'auto',
     ...aiMnemonicCustomPrompts.take(kMaxAiMnemonicCustomPrompts),
   ];
 
-  /// The preset new AI助记 generations use; falls back to the built-in
-  /// default when the active id is unknown (e.g. the preset was deleted
-  /// on another device).
+  /// The preset new AI助记 generations use; falls back to the default preset
+  /// (preserving any user edit to [aiMnemonicDefaultPrompt]) when the active
+  /// id is unknown (e.g. the preset was deleted on another device).
   AiMnemonicPromptPreset get activeAiMnemonicPrompt {
-    for (final p in aiMnemonicPrompts) {
+    final presets = aiMnemonicPrompts;
+    for (final p in presets) {
       if (p.id == aiMnemonicActivePromptId) return p;
     }
-    return kDefaultAiMnemonicPromptPreset;
+    return presets.first;
   }
 
   AiProfile get activeProfile {

@@ -192,9 +192,9 @@ class _CardReviewViewState extends State<CardReviewView>
 
   /// Synthesizes in the background the speech that comes next: the back of
   /// [card] and the front of the card after it. Skips sides without English.
-  /// Also warms the next card's AI enrich/mnemonic (settings-gated inside
-  /// [_maybeAutoGenerateAi], missing-only) while the current card is up, so
-  /// revealing it later does not wait on generation.
+  /// Also warms the current and next card's AI enrich/mnemonic (settings-gated
+  /// inside [_maybeAutoGenerateAi], missing-only) while the current card is
+  /// up, so revealing them does not wait on generation.
   void _prefetchAhead(StudyCard card) {
     final next = _queue?.order.where((c) => c.id != card.id).firstOrNull;
     final texts = [
@@ -204,6 +204,7 @@ class _CardReviewViewState extends State<CardReviewView>
     for (final text in texts) {
       if (text != null) TtsService.instance.prefetch(text);
     }
+    unawaited(_maybeAutoGenerateAi(card));
     if (next != null) unawaited(_maybeAutoGenerateAi(next));
   }
 
@@ -674,9 +675,10 @@ class _CardReviewViewState extends State<CardReviewView>
     return term != null && _englishPhraseRe.hasMatch(term);
   }
 
-  /// Auto-generation on reveal (settings-gated, silent): enrich pure
-  /// words whose record is still empty, mnemonic word/phrase cards with
-  /// no mnemonic yet. Manual mnemonics are never auto-overwritten.
+  /// Auto-generation on reveal / prefetch (settings-gated, silent): enrich
+  /// pure words whose record is still empty, mnemonic word/phrase cards with
+  /// no mnemonic yet. Enrich and mnemonic run in parallel; manual mnemonics
+  /// are never auto-overwritten.
   Future<void> _maybeAutoGenerateAi(StudyCard card) async {
     final settings = _controller.settings;
     if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
@@ -684,19 +686,21 @@ class _CardReviewViewState extends State<CardReviewView>
     final term = pure ?? _phraseTerm(card);
     if (term == null) return;
     final key = normalizeAiWordKey(term);
-    if (pure != null && settings.autoAiEnrich) {
-      final info = _aiInfoByWord[key];
-      if (info == null || info.enrich.isEmpty) {
-        await _runAiEnrich(card, term, silent: true);
+    final info = _aiInfoByWord[key];
+    final tasks = <Future<void>>[];
+    if (pure != null &&
+        settings.autoAiEnrich &&
+        (info == null || info.enrich.isEmpty)) {
+      tasks.add(_runAiEnrich(card, term, silent: true));
+    }
+    if (settings.autoAiMnemonic) {
+      final hasMnemonic =
+          info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
+      if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
+        tasks.add(_runAiMnemonic(card, term, silent: true));
       }
     }
-    if (!mounted || !settings.autoAiMnemonic) return;
-    final info = _aiInfoByWord[key];
-    final hasMnemonic =
-        info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
-    if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
-      await _runAiMnemonic(card, term, silent: true);
-    }
+    if (tasks.isNotEmpty) await Future.wait(tasks);
   }
 
   Set<String> _aiBusyKindsFor(String term) {
@@ -800,6 +804,7 @@ class _CardReviewViewState extends State<CardReviewView>
         word: key,
         enrich: enrich,
         mnemonics: existing?.mnemonics ?? const [],
+        mnemonicsManual: existing?.mnemonicsManual ?? false,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
