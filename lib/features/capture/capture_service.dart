@@ -50,6 +50,7 @@ class CaptureService extends ChangeNotifier {
   /// Where the text in the open translate popup was taken from; saved with
   /// the card. Empty when unknown (input or clipboard).
   ({String app, String title}) _popupOrigin = (app: '', title: '');
+  String _popupOriginUrl = '';
 
   /// Word and sentence the open popup was opened with (指针取词 path); the
   /// sentence is saved as the card's origin context when the saved front
@@ -193,10 +194,12 @@ class CaptureService extends ChangeNotifier {
   Future<void> open({
     String text = '',
     ({String app, String title}) origin = (app: '', title: ''),
+    String originUrl = '',
     String context = '',
   }) async {
     _openMode = 'translate';
     _popupOrigin = origin;
+    _popupOriginUrl = originUrl;
     _popupWord = text;
     _popupContext = context;
     _setOpen(true);
@@ -216,6 +219,7 @@ class CaptureService extends ChangeNotifier {
   Future<void> openQuery() async {
     _openMode = 'query';
     _popupOrigin = (app: '', title: '');
+    _popupOriginUrl = '';
     _popupWord = '';
     _popupContext = '';
     _setOpen(true);
@@ -246,6 +250,7 @@ class CaptureService extends ChangeNotifier {
   Future<void> saveCard(
     CaptureCardDraft d, {
     ({String app, String title}) origin = (app: '', title: ''),
+    String originUrl = '',
   }) async {
     // Cards from the AI查询 popup come through here too; they keep their own
     // source and origin, not the app the text was captured from.
@@ -270,6 +275,7 @@ class CaptureService extends ChangeNotifier {
       originTitle: fromQuery
           ? (d.originTitle.isNotEmpty ? d.originTitle : 'AI查询')
           : origin.title,
+      originUrl: fromQuery ? '' : originUrl,
     );
     // Duplicates still throw so popup callers can show “already a card”.
     if (await addWordCard(controller.repository, draft) ==
@@ -285,7 +291,11 @@ class CaptureService extends ChangeNotifier {
   Future<void> _saveCardFromPopup(String draftJson) async {
     final decoded = jsonDecode(draftJson) as Map<String, dynamic>;
     try {
-      await saveCard(CaptureCardDraft.fromJson(decoded), origin: _popupOrigin);
+      await saveCard(
+        CaptureCardDraft.fromJson(decoded),
+        origin: _popupOrigin,
+        originUrl: _popupOriginUrl,
+      );
     } on DuplicateStudyCardException catch (error) {
       throw PlatformException(code: 'DUPLICATE', message: error.existing.front);
     }

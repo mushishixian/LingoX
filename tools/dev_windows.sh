@@ -45,6 +45,7 @@ changed_files() {
     local paths=(lib pubspec.yaml)
     [[ -d assets ]] && paths+=(assets)
     [[ -d windows ]] && paths+=(windows)
+    [[ -d browser_extension ]] && paths+=(browser_extension)
     find "${paths[@]}" \
       \( -path windows/flutter/ephemeral -o -name '*.swp' -o -name '*~' -o -name '.#*' \) -prune \
       -o -type f -newer "$STAMP" -print 2>/dev/null
@@ -61,6 +62,7 @@ tree_signature() {
     local paths=(lib pubspec.yaml)
     [[ -d assets ]] && paths+=(assets)
     [[ -d windows ]] && paths+=(windows)
+    [[ -d browser_extension ]] && paths+=(browser_extension)
     find "${paths[@]}" \
       \( -path windows/flutter/ephemeral -o -name '*.swp' -o -name '*~' -o -name '.#*' \) -prune \
       -o -type f -printf '%p %T@\n' 2>/dev/null | sort | sha256sum | cut -d' ' -f1
@@ -190,7 +192,7 @@ relaunch() {
 
 watch_loop() {
   [[ -e "$STAMP" ]] || touch "$STAMP"
-  log "watching lib/ assets/ pubspec.yaml windows/ (poll 1s) -> $DST_WIN"
+  log "watching lib/ assets/ pubspec.yaml windows/ browser_extension/ (poll 1s) -> $DST_WIN"
   while sleep 1; do
     [[ -n "$(changed_files)" ]] || continue
     wait_quiet                                      # debounce: let a burst of saves settle into one batch
@@ -211,6 +213,10 @@ watch_loop() {
     # flips); they need no relaunch — flutter regenerates them itself.
     local trigger_files
     trigger_files="$(grep -vE '^windows/flutter/generated_(plugin_registrant\.cc|plugins\.cmake)$' <<<"$files" || true)"
+    if [[ -n "$trigger_files" ]] && ! grep -qvE '^browser_extension/' <<<"$trigger_files"; then
+      log "$count changed [$names] -> synced browser_extension (extension auto-reloads)"
+      continue
+    fi
     if grep -qE '^(pubspec\.yaml|windows/)' <<<"$trigger_files"; then
       log "$count changed [$names] -> full relaunch"
       relaunch

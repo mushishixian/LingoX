@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "LingoX Bridge",
+  "version": "0.1.0",
+  "description": "Capture YouTube captions and web words/sentences directly into LingoX native popup.",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1:47831/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LingoX Bridge"
+  }
+}
