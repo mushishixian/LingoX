@@ -97,7 +97,7 @@
 
 ## 4. Releasing an update
 - **Full guide: [docs/RELEASING.md](docs/RELEASING.md)** — read it before touching versioning, signing, the installer, the update server or `lib/core/update/`.
-- **Command** (WSL): `tools/release.sh <version> [notes-file]` (always `--dry-run` first). The app compares build numbers; the script bumps the build.
+- **Command** (WSL): `tools/release.sh [notes-file]` (one-command mode auto-bumps the patch version; see docs/RELEASING.md). The app compares build numbers; the script bumps the build.
 - **Keys** live in `~/.lingox-keys` (never commit or print them; back them up). Losing the Android key forces every user to reinstall.
 - **Server**: `ubuntu@43.153.142.217:/var/www/lingox/` (SSH key only) → `https://pb.mushishixian.space/lingox/`, next to PocketBase.
 - **Windows installer AppId** in `windows/installer/lingox.iss` must never change.

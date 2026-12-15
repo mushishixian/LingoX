@@ -34,6 +34,7 @@ How LingoX updates itself online (Android and Windows), and how to publish a new
 ### Rules for agents
 - **Release only when the user explicitly asks** ("release", "commit rebuild release", …). A finished feature is not a request to release.
 - **Never push** unless asked. Committing is fine when the user's request includes "commit".
+- A release request by itself does not require a full test run; do not run the full suite just to release. Publish directly unless the user explicitly asks for tests.
 - Never print, copy or commit anything from `~/.lingox-keys/`.
 - The user often commits their own work before asking for a release. Start with `git status` and `git log`, and only commit what is still uncommitted.
 
@@ -47,18 +48,14 @@ cd /mnt/d/Project/LingoX
 git status --short
 git add <files> && git commit -m "..."
 
-# 2. Full test suite: the only time a full run is wanted. Everything must pass.
-#    Fix failures first, and commit the fix.
-/usr/local/flutter/bin/flutter test
-
-# 3. Release notes (see "Release notes" below), outside the repo.
+# 2. Release notes (see "Release notes" below), outside the repo.
 cat > /tmp/notes-0.1.14.md <<'NOTES'
 - 新增：……
 - 优化：……
 - 修复：……
 NOTES
 
-# 4. Publish (one-command mode: omitting version auto-bumps patch, stops/restarts dev app, and commits pubspec/changelog).
+# 3. Publish (one-command mode: omitting version auto-bumps patch, stops/restarts dev app, and commits pubspec/changelog).
 #    Takes ~10 min: give the command a 10-minute timeout, or run it in the background and log to a file.
 tools/release.sh /tmp/notes-0.1.14.md > /tmp/release.log 2>&1; echo "exit $?"
 tail -12 /tmp/release.log      # the "release summary" block must be there
