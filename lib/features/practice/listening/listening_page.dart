@@ -110,6 +110,8 @@ class _ListeningUndoStep {
 
 enum _IntensiveMode { blind, cloze, choice }
 
+enum _LibrarySort { newest, oldest, due, hard }
+
 /// Dedicated listening practice page (英语练习 → 听力练习) with 精听 (blind,
 /// cloze, quick-choice, speed/A-B loop, AI breakdown), 磨耳朵 radio, and 句子库.
 class ListeningPage extends StatefulWidget {
@@ -141,10 +143,12 @@ class _ListeningPageState extends State<ListeningPage> {
 
   int _tab = 0;
   _IntensiveMode _mode = _IntensiveMode.blind;
+  _LibrarySort _sort = _LibrarySort.newest;
   bool _loading = true;
   bool _busy = false;
   double _rate = 1.0;
   bool _playing = false;
+  int? _playingCardId;
   bool _showZhHint = false;
   bool _revealed = false;
   String? _typedText;
@@ -189,8 +193,11 @@ class _ListeningPageState extends State<ListeningPage> {
     _playerSub = _player.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
       final playing = state == PlayerState.playing;
-      if (playing != _playing) {
-        setState(() => _playing = playing);
+      if (playing != _playing || (!playing && _playingCardId != null)) {
+        setState(() {
+          _playing = playing;
+          if (!playing) _playingCardId = null;
+        });
       }
     });
     _posSub = _player.onPositionChanged.listen((pos) {
@@ -348,10 +355,45 @@ class _ListeningPageState extends State<ListeningPage> {
   }
 
   Future<void> _stopAudio() async {
+    if (mounted && (_playingCardId != null || _playing)) {
+      setState(() {
+        _playingCardId = null;
+        _playing = false;
+      });
+    } else {
+      _playingCardId = null;
+    }
     try {
       await _player.stop();
     } catch (_) {}
     await TtsService.instance.stop();
+  }
+
+  Future<void> _toggleLibraryPlay(StudyCard card) async {
+    if (_playingCardId == card.id && _playing) {
+      await _stopAudio();
+      return;
+    }
+    await _stopAudio();
+    if (!mounted) return;
+    setState(() => _playingCardId = card.id);
+    final path = resolveListeningAudioPath(listeningAudioFileName(card));
+    if (path != null) {
+      try {
+        await _player.setReleaseMode(ReleaseMode.release);
+        await _player.setPlaybackRate(1.0);
+        await _player.play(DeviceFileSource(path));
+        return;
+      } catch (_) {}
+    }
+    if (mounted) setState(() => _playing = true);
+    await TtsService.instance.speak(card.front, id: 'listening:${card.id}');
+    if (mounted && _playingCardId == card.id) {
+      setState(() {
+        _playing = false;
+        _playingCardId = null;
+      });
+    }
   }
 
   Future<void> _playCard(StudyCard card) async {
@@ -535,6 +577,47 @@ class _ListeningPageState extends State<ListeningPage> {
     }
   }
 
+  Future<void> _confirmDeleteCard(StudyCard card) async {
+    final confirmed = await showFDialog<bool>(
+      context: context,
+      builder: (dialogContext, style, animation) => FDialog(
+        style: style,
+        animation: animation,
+        title: const Text('删除这条听力卡？'),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              card.front,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
+            const Text('删除后将同时移除本地原声音频，无法恢复。'),
+          ],
+        ),
+        actions: [
+          FButton(
+            variant: FButtonVariant.outline,
+            onPress: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FButton(
+            variant: FButtonVariant.destructive,
+            onPress: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (_playingCardId == card.id) {
+      await _stopAudio();
+    }
+    await _deleteCard(card);
+  }
+
   Future<void> _deleteCard(StudyCard card) async {
     await deleteListeningAudio(listeningAudioFileName(card));
     await _controller.repository.deleteStudyCard(card.id, deleteInAnki: false);
@@ -567,14 +650,6 @@ class _ListeningPageState extends State<ListeningPage> {
     if (replayAfter) {
       await _playCard(card);
     }
-  }
-
-  void _practiceCard(StudyCard card) {
-    setState(() {
-      _pinnedId = card.id;
-      _tab = 0;
-      _rebuild(advance: true);
-    });
   }
 
   static bool _canTakeFocus(BuildContext context) {
@@ -1395,6 +1470,56 @@ class _ListeningPageState extends State<ListeningPage> {
     );
   }
 
+  List<StudyCard> _sortedLibraryCards(
+    List<StudyCard> source,
+    Set<int> dueIds,
+  ) {
+    final list = List<StudyCard>.of(source);
+    int cmpNewest(StudyCard a, StudyCard b) {
+      final c = b.createdAt.compareTo(a.createdAt);
+      return c != 0 ? c : b.id.compareTo(a.id);
+    }
+
+    switch (_sort) {
+      case _LibrarySort.newest:
+        list.sort(cmpNewest);
+      case _LibrarySort.oldest:
+        list.sort((a, b) => -cmpNewest(a, b));
+      case _LibrarySort.due:
+        list.sort((a, b) {
+          final aDue = dueIds.contains(a.id);
+          final bDue = dueIds.contains(b.id);
+          if (aDue != bDue) return aDue ? -1 : 1;
+          final aAt = a.srs?.due;
+          final bAt = b.srs?.due;
+          if (aAt != null && bAt != null) {
+            final c = aAt.compareTo(bAt);
+            if (c != 0) return c;
+          } else if (aAt != null || bAt != null) {
+            return aAt != null ? -1 : 1;
+          }
+          return cmpNewest(a, b);
+        });
+      case _LibrarySort.hard:
+        list.sort((a, b) {
+          final c = (b.srs?.lapses ?? 0).compareTo(a.srs?.lapses ?? 0);
+          if (c != 0) return c;
+          final d = (b.srs?.difficulty ?? 0.0).compareTo(
+            a.srs?.difficulty ?? 0.0,
+          );
+          return d != 0 ? d : cmpNewest(a, b);
+        });
+    }
+    return list;
+  }
+
+  static String _shortDate(String iso) {
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return '';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(parsed.month)}-${two(parsed.day)}';
+  }
+
   Widget _buildList(BuildContext context) {
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
@@ -1409,16 +1534,36 @@ class _ListeningPageState extends State<ListeningPage> {
       );
     }
 
+    final dueIds = {
+      for (final c in (_queue?.order ?? const <StudyCard>[])) c.id,
+    };
     final query = _searchCtrl.text.trim().toLowerCase();
-    final filtered = query.isEmpty
-        ? _cards
-        : [
-            for (final c in _cards)
-              if (c.front.toLowerCase().contains(query) ||
-                  c.back.toLowerCase().contains(query) ||
-                  c.originTitle.toLowerCase().contains(query))
-                c,
-          ];
+    final filtered = _sortedLibraryCards(
+      query.isEmpty
+          ? _cards
+          : [
+              for (final c in _cards)
+                if (c.front.toLowerCase().contains(query) ||
+                    c.back.toLowerCase().contains(query) ||
+                    c.originTitle.toLowerCase().contains(query))
+                  c,
+            ],
+      dueIds,
+    );
+
+    final sortChips = [
+      for (final entry in const [
+        (_LibrarySort.newest, '最新'),
+        (_LibrarySort.oldest, '最早'),
+        (_LibrarySort.due, '待练优先'),
+        (_LibrarySort.hard, '困难优先'),
+      ])
+        LxChip(
+          label: entry.$2,
+          selected: _sort == entry.$1,
+          onTap: () => setState(() => _sort = entry.$1),
+        ),
+    ];
 
     return Align(
       alignment: Alignment.topCenter,
@@ -1439,102 +1584,252 @@ class _ListeningPageState extends State<ListeningPage> {
                     ),
                     hint: '搜索英文句子、中文或视频标题…',
                   ),
+                  const SizedBox(height: LxSpace.sm),
+                  if (compact)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (var i = 0; i < sortChips.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 8),
+                            sortChips[i],
+                          ],
+                        ],
+                      ),
+                    )
+                  else
+                    Wrap(spacing: 8, runSpacing: 8, children: sortChips),
                   const SizedBox(height: LxSpace.xs),
                   Text(
                     query.isEmpty
-                        ? '共 ${_cards.length} 句'
+                        ? '共 ${_cards.length} 句 · 点击卡片直接试听'
                         : '匹配 ${filtered.length} / ${_cards.length} 句',
-                    style: typography.sm.copyWith(
-                      fontSize: 13,
-                      color: lx.textMuted,
-                    ),
+                    style: typography.xs.copyWith(color: lx.textMuted),
                   ),
                 ],
               ),
             ),
             Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
-                itemCount: filtered.length,
-                itemBuilder: (context, i) {
-                  final card = filtered[i];
-                  final hasAudio =
-                      resolveListeningAudioPath(
-                        listeningAudioFileName(card),
-                      ) !=
-                      null;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: LxSpace.sm),
-                    child: LxCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      child: Row(
-                        children: [
-                          LxIconAction(
-                            icon: FIcons.volume2,
-                            tooltip: '播放',
-                            onPress: () => unawaited(_playCard(card)),
-                          ),
-                          const SizedBox(width: LxSpace.xs),
-                          Expanded(
+              child: filtered.isEmpty
+                  ? const LxEmptyState(
+                      icon: FIcons.search,
+                      title: '没有匹配的句子',
+                      message: '换个关键词试试。',
+                    )
+                  : ListView.builder(
+                      padding: EdgeInsets.fromLTRB(pad, 0, pad, pad),
+                      itemCount: filtered.length,
+                      itemBuilder: (context, i) {
+                        final card = filtered[i];
+                        final hasAudio =
+                            resolveListeningAudioPath(
+                              listeningAudioFileName(card),
+                            ) !=
+                            null;
+                        final isPlaying =
+                            _playing && _playingCardId == card.id;
+                        final isDue = dueIds.contains(card.id);
+                        final lapses = card.srs?.lapses ?? 0;
+                        final dateStr = _shortDate(card.createdAt);
+
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: LxSpace.sm),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: lx.surface,
+                              borderRadius: BorderRadius.circular(LxRadius.lg),
+                              border: Border.all(
+                                color: isPlaying ? lx.accent : lx.border,
+                                width: isPlaying ? 1.5 : 1,
+                              ),
+                            ),
+                            padding: const EdgeInsets.all(14),
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Text(
-                                  card.front,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: typography.sm.copyWith(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: lx.text,
+                                GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () =>
+                                      unawaited(_toggleLibraryPlay(card)),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: isPlaying
+                                              ? lx.accentSoft
+                                              : lx.surfaceMuted,
+                                          borderRadius: BorderRadius.circular(
+                                            LxRadius.md,
+                                          ),
+                                        ),
+                                        child: Icon(
+                                          isPlaying
+                                              ? FIcons.square
+                                              : FIcons.play,
+                                          size: 16,
+                                          color: isPlaying
+                                              ? lx.accent
+                                              : lx.text,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              card.front,
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: typography.sm.copyWith(
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w600,
+                                                height: 1.45,
+                                                color: lx.text,
+                                              ),
+                                            ),
+                                            if (card.back.trim().isNotEmpty) ...[
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                card.back,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: typography.xs.copyWith(
+                                                  fontSize: 13,
+                                                  height: 1.4,
+                                                  color: lx.textMuted,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                if (card.back.trim().isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    card.back,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: typography.xs.copyWith(
-                                      color: lx.textMuted,
+                                const SizedBox(height: 10),
+                                Container(height: 1, color: lx.border),
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: hasAudio
+                                                  ? lx.accentSoft
+                                                  : lx.surfaceMuted,
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    LxRadius.pill,
+                                                  ),
+                                            ),
+                                            child: Text(
+                                              hasAudio ? '原声' : 'TTS',
+                                              style: typography.xs.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                                color: hasAudio
+                                                    ? lx.accent
+                                                    : lx.textMuted,
+                                              ),
+                                            ),
+                                          ),
+                                          if (isDue)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: lx.surfaceMuted,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      LxRadius.pill,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                '待练',
+                                                style: typography.xs.copyWith(
+                                                  color: lx.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          if (lapses > 0)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 7,
+                                                    vertical: 2,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: lx.surfaceMuted,
+                                                borderRadius:
+                                                    BorderRadius.circular(
+                                                      LxRadius.pill,
+                                                    ),
+                                              ),
+                                              child: Text(
+                                                '错 $lapses 次',
+                                                style: typography.xs.copyWith(
+                                                  color: lx.danger,
+                                                ),
+                                              ),
+                                            ),
+                                          if (dateStr.isNotEmpty)
+                                            Text(
+                                              dateStr,
+                                              style: typography.xs.copyWith(
+                                                color: lx.textMuted,
+                                              ),
+                                            ),
+                                          if (card.originTitle.isNotEmpty)
+                                            Text(
+                                              card.originTitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: typography.xs.copyWith(
+                                                color: lx.textMuted,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                    if (hasAudio)
+                                      LxIconAction(
+                                        icon: FIcons.scissors,
+                                        tooltip: '剪辑音频',
+                                        onPress: () =>
+                                            unawaited(_editAudio(card)),
+                                      ),
+                                    LxIconAction(
+                                      icon: FIcons.trash2,
+                                      tooltip: '删除',
+                                      onPress: () =>
+                                          unawaited(_confirmDeleteCard(card)),
+                                    ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
-                          const SizedBox(width: LxSpace.xs),
-                          Text(
-                            hasAudio ? '原声' : 'TTS',
-                            style: typography.xs.copyWith(
-                              color: hasAudio ? lx.accent : lx.textMuted,
-                            ),
-                          ),
-                          LxIconAction(
-                            icon: FIcons.headphones,
-                            tooltip: '精听此句',
-                            onPress: () => _practiceCard(card),
-                          ),
-                          if (hasAudio)
-                            LxIconAction(
-                              icon: FIcons.scissors,
-                              tooltip: '剪辑音频',
-                              onPress: () => unawaited(_editAudio(card)),
-                            ),
-                          LxIconAction(
-                            icon: FIcons.trash2,
-                            tooltip: '删除',
-                            onPress: () => unawaited(_deleteCard(card)),
-                          ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
           ],
         ),
