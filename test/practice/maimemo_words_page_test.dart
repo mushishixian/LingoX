@@ -1511,6 +1511,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('undo button returns to previous word and reverts FSRS + snapshot', (
+    tester,
+  ) async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.addStudyCard(
+      source: 'maimemo',
+      sourceLabel: '墨墨背词',
+      category: WritingIssueCategory.vocabulary,
+      front: 'abandon',
+      back: '放弃',
+    );
+    await _pumpPage(
+      tester,
+      repository: repo,
+      items: [_item('abandon', 'FORGET', 0), _item('brisk', 'VAGUE', 1)],
+    );
+    expect(find.text('abandon'), findsOneWidget);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    expect(find.text('brisk'), findsOneWidget);
+
+    await tester.tap(find.byIcon(FIcons.undo2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.textContaining('显示释义'), findsOneWidget);
+    final card = await repo.findStudyCardByFront('abandon');
+    expect(card?.srs, isNull);
+    expect(card?.reviewLogs, isEmpty);
+    final snap = await repo.getMaiMemoSession('today');
+    expect(snap?.finishedKeys, isEmpty);
+    expect(snap?.queueKeys.first, contains('abandon'));
+  });
+
+  testWidgets('summary screen 返回上一个 restores the last word', (
+    tester,
+  ) async {
+    await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+    await _finishRecallRound(tester);
+    expect(find.text('本轮完成'), findsOneWidget);
+
+    await _tapButton(tester, '返回上一个');
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.textContaining('显示释义'), findsOneWidget);
+  });
+
+  testWidgets('Ctrl+Z shortcut returns to previous word', (tester) async {
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', 'FORGET', 0), _item('brisk', 'VAGUE', 1)],
+    );
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    expect(find.text('brisk'), findsOneWidget);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.text('abandon'), findsOneWidget);
+    expect(find.textContaining('显示释义'), findsOneWidget);
+  });
+
   group('spelling helpers', () {
     test('blankedSpellingExample blanks exact and inflected forms', () {
       expect(

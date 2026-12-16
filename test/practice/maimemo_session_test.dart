@@ -147,5 +147,53 @@ void main() {
       expect(MaiMemoRating.fromResponseCode('GOOD'), isNull);
       expect(MaiMemoRating.fromResponseCode(null), isNull);
     });
+
+    test('undo after familiar rating restores word and counts', () {
+      final session = MaiMemoReviewSession([_w('a'), _w('b')]);
+      expect(session.canUndo, isFalse);
+      final first = session.current!;
+      session.rate(MaiMemoRating.familiar);
+      expect(session.canUndo, isTrue);
+      expect(session.completedDistinct, 1);
+      expect(session.current!.spelling, isNot(first.spelling));
+
+      final restored = session.undo();
+      expect(restored?.spelling, first.spelling);
+      expect(session.current?.spelling, first.spelling);
+      expect(session.completedDistinct, 0);
+      expect(session.ratingOfEntry(first), isNull);
+      expect(session.canUndo, isFalse);
+    });
+
+    test('undo after weak rating removes requeued duplicate and repeats', () {
+      final session = MaiMemoReviewSession([
+        for (var i = 0; i < 5; i++) _w('w$i'),
+      ], random: Random(3));
+      final first = session.current!;
+      session.rate(MaiMemoRating.forget);
+      expect(session.remainingExposures, 5);
+      expect(session.everWeakCount, 1);
+
+      final restored = session.undo();
+      expect(restored?.spelling, first.spelling);
+      expect(session.current?.spelling, first.spelling);
+      expect(session.remainingExposures, 5);
+      expect(session.repeatsOfCurrent, 0);
+      expect(session.everWeakCount, 0);
+      expect(session.ratingOfEntry(first), isNull);
+    });
+
+    test('undo from finished session reopens the round at the last word', () {
+      final session = MaiMemoReviewSession([_w('only')]);
+      session.rate(MaiMemoRating.familiar);
+      expect(session.isFinished, isTrue);
+      expect(session.canUndo, isTrue);
+
+      final restored = session.undo();
+      expect(restored?.spelling, 'only');
+      expect(session.isFinished, isFalse);
+      expect(session.current?.spelling, 'only');
+      expect(session.completedDistinct, 0);
+    });
   });
 }

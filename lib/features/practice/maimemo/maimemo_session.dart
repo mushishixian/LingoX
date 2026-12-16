@@ -247,6 +247,9 @@ class MaiMemoReviewSession {
   /// Words that left the round for good (rated familiar+, or repeats spent).
   final Set<String> _finished;
 
+  static const _maxHistory = 50;
+  final List<_RateStep> _history = [];
+
   static String _key(MaiMemoWordEntry word) => word.parkKey;
 
   /// Session rank: today's unfinished due words first (bucket 0), then
@@ -282,6 +285,8 @@ class MaiMemoReviewSession {
   MaiMemoWordEntry? get current => _queue.isEmpty ? null : _queue.first;
 
   bool get isFinished => _queue.isEmpty;
+
+  bool get canUndo => _history.isNotEmpty;
 
   int get total => _total;
 
@@ -346,16 +351,72 @@ class MaiMemoReviewSession {
     if (_queue.isEmpty) return;
     final word = _queue.removeAt(0);
     final key = _key(word);
+    final previousRating = _latest[key];
+    final previousRepeats = _repeats[key];
+    final wasFinished = _finished.contains(key);
     _latest[key] = rating;
-    final repeats = _repeats[key] ?? 0;
+    final repeats = previousRepeats ?? 0;
+    int? requeuedAt;
     if (rating.isWeak && repeats < rating.maxRepeats) {
       _repeats[key] = repeats + 1;
       final at = rating.requeueAfter < _queue.length
           ? rating.requeueAfter
           : _queue.length;
       _queue.insert(at, word);
+      requeuedAt = at;
     } else {
       _finished.add(key);
     }
+    _history.add(
+      _RateStep(
+        word: word,
+        previousRating: previousRating,
+        previousRepeats: previousRepeats,
+        requeuedAt: requeuedAt,
+        wasFinished: wasFinished,
+      ),
+    );
+    if (_history.length > _maxHistory) _history.removeAt(0);
   }
+
+  /// Reverts the most recent [rate] call and puts that word back at the front
+  /// of the queue. Returns the restored word, or null when nothing to undo.
+  MaiMemoWordEntry? undo() {
+    if (_history.isEmpty) return null;
+    final step = _history.removeLast();
+    final key = _key(step.word);
+    final requeuedAt = step.requeuedAt;
+    if (requeuedAt != null && requeuedAt < _queue.length) {
+      _queue.removeAt(requeuedAt);
+    }
+    if (!step.wasFinished) _finished.remove(key);
+    if (step.previousRating == null) {
+      _latest.remove(key);
+    } else {
+      _latest[key] = step.previousRating!;
+    }
+    if (step.previousRepeats == null) {
+      _repeats.remove(key);
+    } else {
+      _repeats[key] = step.previousRepeats!;
+    }
+    _queue.insert(0, step.word);
+    return step.word;
+  }
+}
+
+class _RateStep {
+  const _RateStep({
+    required this.word,
+    required this.previousRating,
+    required this.previousRepeats,
+    required this.requeuedAt,
+    required this.wasFinished,
+  });
+
+  final MaiMemoWordEntry word;
+  final MaiMemoRating? previousRating;
+  final int? previousRepeats;
+  final int? requeuedAt;
+  final bool wasFinished;
 }

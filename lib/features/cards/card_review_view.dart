@@ -1453,6 +1453,20 @@ class _CardReviewViewState extends State<CardReviewView>
             ),
           ),
         ],
+        if (_undoStack.isNotEmpty) ...[
+          const SizedBox(height: LxSpace.sm),
+          Center(
+            child: SizedBox(
+              width: compact ? double.infinity : 240,
+              child: FButton(
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.undo2, size: 16),
+                onPress: _busy ? null : _undo,
+                child: const Text('返回上一个'),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -1707,7 +1721,7 @@ class _CardReviewViewState extends State<CardReviewView>
         if (!_preview)
           LxIconAction(
             icon: FIcons.undo2,
-            tooltip: '撤销',
+            tooltip: '返回上一个',
             onPress: canUndo ? _undo : null,
           ),
         LxSpeakButton(

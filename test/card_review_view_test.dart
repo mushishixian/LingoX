@@ -210,6 +210,28 @@ void main() {
     expect(first.reviewLogs, isEmpty);
   });
 
+  testWidgets('done screen 返回上一个 restores the last answered card', (
+    tester,
+  ) async {
+    final controller = await _controllerWith([
+      {'front': 'onlyfront', 'back': 'onlyback'},
+    ]);
+    await _pump(tester, controller);
+    await _reveal(tester);
+    await _rate(tester, '简单');
+    expect(find.text('今日复习完成'), findsOneWidget);
+
+    await tester.tap(find.text('返回上一个'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('onlyfront'), findsOneWidget);
+    expect(_revealButton(), findsOneWidget);
+    final cards = await controller.repository.listStudyCards();
+    final card = cards.single;
+    expect(card.srs, isNull);
+    expect(card.reviewLogs, isEmpty);
+  });
+
   testWidgets('no cards shows the empty state', (tester) async {
     final controller = await _controllerWith([]);
     await _pump(tester, controller);

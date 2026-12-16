@@ -57,7 +57,31 @@ class MaiMemoWordsPage extends StatefulWidget {
   State<MaiMemoWordsPage> createState() => _MaiMemoWordsPageState();
 }
 
+class _RecordedPractice {
+  const _RecordedPractice(this.cardId, this.previousSchedule, this.logId);
+
+  final int cardId;
+  final CardSchedule? previousSchedule;
+  final String logId;
+}
+
+class _MaiMemoUndoStep {
+  const _MaiMemoUndoStep({
+    required this.session,
+    required this.mode,
+    this.restoredAfterSpelling,
+    required this.recordFuture,
+  });
+
+  final MaiMemoReviewSession session;
+  final MaiMemoPracticeMode mode;
+  final MaiMemoReviewSession? restoredAfterSpelling;
+  final Future<_RecordedPractice?> recordFuture;
+}
+
 class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
+  static const _maxUndo = 50;
+
   int _tab = 0;
   bool _loading = true;
   bool _refreshing = false;
@@ -69,6 +93,24 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   String _loadedDay = '';
   MaiMemoReviewSession? _afterSpelling;
   bool _revealed = false;
+  final List<_MaiMemoUndoStep> _undoStack = [];
+  bool _undoing = false;
+  Future<void> _practiceQueue = Future.value();
+
+  bool get _canUndo => _undoStack.isNotEmpty && !_undoing;
+
+  /// Serializes FSRS card writes and undos so rapid rate + undo never race.
+  Future<T> _enqueuePractice<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _practiceQueue = _practiceQueue.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   /// Practice mode: 看词想义 / 听写 / 中到英 (see [MaiMemoPracticeMode]).
   MaiMemoPracticeMode _mode = MaiMemoPracticeMode.recall;
@@ -1004,6 +1046,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         } else if (restored == null) {
           _startSession(visible);
         } else {
+          _undoStack.clear();
           _afterSpelling = null;
           _session = restored;
           _mode = snapshot == null
@@ -1138,6 +1181,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     bool clearSaved = true,
   }) {
     _mode = mode;
+    _undoStack.clear();
     _afterSpelling = null;
     _session = MaiMemoReviewSession(words);
     _resetCardTransient();
@@ -1497,6 +1541,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// also lands in the word's study card FSRS (see [_recordPractice]) and
   /// the round snapshot is persisted for resume.
   void _rate(MaiMemoRating rating) {
+    if (_undoing) return;
     final session = _session;
     final rated = session?.current;
     if (rated == null) return;
@@ -1505,6 +1550,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     // recorded card rating drops one grade per two repeats (see
     // [_recordPractice]). Captured before [rate] advances the session.
     final repeats = session?.repeatsOfCurrent ?? 0;
+    final mode = _mode;
+    MaiMemoReviewSession? swappedAfterSpelling;
     unawaited(
       Haptics.answer(
         _cardRatingOf(rating),
@@ -1514,6 +1561,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     setState(() {
       session!.rate(rating);
       if (session.isFinished && _afterSpelling != null) {
+        swappedAfterSpelling = _afterSpelling;
         _session = _afterSpelling;
         _afterSpelling = null;
         _mode = MaiMemoPracticeMode.recall;
@@ -1521,8 +1569,61 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _resetCardTransient();
     });
     _prefetchNextAi();
-    unawaited(_recordPractice(rated, rating, repeats: repeats));
+    final recordFuture = _enqueuePractice(
+      () => _recordPractice(rated, rating, repeats: repeats),
+    );
+    unawaited(recordFuture);
+    _undoStack.add(
+      _MaiMemoUndoStep(
+        session: session!,
+        mode: mode,
+        restoredAfterSpelling: swappedAfterSpelling,
+        recordFuture: recordFuture,
+      ),
+    );
+    if (_undoStack.length > _maxUndo) _undoStack.removeAt(0);
     _saveSessionSnapshot();
+  }
+
+  /// Reverts the last rating (session queue + shared card FSRS) and returns to
+  /// that word unrevealed so the user can re-answer it.
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty || _undoing) return;
+    setState(() => _undoing = true);
+    try {
+      final step = _undoStack.removeLast();
+      final recorded = await step.recordFuture;
+      if (recorded != null) {
+        await _enqueuePractice(() async {
+          try {
+            await widget.controller.repository.undoCardReview(
+              recorded.cardId,
+              previous: recorded.previousSchedule,
+              logId: recorded.logId,
+            );
+            widget.controller.notifyCardsChanged();
+          } catch (e) {
+            debugPrint('[maimemo] practice undo failed: $e');
+          }
+        });
+      }
+      if (!mounted) return;
+      setState(() {
+        if (step.restoredAfterSpelling != null) {
+          _afterSpelling = step.restoredAfterSpelling;
+        }
+        _session = step.session;
+        _mode = step.mode;
+        step.session.undo();
+        _resetCardTransient();
+        _undoing = false;
+      });
+      _saveSessionSnapshot();
+    } finally {
+      if (mounted && _undoing) {
+        setState(() => _undoing = false);
+      }
+    }
   }
 
   /// Records one practice rating into the shared card FSRS: finds the
@@ -1538,7 +1639,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// it in card review right after this round. The log is source-tagged
   /// so it does not count against the card-review daily budgets either.
   /// Fire-and-forget from [_rate]; failures only log.
-  Future<void> _recordPractice(
+  Future<_RecordedPractice?> _recordPractice(
     MaiMemoWordEntry word,
     MaiMemoRating rating, {
     int repeats = 0,
@@ -1562,25 +1663,27 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 sourceLabel: kMaiMemoPracticeSourceLabel,
                 tags: const [kMaiMemoPracticeTag],
               );
-        if (draft == null) return;
+        if (draft == null) return null;
         await addWordCard(repo, draft);
         card = await repo.findStudyCardByFront(word.spelling);
-        if (card == null) return;
+        if (card == null) return null;
       }
+      final previousSchedule = card.srs;
       final cardRating = CardRating.fromValue(
         (_cardRatingOf(rating).value - repeats ~/ 2).clamp(1, 4),
       );
       final now = DateTime.now();
+      final logId = 'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}';
       final result = FsrsScheduler(
         FsrsConfig.fromSettings(widget.controller.settings),
-      ).review(card.srs, cardRating, now, graduatePassing: true);
+      ).review(previousSchedule, cardRating, now, graduatePassing: true);
       await repo.saveCardReview(
         card.id,
         schedule: result.schedule,
         log: CardReviewLog(
-          id: 'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}',
+          id: logId,
           rating: cardRating,
-          stateBefore: card.srs?.state ?? CardSrsState.newCard,
+          stateBefore: previousSchedule?.state ?? CardSrsState.newCard,
           reviewedAt: now.toUtc(),
           elapsedDays: result.elapsedDays,
           scheduledSeconds: result.interval.inSeconds,
@@ -1588,8 +1691,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         ),
       );
       widget.controller.notifyCardsChanged();
+      return _RecordedPractice(card.id, previousSchedule, logId);
     } catch (e) {
       debugPrint('[maimemo] practice record failed: $e');
+      return null;
     }
   }
 
@@ -1646,6 +1751,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool _handleReviewKey(KeyDownEvent event) {
     if (_tab != 0) return false;
     final keys = HardwareKeyboard.instance;
+    if ((keys.isControlPressed || keys.isMetaPressed) &&
+        !keys.isShiftPressed &&
+        !keys.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyZ) {
+      if (!_spellFocus.hasFocus && _canUndo) {
+        unawaited(_undo());
+        return true;
+      }
+      return false;
+    }
     if (keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
       return false;
     }
@@ -2111,10 +2226,21 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '已完成 ${session!.completedDistinct} / ${session.total} · 还剩 ${session.remainingExposures} 次'
-            '${session.repeatsOfCurrent > 0 ? ' · 第 ${session.repeatsOfCurrent + 1} 次出现' : ''}',
-            style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '已完成 ${session!.completedDistinct} / ${session.total} · 还剩 ${session.remainingExposures} 次'
+                  '${session.repeatsOfCurrent > 0 ? ' · 第 ${session.repeatsOfCurrent + 1} 次出现' : ''}',
+                  style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+                ),
+              ),
+              LxIconAction(
+                icon: FIcons.undo2,
+                tooltip: '返回上一个',
+                onPress: _canUndo ? () => unawaited(_undo()) : null,
+              ),
+            ],
           ),
           const SizedBox(height: LxSpace.md),
           LxCard(
@@ -2436,6 +2562,19 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               child: Text('重新认记全部（${_visibleWords.length}）'),
             ),
           ),
+          if (_undoStack.isNotEmpty) ...[
+            const SizedBox(height: LxSpace.md),
+            SizedBox(
+              height: 48,
+              width: double.infinity,
+              child: FButton(
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.undo2, size: 16),
+                onPress: _undoing ? null : () => unawaited(_undo()),
+                child: const Text('返回上一个'),
+              ),
+            ),
+          ],
         ],
       ),
     );
