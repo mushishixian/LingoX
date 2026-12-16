@@ -51,6 +51,17 @@ void main() {
     expect('Use testword daily.'.allMatches(edited), hasLength(1));
   });
 
+  test('cardBackWithoutMnemonics drops the synced mnemonic block', () {
+    final withMnemonic = appendAiInfoToCardBack(_back, _info());
+    final stripped = cardBackWithoutMnemonics(withMnemonic);
+    expect(stripped, isNot(contains('助记：')));
+    expect(stripped, isNot(contains('联想钩子')));
+    expect(stripped, contains('- *v.* 旧释义'));
+    expect(stripped, contains('> Use testword daily.'));
+    // No mnemonics block: unchanged.
+    expect(cardBackWithoutMnemonics(_back), _back);
+  });
+
   test('dictionary sync is write-once per word', () async {
     final dir = Directory.systemTemp.createTempSync('ai_info_sync_test');
     addTearDown(() => dir.deleteSync(recursive: true));

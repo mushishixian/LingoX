@@ -628,6 +628,29 @@ void main() {
       expect(find.textContaining('已有助记口诀'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('synced mnemonic in card back shows only once', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {
+          'front': 'alpha',
+          'back': '甲；阿法\n\n助记：\n- 已有助记口诀',
+        },
+      ], settings: aiSettings, aiClient: _FakeAiClient());
+      await controller.repository.saveAiWordInfo(
+        AiWordInfo(
+          word: 'alpha',
+          mnemonics: const ['已有助记口诀'],
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      expect(find.textContaining('已有助记口诀'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('front examples setting', () {

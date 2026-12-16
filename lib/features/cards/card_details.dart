@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/listening_card.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/srs/card_familiarity.dart';
@@ -76,7 +77,12 @@ List<CardDetailRow> cardDetailRows(StudyCard card, {required bool ankiOn}) {
         ),
     ],
     CardDetailRow('熟悉度', cardFamiliarity(card).labelZh),
-    CardDetailRow('标签', card.tags.join(' · ')),
+    CardDetailRow(
+      '标签',
+      card.tags
+          .where((t) => !t.startsWith(kListeningAudioTagPrefix))
+          .join(' · '),
+    ),
     if (ankiOn) CardDetailRow('Anki 状态', ankiStatus),
   ];
   return rows.where((r) => r.value.trim().isNotEmpty).toList();

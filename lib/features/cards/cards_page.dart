@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/cards/listening_card.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
@@ -11,6 +12,7 @@ import 'package:lingox/core/services/anki_connect_client.dart';
 import 'package:lingox/core/services/anki_sync_service.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/storage/listening_audio.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -30,6 +32,8 @@ const _sourceOptions = <(String, String)>[
   ('translation', '翻译练习'),
   ('query', 'AI查询'),
   ('capture', '划词翻译'),
+  ('listening', '听力练习'),
+  ('maimemo', '墨墨错词'),
   ('manual', '手动'),
 ];
 
@@ -845,8 +849,9 @@ class _CardsPageState extends State<CardsPage> {
     'chat' => 'AI对话',
     'translation' => '翻译练习',
     'query' => 'AI查询',
-    'capture' => '划词翻译',
-    'maimemo' => '墨墨',
+    'capture' || 'doubleClick' => '划词翻译',
+    'listening' => '听力练习',
+    'maimemo' => '墨墨错词',
     _ => '手动',
   };
 
@@ -945,6 +950,9 @@ class _CardsPageState extends State<CardsPage> {
     } else {
       final confirmed = await _confirmPlainDelete(card);
       if (confirmed != true) return;
+    }
+    if (isListeningCard(card)) {
+      await deleteListeningAudio(listeningAudioFileName(card));
     }
     await widget.controller.repository.deleteStudyCard(
       card.id,
@@ -1637,8 +1645,10 @@ class _CardsPageState extends State<CardsPage> {
                   children: [
                     _Tag(
                       label: _sourceText(card.source),
-                      fg: lx.textMuted,
-                      bg: lx.surfaceMuted,
+                      fg: card.source == 'listening' ? lx.accent : lx.textMuted,
+                      bg: card.source == 'listening'
+                          ? lx.accentSoft
+                          : lx.surfaceMuted,
                     ),
                     if (card.tags.contains(kAiSupplementTag)) ...[
                       const SizedBox(width: 6),

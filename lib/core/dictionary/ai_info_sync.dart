@@ -133,6 +133,22 @@ String appendAiInfoToCardBack(String back, AiWordInfo info) {
 bool _isMnemonicsBlock(String block) =>
     block.startsWith('助记：') || block.startsWith('助记:');
 
+/// [back] without its mnemonics block (`助记：` + `- …` lines).
+///
+/// Card backs carry a synced copy of the stored AI mnemonics for editors,
+/// Anki and other surfaces. Review cards render the structured AI助记
+/// section instead, so they use this to avoid showing the hook twice.
+String cardBackWithoutMnemonics(String back) {
+  if (back.trim().isEmpty) return back;
+  final blocks = back.split('\n\n');
+  final kept = [
+    for (final block in blocks)
+      if (!_isMnemonicsBlock(block.trim())) block,
+  ];
+  if (kept.length == blocks.length) return back;
+  return kept.join('\n\n').trim();
+}
+
 /// Copies [info] into the matching study card's back. Returns whether
 /// the card changed.
 Future<bool> syncAiInfoToCard(

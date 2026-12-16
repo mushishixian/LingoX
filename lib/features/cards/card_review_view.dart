@@ -1096,6 +1096,21 @@ class _CardReviewViewState extends State<CardReviewView>
     }
   }
 
+  /// The revealed back as shown on the card. When the stored AI info
+  /// carries mnemonics (and the AI助记 block is visible), the structured AI
+  /// section below renders them; hide the synced copy in the card back so
+  /// the hook is not shown twice.
+  String _displayBack(StudyCard card) {
+    final term = _pureWordTerm(card) ?? _phraseTerm(card);
+    if (term == null) return card.back;
+    final info = _aiInfoByWord[normalizeAiWordKey(term)];
+    if (info == null || info.mnemonics.isEmpty) return card.back;
+    if (_settings.wordDetailHiddenBlocks.contains('mnemonics')) {
+      return card.back;
+    }
+    return cardBackWithoutMnemonics(card.back);
+  }
+
   /// Stored AI sections + action row under the revealed back: both
   /// actions for a pure word, 助记 only for a phrase, nothing otherwise.
   Widget? _buildCardAiSection(
@@ -1634,7 +1649,7 @@ class _CardReviewViewState extends State<CardReviewView>
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         LxMarkdown(
-                          card.back,
+                          _displayBack(card),
                           style: typography.sm.copyWith(
                             fontSize: 16,
                             height: 1.6,
