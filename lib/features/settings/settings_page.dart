@@ -14,8 +14,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:animated_reorderable/animated_reorderable.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/audio/listening_aligner.dart';
+import 'package:lingox/core/cards/listening_card.dart';
 import 'package:lingox/core/dictionary/word_detail_blocks.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/storage/listening_audio.dart';
 import 'package:lingox/core/tts/local_tts_backend.dart';
 import 'package:lingox/core/tts/local_tts_catalog.dart';
 import 'package:lingox/core/tts/local_tts_models.dart';
@@ -3805,6 +3808,11 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       if (localTtsPlatformKey() != null)
         _OfflineVoiceSection(controller: widget.controller),
+      if (!kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.windows ||
+              defaultTargetPlatform == TargetPlatform.macOS ||
+              defaultTargetPlatform == TargetPlatform.linux))
+        _ListeningAlignerSection(controller: widget.controller),
     ];
   }
 }

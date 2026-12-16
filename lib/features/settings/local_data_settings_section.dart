@@ -278,3 +278,138 @@ String _formatWhen(DateTime t, DateTime now) {
   if (diff == 1) return '昨天 $hm';
   return '${t.year}-${two(t.month)}-${two(t.day)} $hm';
 }
+
+/// Offline English ASR alignment model management under 本地数据. Downloading
+/// automatically enables word-level alignment trimming when recording from
+/// YouTube (no toggle switch needed).
+class _ListeningAlignerSection extends StatefulWidget {
+  final AppController controller;
+
+  const _ListeningAlignerSection({required this.controller});
+
+  @override
+  State<_ListeningAlignerSection> createState() =>
+      _ListeningAlignerSectionState();
+}
+
+class _ListeningAlignerSectionState extends State<_ListeningAlignerSection> {
+  bool _realigning = false;
+
+  Future<void> _realignAll() async {
+    final aligner = ListeningAligner.instance;
+    if (!aligner.isInstalled || _realigning) return;
+    setState(() => _realigning = true);
+    try {
+      final cards = await widget.controller.repository.listStudyCards();
+      var updated = 0;
+      for (final card in cards) {
+        if (!isListeningCard(card)) continue;
+        final path = resolveListeningAudioPath(listeningAudioFileName(card));
+        if (path == null) continue;
+        final bytes = await readListeningAudioBytes(path);
+        if (bytes == null) continue;
+        final aligned = await aligner.alignAndTrimWav(
+          bytes,
+          card.front,
+          fadeSec: 0.15,
+        );
+        if (aligned != null) {
+          await writeListeningAudioBytes(path, aligned);
+          updated++;
+        }
+      }
+      if (!mounted) return;
+      showFToast(
+        context: context,
+        title: Text('已智能对齐 $updated 条听力音频'),
+      );
+    } finally {
+      if (mounted) setState(() => _realigning = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: ListeningAligner.instance.changes,
+      builder: (context, _, _) {
+        final aligner = ListeningAligner.instance;
+        final lx = LxColors.of(context);
+        final pct = (aligner.progress * 100).round();
+
+        final children = <Widget>[];
+        if (aligner.downloading) {
+          children.addAll([
+            Text(
+              pct >= 96 ? '正在解压模型…' : '正在下载模型… $pct%',
+              style: _ts(context, size: 13, color: lx.accent),
+            ),
+            const SizedBox(height: 10),
+            const FCircularProgress(),
+          ]);
+        } else if (aligner.isInstalled) {
+          children.addAll([
+            Text(
+              '已安装（NeMo Conformer Small · 英文）· 录卡时自动对齐裁剪',
+              style: _ts(
+                context,
+                size: 13,
+                weight: FontWeight.w600,
+                color: lx.success,
+              ),
+            ),
+            const SizedBox(height: 12),
+            _ActionRow(
+              secondary: [
+                FButton(
+                  size: FButtonSizeVariant.sm,
+                  mainAxisSize: MainAxisSize.min,
+                  variant: FButtonVariant.outline,
+                  onPress: _realigning ? null : () => aligner.deleteModel(),
+                  prefix: const Icon(FIcons.trash2, size: 15),
+                  child: const Text('删除模型'),
+                ),
+              ],
+              primary: FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                onPress: _realigning ? null : _realignAll,
+                prefix: const Icon(FIcons.sparkles, size: 15),
+                child: Text(_realigning ? '正在对齐…' : '重新对齐现有听力卡'),
+              ),
+            ),
+          ]);
+        } else {
+          if (aligner.error != null) {
+            children.addAll([
+              Text(
+                '下载失败：${aligner.error}',
+                style: _ts(context, size: 12.5, color: lx.danger),
+              ),
+              const SizedBox(height: 8),
+            ]);
+          }
+          children.add(
+            _ActionRow(
+              secondary: const [],
+              primary: FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                onPress: () => aligner.downloadModel(),
+                prefix: const Icon(FIcons.download, size: 15),
+                child: const Text('下载模型（~73 MB）'),
+              ),
+            ),
+          );
+        }
+
+        return _FormCard(
+          title: '听力音频智能对齐',
+          description:
+              '下载离线英文识别模型（NeMo Conformer Small，约 73 MB）后，YouTube 录卡会自动前后多录 1.2 秒，并按字幕逐词对齐裁剪掉多余前后音。',
+          children: children,
+        );
+      },
+    );
+  }
+}

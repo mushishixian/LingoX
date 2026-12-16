@@ -7,11 +7,27 @@ const DEFAULT_SETTINGS = {
   shiftTranslate: true,
   autoSelect: false,
   autoReload: true,
+  listeningAlignerReady: false,
 };
 
 let lastVersion = null;
 let autoReloadEnabled = true;
 let syncedSettingsJson = '';
+let cachedCardWords = [];
+let cachedCardWordsAt = 0;
+
+async function fetchCardWords(force = false) {
+  const now = Date.now();
+  if (!force && cachedCardWordsAt > 0 && now - cachedCardWordsAt < 60000) {
+    return { ok: true, words: cachedCardWords };
+  }
+  const res = await fetch(`${BRIDGE_BASE}/cards/words`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  cachedCardWords = Array.isArray(data.words) ? data.words : [];
+  cachedCardWordsAt = now;
+  return { ok: true, words: cachedCardWords };
+}
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
@@ -28,6 +44,7 @@ async function syncSettingsFromHealth(remote) {
     shiftTranslate: remote.shiftTranslate !== undefined ? Boolean(remote.shiftTranslate) : DEFAULT_SETTINGS.shiftTranslate,
     autoSelect: remote.autoSelect !== undefined ? Boolean(remote.autoSelect) : DEFAULT_SETTINGS.autoSelect,
     autoReload: remote.autoReload !== undefined ? Boolean(remote.autoReload) : DEFAULT_SETTINGS.autoReload,
+    listeningAlignerReady: remote.listeningAlignerReady !== undefined ? Boolean(remote.listeningAlignerReady) : DEFAULT_SETTINGS.listeningAlignerReady,
   };
   autoReloadEnabled = next.autoReload;
   const json = JSON.stringify(next);
@@ -158,7 +175,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(msg.payload || {}),
     })
-      .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+      .then((res) =>
+        res.json().then((data) => {
+          if (res.ok) cachedCardWordsAt = 0;
+          return { ok: res.ok, data };
+        }),
+      )
+      .then((result) => sendResponse(result))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'getCardWords') {
+    fetchCardWords(Boolean(msg.force))
       .then((result) => sendResponse(result))
       .catch((err) => sendResponse({ ok: false, error: String(err) }));
     return true;
@@ -184,6 +213,18 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: msg.payload?.text || '' }),
+    })
+      .then((res) => res.json())
+      .then((data) => sendResponse(data))
+      .catch((err) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+
+  if (msg.type === 'saveListeningCard') {
+    fetch(`${BRIDGE_BASE}/listening`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(msg.payload || {}),
     })
       .then((res) => res.json())
       .then((data) => sendResponse(data))

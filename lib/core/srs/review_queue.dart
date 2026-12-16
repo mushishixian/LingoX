@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:lingox/core/cards/listening_card.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 
@@ -116,11 +117,18 @@ class ReviewQueue {
     AppSettings settings,
     DateTime now, {
     String scope = 'all',
+    bool includeListening = false,
   }) {
-    final cards = scope == 'all'
+    final eligible = includeListening
         ? allCards
         : [
             for (final c in allCards)
+              if (!isListeningCard(c)) c,
+          ];
+    final cards = scope == 'all'
+        ? eligible
+        : [
+            for (final c in eligible)
               if (cardInReviewScope(c, scope)) c,
           ];
     final nowUtc = now.toUtc();

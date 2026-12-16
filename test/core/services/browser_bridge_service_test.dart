@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lingox/core/cards/listening_card.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/browser_bridge_service_io.dart';
+import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/storage/listening_audio.dart';
 import 'package:lingox/features/capture/capture_card.dart';
 
 void main() {
@@ -55,6 +58,7 @@ void main() {
         'shiftTranslate': true,
         'autoSelect': false,
         'autoReload': true,
+        'listeningAlignerReady': false,
       });
       final v1 = first['version'] as String;
       expect(v1, isNot('none'));
@@ -131,6 +135,78 @@ void main() {
       expect(queryRes.statusCode, HttpStatus.ok);
       expect(controller.capture.isOpen, isTrue);
       expect(controller.capture.openMode, 'query');
+    },
+  );
+
+  test(
+    'POST /listening saves audio clip + card and keeps it out of main ReviewQueue',
+    () async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      final controller = AppController(repository: repo);
+      final audioDir = await Directory.systemTemp.createTemp('lingox_audio_');
+      final bridge = BrowserBridgeService(
+        controller,
+        listeningAudioDirOverride: audioDir.path,
+      );
+      addTearDown(() async {
+        await bridge.stop();
+        controller.dispose();
+        if (audioDir.existsSync()) audioDir.deleteSync(recursive: true);
+      });
+
+      await bridge.start(port: 0, allowInTest: true);
+      final port = bridge.boundPort!;
+      final client = HttpClient();
+      addTearDown(client.close);
+
+      final req = await client.postUrl(
+        Uri.parse('http://127.0.0.1:$port/listening'),
+      );
+      req.headers.contentType = ContentType.json;
+      req.write(
+        jsonEncode({
+          'text': 'Break a leg tonight!',
+          'translation': '祝你今晚演出顺利！',
+          'url': 'https://www.youtube.com/watch?v=xyz&t=15s',
+          'title': 'Movie Clip - YouTube',
+          'audioBase64': base64Encode([1, 2, 3, 4, 5]),
+          'audioExt': 'wav',
+        }),
+      );
+      final res = await req.close();
+      expect(res.statusCode, HttpStatus.ok);
+      final body =
+          jsonDecode(await utf8.decoder.bind(res).join())
+              as Map<String, dynamic>;
+      expect(body['ok'], isTrue);
+      expect(body['hasAudio'], isTrue);
+
+      final card = await repo.findStudyCardByFront('Break a leg tonight!');
+      expect(card, isNotNull);
+      expect(isListeningCard(card!), isTrue);
+      final audioName = listeningAudioFileName(card);
+      expect(audioName, isNotNull);
+      expect(
+        resolveListeningAudioPath(audioName, dirOverride: audioDir.path),
+        isNotNull,
+      );
+
+      final all = await repo.listStudyCards();
+      final mainQueue = ReviewQueue.build(
+        all,
+        controller.settings,
+        DateTime.now(),
+      );
+      expect(mainQueue.remaining, 0);
+
+      final listeningQueue = ReviewQueue.build(
+        all,
+        controller.settings,
+        DateTime.now(),
+        includeListening: true,
+      );
+      expect(listeningQueue.remaining, 1);
     },
   );
 }

@@ -7,6 +7,7 @@ import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/features/practice/confusables/confusables_page.dart';
 import 'package:lingox/features/practice/grammar/grammar_page.dart';
 import 'package:lingox/features/practice/irregular/irregular_page.dart';
+import 'package:lingox/features/practice/listening/listening_page.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
 import 'package:lingox/features/practice/phrases/phrases_page.dart';
 import 'package:lingox/features/translation/translation_page.dart';
@@ -83,6 +84,15 @@ final _modules = <_PracticeModule>[
     summary: (controller) => GrammarSummary(controller: controller),
     page: (controller, onBack) =>
         GrammarPage(controller: controller, onBack: onBack),
+  ),
+  _PracticeModule(
+    id: 'listening',
+    title: '听力练习',
+    description: '原声精听、挖空、快选、磨耳朵连播',
+    icon: FIcons.headphones,
+    summary: (controller) => ListeningSummary(controller: controller),
+    page: (controller, onBack) =>
+        ListeningPage(controller: controller, onBack: onBack),
   ),
   _PracticeModule(
     id: 'maimemo-today',

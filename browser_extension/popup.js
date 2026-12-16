@@ -14,7 +14,7 @@ const WORD_TRIGGER_LABELS = {
 };
 
 const LABELS = [
-  ['ytCaptions', 'YouTube 字幕点词'],
+  ['ytCaptions', 'YouTube 字幕增强'],
   ['wordTrigger', '网页单词取词'],
   ['shiftTranslate', '按 Shift 双语翻译段落'],
   ['autoSelect', '划词自动弹窗'],

@@ -4,7 +4,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/audio/listening_aligner.dart';
+import 'package:lingox/core/audio/wav_editor.dart';
+import 'package:lingox/core/cards/listening_card.dart';
+import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/state/app_controller.dart';
+import 'package:lingox/core/storage/listening_audio.dart';
 
 /// Default loopback port for the LingoX desktop browser extension bridge.
 const int kBrowserBridgeDefaultPort = 38471;
@@ -15,10 +20,15 @@ const int kBrowserBridgeDefaultPort = 38471;
 class BrowserBridgeService {
   final AppController controller;
   final Directory? extensionDirOverride;
+  final String? listeningAudioDirOverride;
 
   HttpServer? _server;
 
-  BrowserBridgeService(this.controller, {this.extensionDirOverride});
+  BrowserBridgeService(
+    this.controller, {
+    this.extensionDirOverride,
+    this.listeningAudioDirOverride,
+  });
 
   int? get boundPort => _server?.port;
 
@@ -95,6 +105,7 @@ class BrowserBridgeService {
           'shiftTranslate': s.browserExtShiftTranslate,
           'autoSelect': s.browserExtAutoSelect,
           'autoReload': s.browserExtAutoReload,
+          'listeningAlignerReady': ListeningAligner.instance.isInstalled,
         },
       });
       return;
@@ -196,6 +207,111 @@ class BrowserBridgeService {
       }
       await controller.capture.openQuery(text: text);
       _sendJson(res, HttpStatus.ok, {'ok': true});
+      return;
+    }
+
+    if (req.method == 'POST' && path == '/listening') {
+      final bodyStr = await utf8.decoder.bind(req).join();
+      final decoded = jsonDecode(bodyStr);
+      if (decoded is! Map) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'invalid json'});
+        return;
+      }
+      final text = (decoded['text'] ?? '').toString().trim();
+      if (text.isEmpty) {
+        _sendJson(res, HttpStatus.badRequest, {'error': 'missing text'});
+        return;
+      }
+      var translation = (decoded['translation'] ?? '').toString().trim();
+      if (translation.isEmpty) {
+        translation = await _fastTranslate(text, 'zh') ?? '';
+      }
+      final url = (decoded['url'] ?? '').toString().trim();
+      final title = (decoded['title'] ?? '').toString().trim();
+      final audioBase64 = (decoded['audioBase64'] ?? '').toString().trim();
+      final audioExt = (decoded['audioExt'] ?? 'wav').toString().trim();
+
+      String? audioFileName;
+      var aligned = false;
+      if (audioBase64.isNotEmpty && audioBase64.length <= 3 * 1024 * 1024) {
+        try {
+          var bytes = base64Decode(audioBase64);
+          if (audioExt.toLowerCase() == 'wav') {
+            final alignedBytes = await ListeningAligner.instance
+                .alignAndTrimWav(bytes, text, fadeSec: 0.15);
+            if (alignedBytes != null) {
+              bytes = alignedBytes;
+              aligned = true;
+            } else {
+              final clip = parseWavPcm16(bytes);
+              if (clip != null) {
+                bytes = autoTrimAndFadeWav(clip, fadeSec: 0.15);
+              }
+            }
+          }
+          audioFileName = await saveListeningAudio(
+            bytes,
+            ext: audioExt,
+            dirOverride: listeningAudioDirOverride,
+          );
+        } catch (_) {}
+      }
+
+      final repo = controller.repository;
+      final existing = await repo.findStudyCardByFront(text);
+      final StudyCard card;
+      if (existing != null) {
+        final nextTags = <String>[
+          for (final t in existing.tags)
+            if (audioFileName == null ||
+                !t.startsWith(kListeningAudioTagPrefix))
+              t,
+          if (!existing.tags.contains(kListeningTag)) kListeningTag,
+          if (audioFileName != null) listeningAudioTag(audioFileName),
+        ];
+        card = await repo.updateStudyCard(
+          existing.copyWith(
+            back: existing.back.trim().isEmpty && translation.isNotEmpty
+                ? translation
+                : existing.back,
+            tags: nextTags,
+            originApp: existing.originApp.isEmpty
+                ? 'YouTube'
+                : existing.originApp,
+            originTitle: existing.originTitle.isEmpty && title.isNotEmpty
+                ? title
+                : existing.originTitle,
+            originUrl: existing.originUrl.isEmpty && url.isNotEmpty
+                ? url
+                : existing.originUrl,
+          ),
+        );
+      } else {
+        card = await repo.addStudyCard(
+          source: 'youtube',
+          sourceLabel: 'YouTube 听力',
+          category: WritingIssueCategory.other,
+          kind: 'sentence',
+          front: text,
+          back: translation,
+          typingAnswer: text,
+          tags: [
+            kListeningTag,
+            if (audioFileName != null) listeningAudioTag(audioFileName),
+          ],
+          originApp: 'YouTube',
+          originTitle: title,
+          originContext: text,
+          originUrl: url,
+        );
+      }
+      controller.notifyCardsChanged();
+      _sendJson(res, HttpStatus.ok, {
+        'ok': true,
+        'id': card.id,
+        'hasAudio': audioFileName != null,
+        'aligned': aligned,
+      });
       return;
     }
 
