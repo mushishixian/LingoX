@@ -323,8 +323,8 @@ if [[ $SKIP_ANDROID == 0 ]]; then
     rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
       --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
       "$ROOT/" "$MIRROR_WSL/"
-    WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
-    if ! cmd.exe /c "$WIN_APK_CMD" >"$DIST/apk-build.log" 2>&1; then
+    WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
+    if ! cmd.exe /c "$WIN_APK_CMD" < /dev/null >"$DIST/apk-build.log" 2>&1; then
       tail -n 40 "$DIST/apk-build.log" >&2
       die "Windows flutter build apk failed"
     fi
@@ -362,10 +362,10 @@ if [[ $SKIP_WINDOWS == 0 ]]; then
   # build without it can bundle the previous version's native plugin DLLs.
   # Then the release build, then Inno Setup with the version and paths as
   # defines. Paths contain no spaces, so no inner quoting is needed for cmd.exe.
-  WIN_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat build windows --release'
+  WIN_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build windows --release'
   WIN_CMD+=" && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
   log "building Windows release + installer in $MIRROR_WIN (this takes a while)"
-  if ! cmd.exe /c "$WIN_CMD"; then
+  if ! cmd.exe /c "$WIN_CMD" < /dev/null; then
     if windows_app_running; then
       die "Windows build failed while lingox.exe is running (your dev app?). Files in the mirror are probably locked. Stop the app (tools/dev_windows.sh stop, or close it) and re-run; the running app was not touched."
     fi
