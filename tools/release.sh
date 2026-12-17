@@ -312,11 +312,26 @@ SETUP_NAME="LingoX-${TAG}-setup.exe"
 # --- 3. Android --------------------------------------------------------------
 if [[ $SKIP_ANDROID == 0 ]]; then
   log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
-  if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
-    tail -n 40 "$DIST/apk-build.log" >&2
-    die "flutter build apk failed"
+  if [[ -d "${ANDROID_HOME:-}" || -d "${ANDROID_SDK_ROOT:-}" || -d "$HOME/Android/Sdk" ]]; then
+    if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
+      tail -n 40 "$DIST/apk-build.log" >&2
+      die "flutter build apk failed"
+    fi
+    cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
+  elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
+    log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
+    rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
+      --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
+      "$ROOT/" "$MIRROR_WSL/"
+    WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
+    if ! cmd.exe /c "$WIN_APK_CMD" >"$DIST/apk-build.log" 2>&1; then
+      tail -n 40 "$DIST/apk-build.log" >&2
+      die "Windows flutter build apk failed"
+    fi
+    cp "$MIRROR_WSL/build/app/outputs/flutter-apk/app-release.apk" "$DIST/$APK_NAME"
+  else
+    die "No Android SDK found on Linux or Windows"
   fi
-  cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
   check_apk_signature "$DIST/$APK_NAME"
 else
   log "skipping Android (--skip-android)"

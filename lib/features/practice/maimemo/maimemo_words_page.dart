@@ -16,6 +16,7 @@ import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
 import 'package:lingox/core/services/ai_stream.dart' show AiCancelToken;
 import 'package:lingox/core/services/haptics.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
@@ -140,6 +141,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   bool _spellFocusPending = false;
   bool _spellChecked = false;
   bool _spellCorrect = false;
+
+  /// Last question/answer side auto-play was scheduled for, so rebuilds of
+  /// the same side never re-play (and refreshing keeps the current speech).
+  String? _autoPlayedKey;
   OfflineDictionary? _dict;
   bool _dictFailed = false;
 
@@ -331,6 +336,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _spellCtrl.dispose();
     _keyFocus.dispose();
     _spellFocus.dispose();
+    // After the frame: the speaker buttons are being torn down right now.
+    Future<void>.microtask(_stopMaiMemoSpeech);
     super.dispose();
   }
 
@@ -340,11 +347,53 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   /// Per-card transient state, reset whenever the current card changes.
   void _resetCardTransient() {
+    _stopMaiMemoSpeech();
+    _autoPlayedKey = null;
     _revealed = false;
     _spellChecked = false;
     _spellCorrect = false;
     _spellCtrl.clear();
     _spellFocusPending = true;
+  }
+
+  /// Stops speech started by this page (auto-play or a speaker button);
+  /// leaves other speech alone.
+  static void _stopMaiMemoSpeech() {
+    final playing = TtsService.instance.speaking.value;
+    if (playing != null && playing.startsWith('maimemo:')) {
+      unawaited(TtsService.instance.stop());
+    }
+  }
+
+  static String _speakId(MaiMemoWordEntry word, {required bool answer}) =>
+      'maimemo:${word.parkKey}:${answer ? 'answer' : 'question'}';
+
+  /// Auto-plays the visible side of [word] when 自动播放音频 is on: the word
+  /// itself on the question side for 认记 and 听写; 中到英 waits until the
+  /// spelling is checked so the audio does not give the answer away. After
+  /// answering (or checking a spelling) the word is read again.
+  void _scheduleAutoPlay(MaiMemoWordEntry word, {required bool answered}) {
+    if (!widget.controller.settings.ttsAutoPlayReview) return;
+    if (!answered && _mode == MaiMemoPracticeMode.zhToEn) return;
+    final text = TtsService.englishForSpeech(word.spelling);
+    if (text == null) return;
+    final key =
+        '${_mode.code}:${word.parkKey}:${answered ? 'answer' : 'question'}';
+    if (_autoPlayedKey == key) return;
+    _autoPlayedKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final current = _session?.current;
+      if (current == null || current.parkKey != word.parkKey) return;
+      final nowAnswered = _isSpelling ? _spellChecked : _revealed;
+      if (nowAnswered != answered) return;
+      unawaited(
+        TtsService.instance.speak(
+          text,
+          id: _speakId(word, answer: answered),
+        ),
+      );
+    });
   }
 
   Future<void> _loadDict() async {
@@ -2237,6 +2286,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       content = _buildSummary(context);
     } else {
       final answered = _isSpelling ? _spellChecked : _revealed;
+      _scheduleAutoPlay(word, answered: answered);
       final lookup = answered ? _dict?.lookup(word.spelling) : null;
       // Spelling pre-check state: the clue lookup, the 中到英 prompt, and the
       // AI pre-generation gate (例句缺失时先 AI 完善再出题）. The ensure call is
@@ -2336,7 +2386,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                           const SizedBox(width: LxSpace.sm),
                           LxSpeakButton(
                             text: word.spelling,
-                            id: 'maimemo:${word.spelling}',
+                            id: _speakId(word, answer: answered),
                           ),
                         ],
                       ),

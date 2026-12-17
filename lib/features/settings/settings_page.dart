@@ -2513,6 +2513,23 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return [
       _FormCard(
+        title: '音频',
+        description: '卡片复习与墨墨单词的朗读行为',
+        children: [
+          FSwitch(
+            label: const Text('自动播放音频'),
+            description: const Text(
+              '显示卡片和答案时自动朗读英文（卡片复习与墨墨单词，仅纯英文单词/词组）',
+            ),
+            value: settings.ttsAutoPlayReview,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(ttsAutoPlayReview: v),
+              showToast: false,
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
         title: 'AI 自动生成',
         description: '卡片复习与墨墨背词翻开背面时的自动生成行为（墨墨拼写题缺例句时也受「自动生成 AI 完善」控制）；生成后会自动同步到词典例句与卡片背面。'
             '已有内容不重复生成，'
@@ -3042,15 +3059,6 @@ class _SettingsPageState extends State<SettingsPage> {
             value: settings.srsTypeAnswer,
             onChange: (v) => _saveSettings(
               settings.copyWith(srsTypeAnswer: v),
-              showToast: false,
-            ),
-          ),
-          FSwitch(
-            label: const Text('自动播放音频'),
-            description: const Text('显示卡片和答案时自动朗读英文（仅纯英文单词/词组卡）'),
-            value: settings.ttsAutoPlayReview,
-            onChange: (v) => _saveSettings(
-              settings.copyWith(ttsAutoPlayReview: v),
               showToast: false,
             ),
           ),

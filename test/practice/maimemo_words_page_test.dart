@@ -26,11 +26,28 @@ import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/ai_client.dart';
 import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/maimemo_client.dart';
+import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
+
+/// Records what the page asks the engine to say.
+class _SpeechTts extends TtsService {
+  final List<String> spoken = [];
+  final List<String?> ids = [];
+
+  @override
+  Future<TtsResult> speak(String text, {String? id, String? language}) async {
+    spoken.add(text);
+    ids.add(id);
+    return TtsResult.started;
+  }
+
+  @override
+  Future<List<TtsVoice>> voices({String? languagePrefix}) async => const [];
+}
 
 /// Serves no assets: the offline dictionary never loads.
 class _MissingBundle extends AssetBundle {
@@ -55,6 +72,8 @@ class _FakeAiClient extends AiClient {
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
     bool exampleMustContainWord = false,
+    void Function(Map<String, dynamic> partial)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     enrichCalls++;
     return {
@@ -99,6 +118,8 @@ class _GatedAiClient extends AiClient {
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
     bool exampleMustContainWord = false,
+    void Function(Map<String, dynamic> partial)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     await release.future;
     return {
@@ -190,6 +211,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
   AiClient? aiClient,
   bool autoAiEnrich = false,
   bool reviewShowExamples = false,
+  bool ttsAutoPlayReview = false,
   List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
   String? aiMnemonicActivePromptId,
 }) async {
@@ -213,6 +235,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
       aiApiKey: 'test-key',
       autoAiEnrich: autoAiEnrich,
       reviewShowExamples: reviewShowExamples,
+      ttsAutoPlayReview: ttsAutoPlayReview,
       aiMnemonicCustomPrompts: aiMnemonicCustomPrompts,
       aiMnemonicActivePromptId: aiMnemonicActivePromptId,
     ),
@@ -1575,6 +1598,89 @@ void main() {
 
     expect(find.text('abandon'), findsOneWidget);
     expect(find.textContaining('显示释义'), findsOneWidget);
+  });
+
+  group('自动播放音频', () {
+    late TtsService original;
+    late _SpeechTts tts;
+
+    setUp(() {
+      original = TtsService.instance;
+      tts = _SpeechTts();
+      TtsService.instance = tts;
+    });
+
+    tearDown(() {
+      TtsService.instance = original;
+    });
+
+    testWidgets('off speaks nothing on show or reveal', (tester) async {
+      await _pumpPage(tester, items: [_item('abandon', 'FORGET', 0)]);
+      await _tapText(tester, '显示释义');
+      expect(tts.spoken, isEmpty);
+    });
+
+    testWidgets('recall speaks the word on show and on reveal', (tester) async {
+      await _pumpPage(
+        tester,
+        items: [_item('abandon', 'FORGET', 0)],
+        ttsAutoPlayReview: true,
+      );
+      expect(tts.spoken, ['abandon']);
+      expect(tts.ids, ['maimemo:voc-abandon:question']);
+      await _tapText(tester, '显示释义');
+      expect(tts.spoken, ['abandon', 'abandon']);
+      expect(tts.ids, [
+        'maimemo:voc-abandon:question',
+        'maimemo:voc-abandon:answer',
+      ]);
+    });
+
+    testWidgets('dictation speaks on show and after checking', (tester) async {
+      await _pumpPage(
+        tester,
+        items: [_item('abandon', 'FORGET', 0)],
+        ttsAutoPlayReview: true,
+      );
+      await _finishRecallRound(tester);
+      tts.spoken.clear();
+      tts.ids.clear();
+      await _tapText(tester, '听写巩固（1）');
+      expect(tts.spoken, ['abandon']);
+      final field = find.descendant(
+        of: find.byType(FTextField),
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'abandon');
+      await tester.pump();
+      await _tapText(tester, '核对拼写');
+      expect(tts.spoken, ['abandon', 'abandon']);
+    });
+
+    testWidgets('zh-to-en waits until the spelling is checked', (
+      tester,
+    ) async {
+      await _pumpPage(
+        tester,
+        items: [_item('abandon', 'FORGET', 0)],
+        ttsAutoPlayReview: true,
+      );
+      await _finishRecallRound(tester);
+      tts.spoken.clear();
+      tts.ids.clear();
+      await _tapText(tester, '中到英巩固（1）');
+      expect(tts.spoken, isEmpty);
+      final field = find.descendant(
+        of: find.byType(FTextField),
+        matching: find.byType(EditableText),
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, 'abandon');
+      await tester.pump();
+      await _tapText(tester, '核对拼写');
+      expect(tts.spoken, ['abandon']);
+    });
   });
 
   group('spelling helpers', () {
