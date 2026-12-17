@@ -359,5 +359,114 @@ void main() {
       final plain = buildAiStreamUpdate('  Bonjour  ');
       expect(plain.text, 'Bonjour');
     });
+
+    test('partialJsonMap decodes partial strings, completed items, and nested objects', () {
+      const partial = '```json\n'
+          '{"phonetic": "dɪs\\"eɪb", '
+          '"senses": [{"pos": "v.", "meaning": "使丧失能力"}, {"pos": "adj.", "mean';
+      expect(partialJsonMap(partial), {
+        'phonetic': 'dɪs"eɪb',
+        'senses': [
+          {'pos': 'v.', 'meaning': '使丧失能力'},
+        ],
+      });
+
+      const withNested =
+          '{"collocations": ["disable access"], '
+          '"decomposition": {"parts": [{"text": "dis", "role": "前缀", "meaningZh": "否定"}], '
+          '"summary": "dis + able 表';
+      expect(partialJsonMap(withNested), {
+        'collocations': ['disable access'],
+        'decomposition': {
+          'parts': [
+            {'text': 'dis', 'role': '前缀', 'meaningZh': '否定'},
+          ],
+          'summary': 'dis + able 表',
+        },
+      });
+
+      expect(
+        partialJsonMap('{"collocations": ["disable access", "unclosed'),
+        {
+          'collocations': ['disable access'],
+        },
+      );
+    });
+  });
+
+  group('enrichWord and generateMnemonic streaming', () {
+    test('enrichWord streams SSE updates and returns normalized result', () async {
+      const fullJson =
+          '{"phonetic": "test", '
+          '"senses": [{"pos": "n.", "meaning": "测试"}], '
+          '"collocations": ["run a test", "pass the test"], '
+          '"synonyms": ["trial"]}';
+      final sseParts = <String>[
+        ..._split(fullJson, 20).map(_sseDelta),
+        'data: [DONE]\n\n',
+      ];
+      final updates = <Map<String, dynamic>>[];
+      late http.BaseRequest seen;
+      final client = MockClient.streaming((req, body) async {
+        seen = req;
+        return _sseResponse(_pacedChunks(sseParts));
+      });
+
+      final result = await _withMock(
+        client,
+        () => AiClient().enrichWord(
+          settings: _settings,
+          word: 'test',
+          onUpdate: updates.add,
+        ),
+      );
+
+      expect(result, isNotNull);
+      expect(result!['phonetic'], 'test');
+      expect(result['synonyms'], ['trial']);
+      expect(updates.length, greaterThan(1));
+      expect(updates.any((u) => !u.containsKey('synonyms')), isTrue);
+      final body = jsonDecode((seen as http.Request).body) as Map;
+      expect(body['stream'], true);
+    });
+
+    test('generateMnemonic streams SSE updates and returns full result', () async {
+      const fullJson =
+          '{"mnemonic": "【场景联想】记住这个词的画面", '
+          '"example_en": "This is a test.", '
+          '"example_zh": "这是一个测试。"}';
+      final sseParts = <String>[
+        ..._split(fullJson, 18).map(_sseDelta),
+        'data: [DONE]\n\n',
+      ];
+      final updates = <AiStreamUpdate>[];
+      late http.BaseRequest seen;
+      final client = MockClient.streaming((req, body) async {
+        seen = req;
+        return _sseResponse(_pacedChunks(sseParts));
+      });
+
+      final result = await _withMock(
+        client,
+        () => AiClient().generateMnemonic(
+          settings: _settings,
+          word: 'test',
+          meaningZh: '测试',
+          onUpdate: updates.add,
+        ),
+      );
+
+      expect(result.mnemonic, '【场景联想】记住这个词的画面');
+      expect(result.exampleEn, 'This is a test.');
+      expect(result.exampleZh, '这是一个测试。');
+      expect(updates, isNotEmpty);
+      final texts = updates.map((u) => u.text).toList();
+      expect(
+        texts.any((t) => t.isNotEmpty && t.length < result.mnemonic.length),
+        isTrue,
+      );
+      final body = jsonDecode((seen as http.Request).body) as Map;
+      expect(body['stream'], true);
+    });
   });
 }

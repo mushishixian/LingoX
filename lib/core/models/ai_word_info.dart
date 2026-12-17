@@ -83,3 +83,26 @@ class AiWordInfo {
 /// The storage/sync key for a word's [AiWordInfo].
 String normalizeAiWordKey(String word) =>
     word.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+
+/// Overlays in-flight streaming AI完善/AI助记 output onto [base] for display
+/// only. Keeps [base] untouched when nothing is streaming.
+AiWordInfo? mergeStreamingAiWordInfo({
+  required String key,
+  AiWordInfo? base,
+  Map<String, dynamic>? streamingEnrich,
+  String? streamingMnemonic,
+}) {
+  final hasEnrich = streamingEnrich != null && streamingEnrich.isNotEmpty;
+  final trimmedMnemonic = streamingMnemonic?.trim() ?? '';
+  final hasMnemonic = trimmedMnemonic.isNotEmpty;
+  if (!hasEnrich && !hasMnemonic) return base;
+  return AiWordInfo(
+    word: base?.word ?? key,
+    enrich: hasEnrich ? streamingEnrich : (base?.enrich ?? const {}),
+    mnemonics: hasMnemonic
+        ? [trimmedMnemonic]
+        : (base?.mnemonics ?? const []),
+    mnemonicsManual: hasMnemonic ? false : (base?.mnemonicsManual ?? false),
+    updatedAt: base?.updatedAt ?? '',
+  );
+}

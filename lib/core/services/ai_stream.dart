@@ -310,3 +310,139 @@ List<Map<String, dynamic>> completedJsonObjects(String raw, String key) {
   }
   return out;
 }
+
+/// Best-effort extraction of top-level fields from an incomplete JSON object.
+///
+/// - Strings are decoded even before their closing quote arrives.
+/// - Arrays include every completed object or string element seen so far.
+/// - Unclosed nested objects are parsed recursively so fields like
+///   `decomposition` stream incrementally too.
+Map<String, dynamic> partialJsonMap(String raw) {
+  final root = raw.indexOf('{');
+  if (root < 0) return const {};
+  final out = <String, dynamic>{};
+  var i = root + 1;
+  while (i < raw.length) {
+    final c = raw.codeUnitAt(i);
+    if (_isWs(c) || c == 0x2C) {
+      i++;
+      continue;
+    }
+    if (c == 0x7D) break;
+    if (c != 0x22) {
+      i++;
+      continue;
+    }
+    final keyEnd = _stringEnd(raw, i);
+    if (keyEnd == -1) break;
+    String key;
+    try {
+      final decoded = jsonDecode(raw.substring(i, keyEnd + 1));
+      key = decoded is String ? decoded : _readPartialString(raw, i);
+    } catch (_) {
+      key = _readPartialString(raw, i);
+    }
+
+    var j = keyEnd + 1;
+    while (j < raw.length && _isWs(raw.codeUnitAt(j))) {
+      j++;
+    }
+    if (j >= raw.length) break;
+    if (raw.codeUnitAt(j) != 0x3A) {
+      i = j;
+      continue;
+    }
+    j++;
+    while (j < raw.length && _isWs(raw.codeUnitAt(j))) {
+      j++;
+    }
+    if (j >= raw.length) break;
+
+    final vc = raw.codeUnitAt(j);
+    if (vc == 0x22) {
+      final vEnd = _stringEnd(raw, j);
+      if (vEnd == -1) {
+        out[key] = _readPartialString(raw, j);
+        break;
+      }
+      try {
+        out[key] = jsonDecode(raw.substring(j, vEnd + 1));
+      } catch (_) {
+        out[key] = _readPartialString(raw, j);
+      }
+      i = vEnd + 1;
+      continue;
+    }
+    if (vc == 0x5B) {
+      final items = <dynamic>[];
+      var k = j + 1;
+      var closed = false;
+      while (k < raw.length) {
+        final ec = raw.codeUnitAt(k);
+        if (_isWs(ec) || ec == 0x2C) {
+          k++;
+          continue;
+        }
+        if (ec == 0x5D) {
+          closed = true;
+          k++;
+          break;
+        }
+        if (ec == 0x7B) {
+          final eEnd = _matchClose(raw, k);
+          if (eEnd == -1) break;
+          try {
+            final decoded = jsonDecode(raw.substring(k, eEnd + 1));
+            if (decoded is Map<String, dynamic>) items.add(decoded);
+          } catch (_) {}
+          k = eEnd + 1;
+          continue;
+        }
+        if (ec == 0x22) {
+          final eEnd = _stringEnd(raw, k);
+          if (eEnd == -1) break;
+          try {
+            final decoded = jsonDecode(raw.substring(k, eEnd + 1));
+            if (decoded is String) items.add(decoded);
+          } catch (_) {}
+          k = eEnd + 1;
+          continue;
+        }
+        if (ec == 0x5B) {
+          final eEnd = _matchClose(raw, k);
+          if (eEnd == -1) break;
+          k = eEnd + 1;
+          continue;
+        }
+        k++;
+      }
+      if (items.isNotEmpty) out[key] = items;
+      if (!closed) break;
+      i = k;
+      continue;
+    }
+    if (vc == 0x7B) {
+      final vEnd = _matchClose(raw, j);
+      if (vEnd == -1) {
+        final nested = partialJsonMap(raw.substring(j));
+        if (nested.isNotEmpty) out[key] = nested;
+        break;
+      }
+      try {
+        final decoded = jsonDecode(raw.substring(j, vEnd + 1));
+        if (decoded is Map<String, dynamic>) out[key] = decoded;
+      } catch (_) {}
+      i = vEnd + 1;
+      continue;
+    }
+    var k = j;
+    while (k < raw.length &&
+        raw.codeUnitAt(k) != 0x2C &&
+        raw.codeUnitAt(k) != 0x7D) {
+      k++;
+    }
+    if (k >= raw.length) break;
+    i = k;
+  }
+  return out;
+}

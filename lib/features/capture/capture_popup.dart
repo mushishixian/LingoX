@@ -119,6 +119,10 @@ class _CapturePopupState extends State<CapturePopup> {
   /// Which AI actions are running for the current word ('enrich' and/or
   /// 'mnemonic'); the two kinds run independently, side by side.
   final Set<String> _aiBusyKinds = {};
+  final Map<String, Map<String, dynamic>> _streamingEnrichByWord = {};
+  final Map<String, String> _streamingMnemonicByWord = {};
+  AiCancelToken? _aiEnrichCancel;
+  AiCancelToken? _aiMnemonicCancel;
   bool _failed = false;
   bool _unconfigured = false;
   CaptureTranslation? _result;
@@ -157,6 +161,8 @@ class _CapturePopupState extends State<CapturePopup> {
   @override
   void dispose() {
     _cancel?.cancel();
+    _aiEnrichCancel?.cancel();
+    _aiMnemonicCancel?.cancel();
     _stream.dispose();
     _source.dispose();
     _sourceFocus.dispose();
@@ -190,6 +196,12 @@ class _CapturePopupState extends State<CapturePopup> {
     _examplesLoading = false;
     _aiInfo = null;
     _aiBusyKinds.clear();
+    _aiEnrichCancel?.cancel();
+    _aiEnrichCancel = null;
+    _aiMnemonicCancel?.cancel();
+    _aiMnemonicCancel = null;
+    _streamingEnrichByWord.clear();
+    _streamingMnemonicByWord.clear();
     _failed = false;
     _unconfigured = false;
     _result = null;
@@ -402,11 +414,17 @@ class _CapturePopupState extends State<CapturePopup> {
   }
 
   AiWordInfo? _displayAiInfo(String word) {
+    final key = normalizeAiWordKey(word);
     final info = _aiInfo;
-    if (info == null) return null;
-    return normalizeAiWordKey(info.word) == normalizeAiWordKey(word)
+    final base = info != null && normalizeAiWordKey(info.word) == key
         ? info
         : null;
+    return mergeStreamingAiWordInfo(
+      key: key,
+      base: base,
+      streamingEnrich: _streamingEnrichByWord[key],
+      streamingMnemonic: _streamingMnemonicByWord[key],
+    );
   }
 
   void _toastAi(String title, [String? description]) {
@@ -465,7 +483,13 @@ class _CapturePopupState extends State<CapturePopup> {
       return;
     }
     final key = normalizeAiWordKey(word);
-    setState(() => _aiBusyKinds.add('enrich'));
+    final cancel = AiCancelToken();
+    _aiEnrichCancel?.cancel();
+    _aiEnrichCancel = cancel;
+    setState(() {
+      _aiBusyKinds.add('enrich');
+      _streamingEnrichByWord.remove(key);
+    });
     try {
       final raw = await widget.aiClient.enrichWord(
         settings: widget.settings,
@@ -473,8 +497,15 @@ class _CapturePopupState extends State<CapturePopup> {
         meaningZhHint: _firstMeaning(word, lookup),
         existingContext: aiEnrichExistingContext(entry),
         missingCategories: missing,
+        cancel: cancel,
+        onUpdate: (partial) {
+          if (!mounted || cancel.isCancelled) return;
+          final pruned = pruneAiEnrichAgainstEntry(partial, entry);
+          if (pruned.isEmpty) return;
+          setState(() => _streamingEnrichByWord[key] = pruned);
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final enrich = raw == null
           ? null
           : pruneAiEnrichAgainstEntry(raw, entry);
@@ -496,6 +527,8 @@ class _CapturePopupState extends State<CapturePopup> {
     } catch (e) {
       if (mounted) _toastAi('AI 完善失败', '$e');
     } finally {
+      _streamingEnrichByWord.remove(key);
+      if (identical(_aiEnrichCancel, cancel)) _aiEnrichCancel = null;
       if (mounted) setState(() => _aiBusyKinds.remove('enrich'));
     }
   }
@@ -518,14 +551,27 @@ class _CapturePopupState extends State<CapturePopup> {
       final ok = await showMnemonicOverwriteConfirm(context);
       if (!ok || !mounted) return;
     }
-    setState(() => _aiBusyKinds.add('mnemonic'));
+    final cancel = AiCancelToken();
+    _aiMnemonicCancel?.cancel();
+    _aiMnemonicCancel = cancel;
+    setState(() {
+      _aiBusyKinds.add('mnemonic');
+      _streamingMnemonicByWord.remove(key);
+    });
     try {
       final result = await widget.aiClient.generateMnemonic(
         settings: widget.settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
+        cancel: cancel,
+        onUpdate: (update) {
+          if (!mounted || cancel.isCancelled) return;
+          final text = update.text.trim();
+          if (text.isEmpty) return;
+          setState(() => _streamingMnemonicByWord[key] = text);
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final mnemonic = result.mnemonic.trim();
       if (mnemonic.isEmpty) {
         _toastAi('AI 助记失败', '检查 AI 设置后重试');
@@ -547,6 +593,8 @@ class _CapturePopupState extends State<CapturePopup> {
     } catch (e) {
       if (mounted) _toastAi('AI 助记失败', '$e');
     } finally {
+      _streamingMnemonicByWord.remove(key);
+      if (identical(_aiMnemonicCancel, cancel)) _aiMnemonicCancel = null;
       if (mounted) setState(() => _aiBusyKinds.remove('mnemonic'));
     }
   }

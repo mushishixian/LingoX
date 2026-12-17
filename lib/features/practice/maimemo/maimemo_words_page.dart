@@ -14,6 +14,7 @@ import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/srs/fsrs.dart';
 import 'package:lingox/core/srs/review_queue.dart';
+import 'package:lingox/core/services/ai_stream.dart' show AiCancelToken;
 import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/state/app_controller.dart';
 import 'package:lingox/core/ui/components.dart';
@@ -155,6 +156,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// disables only itself).
   final Set<String> _aiBusyEnrichWords = {};
   final Set<String> _aiBusyMnemonicWords = {};
+  final Map<String, Map<String, dynamic>> _streamingEnrichByWord = {};
+  final Map<String, String> _streamingMnemonicByWord = {};
+  final List<AiCancelToken> _aiCancelTokens = [];
 
   bool get _isToday => widget.source == MaiMemoWordSource.today;
 
@@ -317,6 +321,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   @override
   void dispose() {
+    for (final token in _aiCancelTokens) {
+      token.cancel();
+    }
+    _aiCancelTokens.clear();
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _emptyRetryTimer?.cancel();
     _spellCtrl.removeListener(_onSpellChanged);
@@ -361,6 +369,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   AiWordInfo? _aiInfoFor(String word) =>
       _aiInfoByWord[normalizeAiWordKey(word)];
+
+  AiWordInfo? _displayAiInfoFor(String word) {
+    final key = normalizeAiWordKey(word);
+    return mergeStreamingAiWordInfo(
+      key: key,
+      base: _aiInfoByWord[key],
+      streamingEnrich: _streamingEnrichByWord[key],
+      streamingMnemonic: _streamingMnemonicByWord[key],
+    );
+  }
 
   /// Stored AI info for a spelling question: the info keyed by the reviewed
   /// spelling, else the one keyed by the dictionary lemma (an inflected
@@ -646,6 +664,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     DictLookup? lookup, {
     bool silent = false,
     bool forceExamples = false,
+    VoidCallback? onProgress,
   }) async {
     final key = normalizeAiWordKey(word);
     if (_aiBusyEnrichWords.contains(key)) return;
@@ -666,7 +685,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    setState(() => _aiBusyEnrichWords.add(key));
+    final cancel = AiCancelToken();
+    _aiCancelTokens.add(cancel);
+    setState(() {
+      _aiBusyEnrichWords.add(key);
+      _streamingEnrichByWord.remove(key);
+    });
+    onProgress?.call();
     try {
       final raw = await widget.controller.aiClient.enrichWord(
         settings: settings,
@@ -675,8 +700,16 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         existingContext: aiEnrichExistingContext(entry),
         missingCategories: missing,
         exampleMustContainWord: forceExamples,
+        cancel: cancel,
+        onUpdate: (partial) {
+          if (!mounted || cancel.isCancelled) return;
+          final pruned = pruneAiEnrichAgainstEntry(partial, entry);
+          if (pruned.isEmpty) return;
+          setState(() => _streamingEnrichByWord[key] = pruned);
+          onProgress?.call();
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
         if (!silent) {
@@ -720,7 +753,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!mounted || silent) return;
       _toastAi('AI 完善失败', '$e');
     } finally {
-      if (mounted) setState(() => _aiBusyEnrichWords.remove(key));
+      _streamingEnrichByWord.remove(key);
+      _aiCancelTokens.remove(cancel);
+      if (mounted) {
+        setState(() => _aiBusyEnrichWords.remove(key));
+        onProgress?.call();
+      }
     }
   }
 
@@ -731,6 +769,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     String word,
     DictLookup? lookup, {
     bool silent = false,
+    VoidCallback? onProgress,
   }) async {
     final key = normalizeAiWordKey(word);
     if (_aiBusyMnemonicWords.contains(key)) return;
@@ -748,14 +787,28 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final ok = await showMnemonicOverwriteConfirm(context);
       if (!ok || !mounted) return;
     }
-    setState(() => _aiBusyMnemonicWords.add(key));
+    final cancel = AiCancelToken();
+    _aiCancelTokens.add(cancel);
+    setState(() {
+      _aiBusyMnemonicWords.add(key);
+      _streamingMnemonicByWord.remove(key);
+    });
+    onProgress?.call();
     try {
       final result = await widget.controller.aiClient.generateMnemonic(
         settings: settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
+        cancel: cancel,
+        onUpdate: (update) {
+          if (!mounted || cancel.isCancelled) return;
+          final text = update.text.trim();
+          if (text.isEmpty) return;
+          setState(() => _streamingMnemonicByWord[key] = text);
+          onProgress?.call();
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final mnemonic = result.mnemonic.trim();
       if (mnemonic.isEmpty) {
         if (!silent) _toastAi('AI 助记失败', '检查 AI 设置后重试');
@@ -801,7 +854,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (!mounted || silent) return;
       _toastAi('AI 助记失败', '$e');
     } finally {
-      if (mounted) setState(() => _aiBusyMnemonicWords.remove(key));
+      _streamingMnemonicByWord.remove(key);
+      _aiCancelTokens.remove(cancel);
+      if (mounted) {
+        setState(() => _aiBusyMnemonicWords.remove(key));
+        onProgress?.call();
+      }
     }
   }
 
@@ -882,7 +940,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final spelling = word.spelling;
-    final info = _aiInfoFor(spelling);
+    final info = _displayAiInfoFor(spelling);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -914,6 +972,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             info: info,
             order: widget.controller.settings.wordDetailOrder,
             hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
+            aiBusyKinds: _busyKindsFor(spelling),
             onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
             onAddWord: (w) => addWordFromPopup(
               context,
@@ -2410,7 +2469,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   else
                     DictEntryView(
                       lookup,
-                      aiInfo: _aiInfoFor(word.spelling),
+                      aiInfo: _displayAiInfoFor(word.spelling),
                       isSticking: _isStickingWord(word),
                       aiBusyKinds: _busyKindsFor(word.spelling),
                       showAiActions: false,
@@ -2783,19 +2842,25 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   _dictMissPanel(
                     ctx,
                     word,
-                    onEnrich: () async {
-                      await _runAiEnrich(word.spelling, null);
-                      if (sheetOpen) setSheet(() {});
-                    },
-                    onMnemonic: () async {
-                      await _runAiMnemonic(word.spelling, null);
-                      if (sheetOpen) setSheet(() {});
-                    },
+                    onEnrich: () => _runAiEnrich(
+                      word.spelling,
+                      null,
+                      onProgress: () {
+                        if (sheetOpen) setSheet(() {});
+                      },
+                    ),
+                    onMnemonic: () => _runAiMnemonic(
+                      word.spelling,
+                      null,
+                      onProgress: () {
+                        if (sheetOpen) setSheet(() {});
+                      },
+                    ),
                   )
                 else
                   DictEntryView(
                     lookup,
-                    aiInfo: _aiInfoFor(word.spelling),
+                    aiInfo: _displayAiInfoFor(word.spelling),
                     isSticking: _isStickingWord(word),
                     aiBusyKinds: _busyKindsFor(word.spelling),
                     detailOrder: widget.controller.settings.wordDetailOrder,
@@ -2805,14 +2870,20 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       await _editMnemonic(word.spelling, i, t);
                       if (sheetOpen) setSheet(() {});
                     },
-                    onAiEnrich: () async {
-                      await _runAiEnrich(word.spelling, lookup);
-                      if (sheetOpen) setSheet(() {});
-                    },
-                    onAiMnemonic: () async {
-                      await _runAiMnemonic(word.spelling, lookup);
-                      if (sheetOpen) setSheet(() {});
-                    },
+                    onAiEnrich: () => _runAiEnrich(
+                      word.spelling,
+                      lookup,
+                      onProgress: () {
+                        if (sheetOpen) setSheet(() {});
+                      },
+                    ),
+                    onAiMnemonic: () => _runAiMnemonic(
+                      word.spelling,
+                      lookup,
+                      onProgress: () {
+                        if (sheetOpen) setSheet(() {});
+                      },
+                    ),
                     onAiMnemonicLongPress: _showAiMnemonicPromptPicker,
                     onAddWord: (w) => addWordFromPopup(
                       context,

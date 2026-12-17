@@ -1243,9 +1243,18 @@ class AiClient {
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
     bool exampleMustContainWord = false,
+    void Function(Map<String, dynamic> partial)? onUpdate,
+    AiCancelToken? cancel,
   }) async {
     if (!_canCallRemote(settings) || word.trim().isEmpty) return null;
-    final emitter = AiUpdateEmitter(null, textKey: 'wordInfo');
+    final emitter = AiUpdateEmitter(
+      onUpdate == null
+          ? null
+          : (u) {
+              final partial = normalizeAiEnrichment(partialJsonMap(u.raw));
+              if (partial.isNotEmpty) onUpdate(partial);
+            },
+    );
     final hint = (meaningZhHint ?? '').trim();
     final hasExisting = existingContext.isNotEmpty;
     final onlyMissing = hasExisting && missingCategories.isNotEmpty;
@@ -1267,6 +1276,7 @@ class AiClient {
     final raw = await _chatCompletion(
       settings: settings,
       emitter: emitter,
+      cancel: cancel,
       temperature: 0.4,
       maxTokens: 1600,
       timeout: const Duration(seconds: 45),

@@ -10,6 +10,7 @@ import 'package:lingox/core/dictionary/word_detail_blocks.dart';
 import 'package:lingox/core/dictionary/word_resources.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
@@ -196,6 +197,7 @@ class DictEntryView extends StatelessWidget {
             aiInfo!,
             entry: entry,
             onEditMnemonic: onEditMnemonic,
+            streamingMnemonic: aiBusyKinds.contains('mnemonic'),
           )
         : const <String, Widget>{};
     final aiExtraItems = !compact && aiInfo != null && !aiInfo!.isEmpty
@@ -648,6 +650,9 @@ class AiWordInfoSections extends StatelessWidget {
   /// Optional plus-button handler for English-word popups inside these blocks.
   final WordPopupAddCallback? onAddWord;
 
+  /// Active AI generation kinds ('enrich' and/or 'mnemonic') for streaming UI.
+  final Set<String> aiBusyKinds;
+
   const AiWordInfoSections({
     super.key,
     required this.info,
@@ -656,6 +661,7 @@ class AiWordInfoSections extends StatelessWidget {
     this.onEditMnemonic,
     this.hiddenBlocks,
     this.onAddWord,
+    this.aiBusyKinds = const {},
   });
 
   @override
@@ -665,6 +671,7 @@ class AiWordInfoSections extends StatelessWidget {
       info,
       entry: entry,
       onEditMnemonic: onEditMnemonic,
+      streamingMnemonic: aiBusyKinds.contains('mnemonic'),
     );
     final extraItems = buildAiWordInfoExtraItems(context, info, entry: entry);
     if (byKey.isEmpty && extraItems.isEmpty) {
@@ -717,6 +724,7 @@ Map<String, Widget> buildAiWordInfoBlocks(
   AiWordInfo info, {
   DictEntry? entry,
   Future<void> Function(int index, String current)? onEditMnemonic,
+  bool streamingMnemonic = false,
 }) {
   final lx = LxColors.of(context);
   final typo = context.theme.typography;
@@ -985,12 +993,28 @@ Map<String, Widget> buildAiWordInfoBlocks(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _hoverEnglishText(
-                    '· ${info.mnemonics[i]}',
-                    t(14, lx.text, h: 1.5),
-                  ),
+                  child: streamingMnemonic && i == info.mnemonics.length - 1
+                      ? Text.rich(
+                          TextSpan(
+                            children: [
+                              TextSpan(text: '· ${info.mnemonics[i]}'),
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 2),
+                                  child: AiStreamingCaret(color: lx.accent),
+                                ),
+                              ),
+                            ],
+                          ),
+                          style: t(14, lx.text, h: 1.5),
+                        )
+                      : _hoverEnglishText(
+                          '· ${info.mnemonics[i]}',
+                          t(14, lx.text, h: 1.5),
+                        ),
                 ),
-                if (onEditMnemonic != null)
+                if (onEditMnemonic != null && !streamingMnemonic)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () =>

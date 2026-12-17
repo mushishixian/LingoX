@@ -12,6 +12,7 @@ import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
+import 'package:lingox/core/services/ai_stream.dart' show AiCancelToken;
 import 'package:lingox/core/services/haptics.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/srs/easy_days.dart';
@@ -86,6 +87,9 @@ class _CardReviewViewState extends State<CardReviewView>
   /// disables only itself).
   final Set<String> _aiBusyEnrichWords = {};
   final Set<String> _aiBusyMnemonicWords = {};
+  final Map<String, Map<String, dynamic>> _streamingEnrichByWord = {};
+  final Map<String, String> _streamingMnemonicByWord = {};
+  final List<AiCancelToken> _aiCancelTokens = [];
 
   OfflineDictionary? _dict;
   final _undoStack = <_UndoStep>[];
@@ -147,6 +151,10 @@ class _CardReviewViewState extends State<CardReviewView>
 
   @override
   void dispose() {
+    for (final token in _aiCancelTokens) {
+      token.cancel();
+    }
+    _aiCancelTokens.clear();
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _controller.removeListener(_onControllerChanged);
     _dueTimer?.cancel();
@@ -778,7 +786,12 @@ class _CardReviewViewState extends State<CardReviewView>
       if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    setState(() => _aiBusyEnrichWords.add(key));
+    final cancel = AiCancelToken();
+    _aiCancelTokens.add(cancel);
+    setState(() {
+      _aiBusyEnrichWords.add(key);
+      _streamingEnrichByWord.remove(key);
+    });
     try {
       final raw = await _controller.aiClient.enrichWord(
         settings: settings,
@@ -786,8 +799,15 @@ class _CardReviewViewState extends State<CardReviewView>
         meaningZhHint: _meaningHint(card, term, lookup),
         existingContext: aiEnrichExistingContext(entry),
         missingCategories: missing,
+        cancel: cancel,
+        onUpdate: (partial) {
+          if (!mounted || cancel.isCancelled) return;
+          final pruned = pruneAiEnrichAgainstEntry(partial, entry);
+          if (pruned.isEmpty) return;
+          setState(() => _streamingEnrichByWord[key] = pruned);
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
         if (!silent) {
@@ -830,6 +850,8 @@ class _CardReviewViewState extends State<CardReviewView>
     } catch (e) {
       if (mounted && !silent) _toastAiCard('AI 完善失败', '$e');
     } finally {
+      _streamingEnrichByWord.remove(key);
+      _aiCancelTokens.remove(cancel);
       if (mounted) setState(() => _aiBusyEnrichWords.remove(key));
     }
   }
@@ -860,14 +882,26 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     final lookup = await _lookupTerm(term);
     if (!mounted) return;
-    setState(() => _aiBusyMnemonicWords.add(key));
+    final cancel = AiCancelToken();
+    _aiCancelTokens.add(cancel);
+    setState(() {
+      _aiBusyMnemonicWords.add(key);
+      _streamingMnemonicByWord.remove(key);
+    });
     try {
       final result = await _controller.aiClient.generateMnemonic(
         settings: settings,
         word: term,
         meaningZh: _meaningHint(card, term, lookup),
+        cancel: cancel,
+        onUpdate: (update) {
+          if (!mounted || cancel.isCancelled) return;
+          final text = update.text.trim();
+          if (text.isEmpty) return;
+          setState(() => _streamingMnemonicByWord[key] = text);
+        },
       );
-      if (!mounted) return;
+      if (!mounted || cancel.isCancelled) return;
       final mnemonic = result.mnemonic.trim();
       if (mnemonic.isEmpty) {
         if (!silent) _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
@@ -914,6 +948,8 @@ class _CardReviewViewState extends State<CardReviewView>
     } catch (e) {
       if (mounted && !silent) _toastAiCard('AI 助记失败', '$e');
     } finally {
+      _streamingMnemonicByWord.remove(key);
+      _aiCancelTokens.remove(cancel);
       if (mounted) setState(() => _aiBusyMnemonicWords.remove(key));
     }
   }
@@ -1096,6 +1132,16 @@ class _CardReviewViewState extends State<CardReviewView>
     }
   }
 
+  AiWordInfo? _displayAiInfoFor(String term) {
+    final key = normalizeAiWordKey(term);
+    return mergeStreamingAiWordInfo(
+      key: key,
+      base: _aiInfoByWord[key],
+      streamingEnrich: _streamingEnrichByWord[key],
+      streamingMnemonic: _streamingMnemonicByWord[key],
+    );
+  }
+
   /// The revealed back as shown on the card. When the stored AI info
   /// carries mnemonics (and the AI助记 block is visible), the structured AI
   /// section below renders them; hide the synced copy in the card back so
@@ -1103,7 +1149,7 @@ class _CardReviewViewState extends State<CardReviewView>
   String _displayBack(StudyCard card) {
     final term = _pureWordTerm(card) ?? _phraseTerm(card);
     if (term == null) return card.back;
-    final info = _aiInfoByWord[normalizeAiWordKey(term)];
+    final info = _displayAiInfoFor(term);
     if (info == null || info.mnemonics.isEmpty) return card.back;
     if (_settings.wordDetailHiddenBlocks.contains('mnemonics')) {
       return card.back;
@@ -1121,7 +1167,7 @@ class _CardReviewViewState extends State<CardReviewView>
     final pure = _pureWordTerm(card);
     final term = pure ?? _phraseTerm(card);
     if (term == null) return null;
-    final info = _aiInfoByWord[normalizeAiWordKey(term)];
+    final info = _displayAiInfoFor(term);
     final entry = _dict?.lookup(term)?.entry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1132,6 +1178,7 @@ class _CardReviewViewState extends State<CardReviewView>
             entry: entry,
             order: _settings.wordDetailOrder,
             hiddenBlocks: _settings.wordDetailHiddenBlocks,
+            aiBusyKinds: _aiBusyKindsFor(term),
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
             onAddWord: _addWordFromReview,
           ),
