@@ -93,7 +93,7 @@ size_of() { stat -c %s "$1"; }
 
 # Pick the newest installed Android build-tools apksigner.
 find_apksigner() {
-  ls -1d "$HOME"/android-sdk/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1
+  { ls -1d "$HOME"/android-sdk/build-tools/*/apksigner 2>/dev/null || true; } | sort -V | tail -n 1
 }
 
 # Refuse an APK signed with the public Android debug key. Prints the signer digest line.
