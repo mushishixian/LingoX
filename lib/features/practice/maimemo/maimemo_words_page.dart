@@ -1943,6 +1943,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final compact = LxScope.of(context).compact;
+    final refreshButton = FButton(
+      mainAxisSize: MainAxisSize.min,
+      size: compact ? FButtonSizeVariant.sm : FButtonSizeVariant.md,
+      variant: FButtonVariant.ghost,
+      prefix: _refreshing
+          ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
+          : const Icon(FIcons.refreshCw, size: 16),
+      onPress: _refreshing ? null : () => _load(refresh: true),
+      child: Text(_refreshing ? '拉取中…' : '刷新词表'),
+    );
     return PracticeModuleScaffold<int>(
       title: _isToday ? '墨墨单词' : '墨墨顽固词',
       onBack: widget.onBack,
@@ -1954,18 +1965,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           onPress: _openPracticeSettings,
         ),
         if (_isToday && _words.isNotEmpty)
-          SizedBox(
-            height: 40,
-            child: FButton(
-              mainAxisSize: MainAxisSize.min,
-              variant: FButtonVariant.ghost,
-              prefix: _refreshing
-                  ? const FCircularProgress(size: FCircularProgressSizeVariant.sm)
-                  : const Icon(FIcons.refreshCw, size: 16),
-              onPress: _refreshing ? null : () => _load(refresh: true),
-              child: Text(_refreshing ? '拉取中…' : '刷新词表'),
-            ),
-          ),
+          // Compact uses the button's own height; a tight fixed height clips
+          // the label (touch buttons are taller than desktop ones).
+          compact ? refreshButton : SizedBox(height: 40, child: refreshButton),
       ],
       segments: const [LxSegment(0, '复习'), LxSegment(1, '列表')],
       value: _tab,
