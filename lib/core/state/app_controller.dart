@@ -252,8 +252,8 @@ class AppController extends ChangeNotifier {
     _importRunning = true;
     try {
       final count = await importCaptureInbox(repository);
-      await importCaptureAiInbox(repository);
-      if (count > 0 && !_disposed) notifyCardsChanged();
+      final aiCount = await importCaptureAiInbox(repository);
+      if ((count > 0 || aiCount > 0) && !_disposed) notifyCardsChanged();
     } catch (e) {
       debugPrint('Capture inbox import failed: $e');
     } finally {

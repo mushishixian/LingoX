@@ -7,7 +7,10 @@ import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 
-AiWordInfo _info({List<String> mnemonics = const ['联想钩子']}) => AiWordInfo(
+AiWordInfo _info({
+  List<String> mnemonics = const ['联想钩子'],
+  List<String> supplements = const [],
+}) => AiWordInfo(
   word: 'testword',
   enrich: {
     'senses': [
@@ -18,6 +21,7 @@ AiWordInfo _info({List<String> mnemonics = const ['联想钩子']}) => AiWordInf
     ],
   },
   mnemonics: mnemonics,
+  supplements: supplements,
   updatedAt: '2026-12-13T00:00:00Z',
 );
 
@@ -60,6 +64,31 @@ void main() {
     expect(stripped, contains('> Use testword daily.'));
     // No mnemonics block: unchanged.
     expect(cardBackWithoutMnemonics(_back), _back);
+  });
+
+  test('supplements sync as their own block, replaced and stripped', () {
+    final info = _info(supplements: ['第一段补充\n第二行']);
+    final withSupplements = appendAiInfoToCardBack(_back, info);
+    expect(withSupplements, contains('AI 补充解释：\n- 第一段补充\n第二行'));
+    // Idempotent and replaces the block wholesale on update.
+    expect(appendAiInfoToCardBack(withSupplements, info), withSupplements);
+    final replaced = appendAiInfoToCardBack(
+      withSupplements,
+      _info(supplements: ['新的补充']),
+    );
+    expect(replaced, contains('AI 补充解释：\n- 新的补充'));
+    expect(replaced, isNot(contains('第一段补充')));
+    // Stripping keeps the rest of the back intact.
+    final stripped = cardBackWithoutSupplements(withSupplements);
+    expect(stripped, isNot(contains('AI 补充解释')));
+    expect(stripped, isNot(contains('第一段补充')));
+    expect(stripped, contains('- *v.* 旧释义'));
+    expect(stripped, contains('助记：\n- 联想钩子'));
+    expect(cardBackWithoutSupplements(_back), _back);
+  });
+
+  test('normalizeAiSupplementText collapses blank lines', () {
+    expect(normalizeAiSupplementText('  第一行\n\n第二行  '), '第一行\n第二行');
   });
 
   test('dictionary sync is write-once per word', () async {

@@ -1048,6 +1048,8 @@ class LocalFallbackRepository implements LingoRepository {
             word: key,
             enrich: info.enrich,
             mnemonics: info.mnemonics,
+            mnemonicsManual: info.mnemonicsManual,
+            supplements: info.supplements,
             updatedAt: info.updatedAt,
           );
     _aiWordInfo[key] = stored;

@@ -6,13 +6,16 @@
 /// collocations, synonyms, antonyms, family, confusables, phrases,
 /// irregular), kept as a JSON map so the shape can evolve without a schema
 /// migration. [mnemonics] are generated separately by the AI助记 action.
-/// Everything here is AI-sourced and is labelled as such in the UI.
+/// [supplements] are free-form explanations joined from the AI补充 sheet,
+/// kept separate from both. Everything here is AI-sourced and is labelled
+/// as such in the UI.
 class AiWordInfo {
   const AiWordInfo({
     required this.word,
     this.enrich = const {},
     this.mnemonics = const [],
     this.mnemonicsManual = false,
+    this.supplements = const [],
     this.updatedAt = '',
   });
 
@@ -30,23 +33,31 @@ class AiWordInfo {
   /// mnemonic (which overwrites) must confirm with the user first.
   final bool mnemonicsManual;
 
+  /// Free-form AI补充 explanations joined onto this word (one entry per
+  /// join, Markdown kept). Displayed as their own `supplements` block, so
+  /// they stay visible even when mnemonics would be regenerated, and the
+  /// block joins the word-detail order/visibility settings like the rest.
+  final List<String> supplements;
+
   /// ISO timestamp of the last save (also the sync version).
   final String updatedAt;
 
   String get id => word;
 
-  bool get isEmpty => enrich.isEmpty && mnemonics.isEmpty;
+  bool get isEmpty => enrich.isEmpty && mnemonics.isEmpty && supplements.isEmpty;
 
   AiWordInfo copyWith({
     Map<String, dynamic>? enrich,
     List<String>? mnemonics,
     bool? mnemonicsManual,
+    List<String>? supplements,
     String? updatedAt,
   }) => AiWordInfo(
     word: word,
     enrich: enrich ?? this.enrich,
     mnemonics: mnemonics ?? this.mnemonics,
     mnemonicsManual: mnemonicsManual ?? this.mnemonicsManual,
+    supplements: supplements ?? this.supplements,
     updatedAt: updatedAt ?? this.updatedAt,
   );
 
@@ -56,6 +67,7 @@ class AiWordInfo {
     'enrich': enrich,
     'mnemonics': mnemonics,
     'mnemonicsManual': mnemonicsManual,
+    'supplements': supplements,
     'updatedAt': updatedAt,
   };
 
@@ -75,6 +87,12 @@ class AiWordInfo {
             ]
           : const [],
       mnemonicsManual: m['mnemonicsManual'] as bool? ?? false,
+      supplements: m['supplements'] is List
+          ? [
+              for (final e in m['supplements'] as List)
+                if (e.toString().trim().isNotEmpty) e.toString().trim(),
+            ]
+          : const [],
       updatedAt: m['updatedAt']?.toString() ?? '',
     );
   }
@@ -103,6 +121,7 @@ AiWordInfo? mergeStreamingAiWordInfo({
         ? [trimmedMnemonic]
         : (base?.mnemonics ?? const []),
     mnemonicsManual: hasMnemonic ? false : (base?.mnemonicsManual ?? false),
+    supplements: base?.supplements ?? const [],
     updatedAt: base?.updatedAt ?? '',
   );
 }

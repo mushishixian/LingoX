@@ -21,6 +21,7 @@ const List<(String, String)> kWordDetailBlocks = [
   ('phrases', '短语'),
   ('irregular', '不规则动词'),
   ('mnemonics', 'AI 助记'),
+  ('supplements', 'AI 补充解释'),
 ];
 
 /// Block keys whose rows render inside the shared soft extra panel when they

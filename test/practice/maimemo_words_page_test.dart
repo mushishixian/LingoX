@@ -214,6 +214,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
   bool ttsAutoPlayReview = false,
   List<AiMnemonicPromptPreset>? aiMnemonicCustomPrompts,
   String? aiMnemonicActivePromptId,
+  void Function(AppController controller)? onController,
 }) async {
   final size = compact ? const Size(390, 844) : const Size(1280, 800);
   tester.view.physicalSize = size;
@@ -240,6 +241,7 @@ Future<_FakeMaiMemoClient> _pumpPage(
       aiMnemonicActivePromptId: aiMnemonicActivePromptId,
     ),
   );
+  onController?.call(controller);
   await tester.pumpWidget(
     Localizations(
       locale: const Locale('zh'),
@@ -1106,6 +1108,34 @@ void main() {
     expect(find.text('banana'), findsOneWidget);
     expect(find.text('cherry'), findsNothing);
     expect(find.textContaining('共 2 个'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AI 补充解释 saved elsewhere appears after controller notify', (
+    tester,
+  ) async {
+    late AppController controller;
+    await _pumpPage(
+      tester,
+      items: [_item('constable', null, 0)],
+      onController: (c) => controller = c,
+    );
+    await _tapText(tester, '显示释义');
+    expect(find.text('AI 补充解释'), findsNothing);
+
+    // Simulate card review saving a supplement while this page is mounted.
+    await controller.repository.saveAiWordInfo(
+      AiWordInfo(
+        word: 'constable',
+        supplements: const ['词源补充说明'],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
+    controller.notifyCardsChanged();
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 补充解释'), findsOneWidget);
+    expect(find.textContaining('词源补充说明'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

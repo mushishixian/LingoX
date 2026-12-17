@@ -518,6 +518,7 @@ class _CapturePopupState extends State<CapturePopup> {
         enrich: enrich,
         mnemonics: _aiInfo?.mnemonics ?? const [],
         mnemonicsManual: _aiInfo?.mnemonicsManual ?? false,
+        supplements: _aiInfo?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       setState(() => _aiInfo = info);
@@ -584,6 +585,7 @@ class _CapturePopupState extends State<CapturePopup> {
           lookup.entry,
         ),
         mnemonics: [mnemonic],
+        supplements: _aiInfo?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       setState(() => _aiInfo = info);
@@ -619,6 +621,7 @@ class _CapturePopupState extends State<CapturePopup> {
       enrich: info.enrich,
       mnemonics: next,
       mnemonicsManual: true,
+      supplements: info.supplements,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
     setState(() => _aiInfo = updated);

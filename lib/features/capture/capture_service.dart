@@ -350,6 +350,7 @@ class CaptureService extends ChangeNotifier {
     await controller.repository.saveAiWordInfo(
       info.copyWith(enrich: pruneAiEnrichAgainstEntry(info.enrich, entry)),
     );
+    controller.notifyCardsChanged();
   }
 
   /// Native has already hidden the popup and shown the main window. With a

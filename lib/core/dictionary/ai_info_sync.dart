@@ -63,7 +63,9 @@ Future<void> syncAiInfoToDictionary(
 ///   inserted before the mnemonics block when there is one;
 /// * the mnemonics block (`助记：` + `- …` lines), replaced wholesale so
 ///   manual edits and regenerations never leave stale lines behind,
-///   appended when the back has none.
+///   appended when the back has none;
+/// * the supplements block (`AI 补充解释：` + `- …` lines), replaced
+///   wholesale like the mnemonics block.
 ///
 /// Returns [back] unchanged when nothing is missing.
 String appendAiInfoToCardBack(String back, AiWordInfo info) {
@@ -127,11 +129,41 @@ String appendAiInfoToCardBack(String back, AiWordInfo info) {
     }
   }
 
+  final supplements = [
+    for (final s in info.supplements)
+      if (s.trim().isNotEmpty) normalizeAiSupplementText(s),
+  ];
+  if (supplements.isNotEmpty) {
+    final block = [
+      'AI 补充解释：',
+      for (final s in supplements) '- $s',
+    ].join('\n');
+    final at = blocks.indexWhere(_isSupplementBlock);
+    if (at >= 0) {
+      if (blocks[at] != block) {
+        blocks[at] = block;
+        changed = true;
+      }
+    } else {
+      blocks.add(block);
+      changed = true;
+    }
+  }
+
   return changed ? blocks.join('\n\n') : back;
 }
 
+/// A supplement entry ready to store/display: trimmed, with blank lines
+/// collapsed away so the card-back block stays one `\n\n`-joined block
+/// (single newlines still render as line breaks).
+String normalizeAiSupplementText(String text) =>
+    text.trim().replaceAll(RegExp(r'\n\s*\n'), '\n').trim();
+
 bool _isMnemonicsBlock(String block) =>
     block.startsWith('助记：') || block.startsWith('助记:');
+
+bool _isSupplementBlock(String block) =>
+    block.startsWith('AI 补充解释：') || block.startsWith('AI 补充解释:');
 
 /// [back] without its mnemonics block (`助记：` + `- …` lines).
 ///
@@ -144,6 +176,19 @@ String cardBackWithoutMnemonics(String back) {
   final kept = [
     for (final block in blocks)
       if (!_isMnemonicsBlock(block.trim())) block,
+  ];
+  if (kept.length == blocks.length) return back;
+  return kept.join('\n\n').trim();
+}
+
+/// [back] without its supplements block (`AI 补充解释：` + `- …` lines);
+/// the review counterpart of [cardBackWithoutMnemonics].
+String cardBackWithoutSupplements(String back) {
+  if (back.trim().isEmpty) return back;
+  final blocks = back.split('\n\n');
+  final kept = [
+    for (final block in blocks)
+      if (!_isSupplementBlock(block.trim())) block,
   ];
   if (kept.length == blocks.length) return back;
   return kept.join('\n\n').trim();

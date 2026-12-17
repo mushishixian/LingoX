@@ -93,7 +93,23 @@ size_of() { stat -c %s "$1"; }
 
 # Pick the newest installed Android build-tools apksigner.
 find_apksigner() {
-  { ls -1d "$HOME"/android-sdk/build-tools/*/apksigner 2>/dev/null || true; } | sort -V | tail -n 1
+  local dirs=()
+  [[ -n "${ANDROID_HOME:-}" ]] && dirs+=("${ANDROID_HOME}/build-tools"/*/apksigner)
+  [[ -n "${ANDROID_SDK_ROOT:-}" ]] && dirs+=("${ANDROID_SDK_ROOT}/build-tools"/*/apksigner)
+  dirs+=(/data/Android/build-tools/*/apksigner "$HOME"/android-sdk/build-tools/*/apksigner)
+  { ls -1d "${dirs[@]}" 2>/dev/null || true; } | sort -V | tail -n 1
+}
+
+WIN_SYNCED=0
+WIN_PUB_DONE=0
+
+sync_windows_mirror() {
+  [[ $WIN_SYNCED == 1 ]] && return 0
+  log "syncing tree to Windows mirror $MIRROR_WSL"
+  rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
+    --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
+    "$ROOT/" "$MIRROR_WSL/"
+  WIN_SYNCED=1
 }
 
 # Refuse an APK signed with the public Android debug key. Prints the signer digest line.
@@ -309,35 +325,7 @@ cp "$CHANGELOG_FILE" "$DIST/changelog.json"
 APK_NAME="LingoX-${TAG}.apk"
 SETUP_NAME="LingoX-${TAG}-setup.exe"
 
-# --- 3. Android --------------------------------------------------------------
-if [[ $SKIP_ANDROID == 0 ]]; then
-  log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
-  if [[ -d "${ANDROID_HOME:-}" || -d "${ANDROID_SDK_ROOT:-}" || -d "$HOME/Android/Sdk" ]]; then
-    if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
-      tail -n 40 "$DIST/apk-build.log" >&2
-      die "flutter build apk failed"
-    fi
-    cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
-  elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
-    log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
-    rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
-      --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
-      "$ROOT/" "$MIRROR_WSL/"
-    WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
-    if ! cmd.exe /c "$WIN_APK_CMD" < /dev/null >"$DIST/apk-build.log" 2>&1; then
-      tail -n 40 "$DIST/apk-build.log" >&2
-      die "Windows flutter build apk failed"
-    fi
-    cp "$MIRROR_WSL/build/app/outputs/flutter-apk/app-release.apk" "$DIST/$APK_NAME"
-  else
-    die "No Android SDK found on Linux or Windows"
-  fi
-  check_apk_signature "$DIST/$APK_NAME"
-else
-  log "skipping Android (--skip-android)"
-fi
-
-# --- 4. Windows --------------------------------------------------------------
+# --- 3 & 4. Build Android + Windows (parallel when Linux Android SDK exists) --
 DEV_WAS_RUNNING=0
 if [[ $SKIP_WINDOWS == 0 ]]; then
   if tmux has-session -t lingox 2>/dev/null; then
@@ -351,29 +339,86 @@ if [[ $SKIP_WINDOWS == 0 ]]; then
     taskkill.exe /F /IM lingox.exe >/dev/null 2>&1 || true
     sleep 1
   fi
+fi
 
-  # Same one-way mirror as tools/dev_windows.sh (same excludes).
-  log "syncing tree to Windows mirror $MIRROR_WSL"
-  rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
-    --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
-    "$ROOT/" "$MIRROR_WSL/"
+HAS_LINUX_ANDROID=0
+if [[ -d "${ANDROID_HOME:-}" || -d "${ANDROID_SDK_ROOT:-}" || -d "/data/Android" || -d "$HOME/Android/Sdk" ]]; then
+  HAS_LINUX_ANDROID=1
+fi
 
-  # pub get first: the mirror has its own .dart_tool (rsync skips it), and a
-  # build without it can bundle the previous version's native plugin DLLs.
-  # Then the release build, then Inno Setup with the version and paths as
-  # defines. Paths contain no spaces, so no inner quoting is needed for cmd.exe.
-  WIN_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build windows --release'
-  WIN_CMD+=" && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
-  log "building Windows release + installer in $MIRROR_WIN (this takes a while)"
-  if ! cmd.exe /c "$WIN_CMD" < /dev/null; then
+run_windows_build() {
+  sync_windows_mirror
+  local pub_cmd=""
+  if [[ $WIN_PUB_DONE == 0 ]]; then
+    pub_cmd='call C:\Data\flutter\bin\flutter.bat pub get && '
+    WIN_PUB_DONE=1
+  fi
+  local win_cmd="set PATH=C:\\Data\\tools;%PATH% && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
+  log "building Windows release + installer in $MIRROR_WIN (log: dist/win-build.log)"
+  if ! cmd.exe /c "$win_cmd" < /dev/null >"$DIST/win-build.log" 2>&1; then
+    tail -n 40 "$DIST/win-build.log" >&2
     if windows_app_running; then
       die "Windows build failed while lingox.exe is running (your dev app?). Files in the mirror are probably locked. Stop the app (tools/dev_windows.sh stop, or close it) and re-run; the running app was not touched."
     fi
-    die "Windows build or installer compile failed (see output above)"
+    die "Windows build or installer compile failed (see dist/win-build.log)"
   fi
   cp "$MIRROR_WSL/build/installer/$SETUP_NAME" "$DIST/$SETUP_NAME"
+}
+
+if [[ $SKIP_ANDROID == 0 && $SKIP_WINDOWS == 0 && $HAS_LINUX_ANDROID == 1 ]]; then
+  # Sync before starting parallel builds so pubspec/changelog are finalized on mirror.
+  sync_windows_mirror
+  log "building Android APK (WSL) and Windows installer (host) in parallel"
+  "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1 &
+  APK_PID=$!
+  run_windows_build &
+  WIN_PID=$!
+
+  APK_RC=0
+  WIN_RC=0
+  wait "$APK_PID" || APK_RC=$?
+  wait "$WIN_PID" || WIN_RC=$?
+  if (( APK_RC != 0 )); then
+    tail -n 40 "$DIST/apk-build.log" >&2
+    die "flutter build apk failed (exit $APK_RC)"
+  fi
+  if (( WIN_RC != 0 )); then
+    die "Windows build failed (exit $WIN_RC)"
+  fi
+  cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
+  check_apk_signature "$DIST/$APK_NAME"
 else
-  log "skipping Windows (--skip-windows)"
+  if [[ $SKIP_ANDROID == 0 ]]; then
+    log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
+    if [[ $HAS_LINUX_ANDROID == 1 ]]; then
+      if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
+        tail -n 40 "$DIST/apk-build.log" >&2
+        die "flutter build apk failed"
+      fi
+      cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
+    elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
+      log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
+      sync_windows_mirror
+      WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
+      if ! cmd.exe /c "$WIN_APK_CMD" < /dev/null >"$DIST/apk-build.log" 2>&1; then
+        tail -n 40 "$DIST/apk-build.log" >&2
+        die "Windows flutter build apk failed"
+      fi
+      WIN_PUB_DONE=1
+      cp "$MIRROR_WSL/build/app/outputs/flutter-apk/app-release.apk" "$DIST/$APK_NAME"
+    else
+      die "No Android SDK found on Linux or Windows"
+    fi
+    check_apk_signature "$DIST/$APK_NAME"
+  else
+    log "skipping Android (--skip-android)"
+  fi
+
+  if [[ $SKIP_WINDOWS == 0 ]]; then
+    run_windows_build
+  else
+    log "skipping Windows (--skip-windows)"
+  fi
 fi
 
 # --- 5. latest.json + signature ---------------------------------------------
@@ -490,9 +535,10 @@ if [[ $DRY_RUN == 0 && $NO_COMMIT == 0 ]]; then
 fi
 
 if [[ $DRY_RUN == 0 && $NO_RESTART == 0 && $DEV_WAS_RUNNING == 1 && $SKIP_WINDOWS == 0 ]]; then
-  log "restarting Windows dev app"
+  log "restarting Windows dev app in background (log: /tmp/lingox_restart.log)"
   : > /tmp/lingox_flutter_win.log
-  "$ROOT/tools/dev_windows.sh" start || warn "failed to restart Windows dev app"
+  nohup "$ROOT/tools/dev_windows.sh" start >/tmp/lingox_restart.log 2>&1 </dev/null &
+  disown || true
 fi
 
 # --- summary -----------------------------------------------------------------

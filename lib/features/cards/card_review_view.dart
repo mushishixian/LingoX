@@ -617,12 +617,21 @@ class _CardReviewViewState extends State<CardReviewView>
   }
 
   Future<void> _openAiSupplement(StudyCard card) async {
+    // Word/phrase cards carry structured AI info: the joined explanation is
+    // stored as its own supplement entry (shown/hidden/reordered like the
+    // other word-detail blocks). Other cards have no AI record, so the text
+    // appends to the back as before.
+    final term = _pureWordTerm(card) ?? _phraseTerm(card);
     final added = await showCardAiSupplementSheet(
       context,
       controller: _controller,
       card: card,
     );
     if (!mounted || added == null || added.trim().isEmpty) return;
+    if (term != null) {
+      await _addSupplement(card, term, added);
+      return;
+    }
 
     final existing = card.back.trim();
     final updatedBack = existing.isEmpty
@@ -640,7 +649,73 @@ class _CardReviewViewState extends State<CardReviewView>
     if (!mounted) return;
     _replaceCard(card.id, saved);
     _controller.notifyCardsChanged();
+    // Adding from the question side: flip to the answer so the new
+    // explanation (or appended text) is visible immediately.
+    if (!_revealed && _current?.id == card.id) _reveal();
     showFToast(context: context, title: const Text('已补充到卡片背面'));
+  }
+
+  /// Adds AI补充 text to [term]'s stored [AiWordInfo.supplements] (one
+  /// entry per join), syncs the block into this card's back, and tags the
+  /// card AI补充. The supplement lives separately from enrich/mnemonics, so
+  /// regenerating AI助记 never touches it.
+  Future<void> _addSupplement(
+    StudyCard card,
+    String term,
+    String added,
+  ) async {
+    final key = normalizeAiWordKey(term);
+    var existing = _aiInfoByWord[key];
+    if (existing == null) {
+      try {
+        existing = await _controller.repository.getAiWordInfo(term);
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final text = normalizeAiSupplementText(added);
+    if (text.isEmpty) return;
+    final known = existing?.supplements ?? const <String>[];
+    if (known.contains(text)) {
+      _toastAiCard('已在补充解释中', '这段内容已经加入过了');
+      return;
+    }
+    final updated = AiWordInfo(
+      word: key,
+      enrich: existing?.enrich ?? const {},
+      mnemonics: existing?.mnemonics ?? const [],
+      mnemonicsManual: existing?.mnemonicsManual ?? false,
+      supplements: [...known, text],
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    _pinnedId = card.id;
+    try {
+      await _controller.repository.saveAiWordInfo(updated);
+    } catch (e) {
+      if (mounted) _toastAiCard('加入补充解释失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _aiInfoByWord[key] = updated);
+    try {
+      final saved = await _controller.repository.updateStudyCard(
+        card.copyWith(
+          back: appendAiInfoToCardBack(card.back, updated),
+          tags: card.tags.contains(kAiSupplementTag)
+              ? card.tags
+              : [...card.tags, kAiSupplementTag],
+        ),
+      );
+      if (!mounted) return;
+      _replaceCard(card.id, saved);
+    } catch (_) {
+      // The stored supplement already saved (and shows in the AI 补充解释
+      // section); only the synced back copy is stale.
+    }
+    _controller.notifyCardsChanged();
+    // Adding from the question side: flip to the answer so the new
+    // AI 补充解释 block is visible immediately.
+    if (!_revealed && _current?.id == card.id) _reveal();
+    showFToast(context: context, title: const Text('已加入 AI 补充解释'));
   }
 
   // --- AI完善 / AI助记： same AiWordInfo record as the 墨墨 page. Pure
@@ -825,6 +900,7 @@ class _CardReviewViewState extends State<CardReviewView>
         enrich: enrich,
         mnemonics: existing?.mnemonics ?? const [],
         mnemonicsManual: existing?.mnemonicsManual ?? false,
+        supplements: existing?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
@@ -844,6 +920,7 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         rethrow;
       }
+      _controller.notifyCardsChanged();
       unawaited(syncAiInfoAfterSave(_controller.repository, info));
       if (!mounted) return;
       if (!silent) _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
@@ -917,6 +994,7 @@ class _CardReviewViewState extends State<CardReviewView>
           lookup?.entry,
         ),
         mnemonics: [mnemonic],
+        supplements: existing?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
@@ -936,6 +1014,7 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         rethrow;
       }
+      _controller.notifyCardsChanged();
       unawaited(
         syncAiInfoAfterSave(
           _controller.repository,
@@ -997,6 +1076,7 @@ class _CardReviewViewState extends State<CardReviewView>
       enrich: info.enrich,
       mnemonics: next,
       mnemonicsManual: true,
+      supplements: info.supplements,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
     try {
@@ -1007,6 +1087,7 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
+    _controller.notifyCardsChanged();
     unawaited(
       syncAiInfoAfterSave(
         _controller.repository,
@@ -1145,16 +1226,21 @@ class _CardReviewViewState extends State<CardReviewView>
   /// The revealed back as shown on the card. When the stored AI info
   /// carries mnemonics (and the AI助记 block is visible), the structured AI
   /// section below renders them; hide the synced copy in the card back so
-  /// the hook is not shown twice.
+  /// the hook is not shown twice. The same applies to AI补充 supplements,
+  /// which are always stripped when present so hiding that block hides it.
   String _displayBack(StudyCard card) {
     final term = _pureWordTerm(card) ?? _phraseTerm(card);
     if (term == null) return card.back;
+    var back = card.back;
     final info = _displayAiInfoFor(term);
-    if (info == null || info.mnemonics.isEmpty) return card.back;
-    if (_settings.wordDetailHiddenBlocks.contains('mnemonics')) {
-      return card.back;
+    if (info != null && info.supplements.isNotEmpty) {
+      back = cardBackWithoutSupplements(back);
     }
-    return cardBackWithoutMnemonics(card.back);
+    if (info == null || info.mnemonics.isEmpty) return back;
+    if (_settings.wordDetailHiddenBlocks.contains('mnemonics')) {
+      return back;
+    }
+    return cardBackWithoutMnemonics(back);
   }
 
   /// Stored AI sections + action row under the revealed back: both

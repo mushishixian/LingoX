@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' show Random;
 
 import 'package:flutter/services.dart';
@@ -151,6 +152,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// Stored AI info (AI完善 + AI助记） by normalized word, loaded with the
   /// page and kept in sync with the repository after each generation.
   Map<String, AiWordInfo> _aiInfoByWord = {};
+  int _seenCardsVersion = -1;
+  int _seenDataVersion = -1;
+  String _seenSettings = '';
 
   /// Sticking keys (vocIds + a spelling key) for the 墨墨顽固词 badge on
   /// today's words; the sticking source needs no lookup (always true).
@@ -320,12 +324,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     super.initState();
     _spellCtrl.addListener(_onSpellChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    _seenCardsVersion = widget.controller.cardsVersion;
+    _seenDataVersion = widget.controller.dataVersion;
+    _seenSettings = jsonEncode(widget.controller.settings.toJson());
+    widget.controller.addListener(_onControllerChanged);
     unawaited(_load());
     unawaited(_loadDict());
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     for (final token in _aiCancelTokens) {
       token.cancel();
     }
@@ -339,6 +348,34 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     // After the frame: the speaker buttons are being torn down right now.
     Future<void>.microtask(_stopMaiMemoSpeech);
     super.dispose();
+  }
+
+  /// Keeps AI info and detail-block settings fresh while this page stays
+  /// mounted offstage: AI完善/AI助记/AI补充 can be changed from card review
+  /// (or synced in), so reload the stored records instead of showing the
+  /// snapshot loaded on first open.
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final c = widget.controller;
+    final settingsKey = jsonEncode(c.settings.toJson());
+    final cardsChanged =
+        c.cardsVersion != _seenCardsVersion ||
+        c.dataVersion != _seenDataVersion;
+    final settingsChanged = settingsKey != _seenSettings;
+    if (!cardsChanged && !settingsChanged) return;
+    _seenCardsVersion = c.cardsVersion;
+    _seenDataVersion = c.dataVersion;
+    _seenSettings = settingsKey;
+    if (cardsChanged) unawaited(_refreshAiInfo());
+    if (settingsChanged) setState(() {});
+  }
+
+  Future<void> _refreshAiInfo() async {
+    try {
+      final aiInfos = await widget.controller.repository.listAiWordInfos();
+      if (!mounted) return;
+      setState(() => _aiInfoByWord = {for (final i in aiInfos) i.word: i});
+    } catch (_) {}
   }
 
   void _onSpellChanged() {
@@ -776,6 +813,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         enrich: enrich,
         mnemonics: existing?.mnemonics ?? const [],
         mnemonicsManual: existing?.mnemonicsManual ?? false,
+        supplements: existing?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
@@ -795,6 +833,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
         rethrow;
       }
+      widget.controller.notifyCardsChanged();
       unawaited(syncAiInfoAfterSave(widget.controller.repository, info));
       if (!mounted) return;
       if (!silent) _toastAi('AI 完善已保存', '已云同步，其他设备也能看到');
@@ -871,6 +910,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           lookup?.entry,
         ),
         mnemonics: [mnemonic],
+        supplements: existing?.supplements ?? const [],
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       );
       // Publish synchronously before the save awaits, so a concurrently
@@ -890,6 +930,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
         rethrow;
       }
+      widget.controller.notifyCardsChanged();
       unawaited(
         syncAiInfoAfterSave(
           widget.controller.repository,
@@ -957,6 +998,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       enrich: info.enrich,
       mnemonics: next,
       mnemonicsManual: true,
+      supplements: info.supplements,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
     );
     try {
@@ -967,6 +1009,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
     if (!mounted) return;
     setState(() => _aiInfoByWord[info.word] = updated);
+    widget.controller.notifyCardsChanged();
     unawaited(
       syncAiInfoAfterSave(
         widget.controller.repository,

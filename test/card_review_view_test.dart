@@ -49,6 +49,8 @@ class _FakeAiClient extends AiClient {
     Map<String, dynamic> existingContext = const {},
     List<String> missingCategories = const [],
     bool exampleMustContainWord = false,
+    void Function(Map<String, dynamic> partial)? onUpdate,
+    AiCancelToken? cancel,
   }) async => {
     'phonetic': 'tʃɒŋˈsɑːm',
     'senses': [

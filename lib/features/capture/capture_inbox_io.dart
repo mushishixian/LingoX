@@ -190,6 +190,7 @@ Future<int> importCaptureAiInbox(
         mnemonicsManual: incomingNewer
             ? info.mnemonicsManual
             : existing.mnemonicsManual,
+        supplements: incomingNewer ? info.supplements : existing.supplements,
         updatedAt: DateTime.now().toUtc().toIso8601String(),
       ),
     );

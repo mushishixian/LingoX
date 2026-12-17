@@ -12,6 +12,7 @@ import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/ui/ai_streaming.dart';
 import 'package:lingox/core/ui/components.dart';
+import 'package:lingox/core/ui/markdown_view.dart';
 import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
@@ -536,6 +537,7 @@ class DictEntryView extends StatelessWidget {
     putBlock('irregular', mergeParts([dictIrregular, aiBlocks['irregular']]));
     putBlock('decomposition', aiBlocks['decomposition']);
     putBlock('mnemonics', aiBlocks['mnemonics']);
+    putBlock('supplements', aiBlocks['supplements']);
 
     final assembled = <Widget>[];
     final pendingRows = <_ExtraRow>[];
@@ -716,8 +718,8 @@ class AiWordInfoSections extends StatelessWidget {
 
 /// The AI sub-blocks of [info] keyed by their (merged) word-detail block
 /// key ('senses', 'examples', 'confusables', 'phrases', 'irregular',
-/// 'mnemonics'), pruned against [entry] when given. The panel categories
-/// (collocations/synonyms/antonyms/family) are built by
+/// 'mnemonics', 'supplements'), pruned against [entry] when given. The
+/// panel categories (collocations/synonyms/antonyms/family) are built by
 /// [buildAiWordInfoExtraItems] instead.
 Map<String, Widget> buildAiWordInfoBlocks(
   BuildContext context,
@@ -1029,6 +1031,26 @@ Map<String, Widget> buildAiWordInfoBlocks(
                     ),
                   ),
               ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  if (info.supplements.isNotEmpty) {
+    addBlock(
+      'supplements',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header('AI 补充解释'),
+          const SizedBox(height: 4),
+          for (var i = 0; i < info.supplements.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            LxMarkdown(
+              info.supplements[i],
+              style: t(14, lx.text, h: 1.55),
             ),
           ],
         ],
