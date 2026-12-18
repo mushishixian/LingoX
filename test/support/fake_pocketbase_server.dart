@@ -12,9 +12,21 @@ class FakePocketBaseServer {
   int _clockMs = DateTime.utc(2026, 12, 4, 6, 0, 0).millisecondsSinceEpoch;
 
   String _nextTimestamp() {
+    // Real PocketBase stamps `updated` at second precision; keep one
+    // timestamp per request burst by advancing a full second each call
+    // (successive calls still differ, bursts within one sync share the
+    // millisecond value through the cursor test's manual rewrite).
     _clockMs += 1000;
     final dt = DateTime.fromMillisecondsSinceEpoch(_clockMs, isUtc: true);
     return dt.toIso8601String().replaceFirst('T', ' ');
+  }
+
+  /// Rewrites every stored record's `updated` to [value] (test seam for
+  /// same-second cursor cases).
+  void rewriteAllUpdated(String value) {
+    for (final id in syncItems.keys.toList()) {
+      syncItems[id] = {...syncItems[id]!, 'updated': value};
+    }
   }
 
   MockClient buildClient() => MockClient(_handle);
@@ -56,8 +68,7 @@ class FakePocketBaseServer {
       });
     }
 
-    if (method == 'POST' &&
-        path == '/api/collections/users/auth-refresh') {
+    if (method == 'POST' && path == '/api/collections/users/auth-refresh') {
       final token = request.headers['Authorization'];
       final uid = token != null ? tokens[token] : null;
       if (uid == null) {
@@ -80,15 +91,18 @@ class FakePocketBaseServer {
 
     if (method == 'GET' && path == '/api/collections/sync_items/records') {
       final filter = request.url.queryParameters['filter'] ?? '';
-      var items = syncItems.values
-          .where((r) => r['owner'] == userId)
-          .toList();
+      var items = syncItems.values.where((r) => r['owner'] == userId).toList();
 
-      final updatedMatch = RegExp(r'updated>"([^"]+)"').firstMatch(filter);
+      final updatedMatch = RegExp(r'updated>=?"([^"]+)"').firstMatch(filter);
       if (updatedMatch != null) {
         final cursor = updatedMatch.group(1)!;
+        final inclusive = filter.contains('updated>=');
         items = items
-            .where((r) => (r['updated'] as String).compareTo(cursor) > 0)
+            .where(
+              (r) => inclusive
+                  ? (r['updated'] as String).compareTo(cursor) >= 0
+                  : (r['updated'] as String).compareTo(cursor) > 0,
+            )
             .toList();
       }
 
@@ -146,11 +160,7 @@ class FakePocketBaseServer {
         return _json(404, {'message': 'Not found'});
       }
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      final updated = {
-        ...existing,
-        ...body,
-        'updated': _nextTimestamp(),
-      };
+      final updated = {...existing, ...body, 'updated': _nextTimestamp()};
       syncItems[id] = updated;
       return _json(200, updated);
     }

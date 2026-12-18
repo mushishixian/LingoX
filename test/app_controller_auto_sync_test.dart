@@ -121,6 +121,43 @@ void main() {
     h.c.dispose();
   });
 
+  testWidgets('cold start: resume during the startup sync queues a follow-up', (
+    tester,
+  ) async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.updateSettings(
+      (await repo.getSettings()).copyWith(
+        pbUrl: 'https://pb.example.test',
+        pbToken: 'tok',
+        pbUserId: 'usr',
+        pbAutoSync: true,
+      ),
+    );
+    final sync = _FakeSync(repo)..gate = Completer<void>();
+    final clock = _Clock();
+    final c = AppController(
+      repository: repo,
+      pbSyncService: sync,
+      clock: () => clock.now,
+    );
+    await c.initialize(); // fires the startup sync, now gated
+    expect(sync.calls, 1);
+
+    // The first resume lands while the startup sync is still running: it
+    // must queue a follow-up instead of leaving the 60 s timer next.
+    c.handleBack(); // no-op keep-alive for the binding lifecycle below
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(sync.calls, 1);
+
+    sync.gate!.complete();
+    await tester.pump();
+    expect(sync.calls, 2, reason: 'follow-up sync right after startup');
+    c.dispose();
+  });
+
   testWidgets('periodic pull: 60 s after the last sync, then every 60 s', (
     tester,
   ) async {

@@ -285,7 +285,9 @@ class _PocketBaseSettingsSectionState
                   size: FButtonSizeVariant.sm,
                   mainAxisSize: MainAxisSize.min,
                   variant: FButtonVariant.outline,
-                  onPress: _authing ? null : () => _authenticate(register: true),
+                  onPress: _authing
+                      ? null
+                      : () => _authenticate(register: true),
                   child: const Text('注册并登录'),
                 ),
               ],
@@ -306,7 +308,8 @@ class _PocketBaseSettingsSectionState
       ),
       _FormCard(
         title: '同步设置与状态',
-        description: '本地修改后将在 5 秒内防抖自动同步，支持多端按时间戳自动合并冲突',
+        description:
+            '本地修改后约 2 秒自动上传；其他设备前台每约 60 秒拉取一次、切回前台时立即同步（后台不拉取），冲突按时间戳自动合并',
         children: [
           FSwitch(
             label: const Text('自动同步（启动与数据变更后）'),
@@ -324,11 +327,7 @@ class _PocketBaseSettingsSectionState
           ),
           _help(context, '上次同步时间：${_formatSyncTime(settings.pbLastSyncAt)}'),
           if (lastError != null && lastError.isNotEmpty)
-            _ResultBanner(
-              tone: _Tone.danger,
-              label: '同步异常',
-              message: lastError,
-            )
+            _ResultBanner(tone: _Tone.danger, label: '同步异常', message: lastError)
           else if (lastReport != null && lastReport.ok)
             _ResultBanner(
               tone: _Tone.success,

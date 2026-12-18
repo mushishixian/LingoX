@@ -163,6 +163,7 @@ class AppController extends ChangeNotifier {
   /// query pages). Lets the cards page reload without bumping [dataVersion],
   /// which would reload every page.
   int get cardsVersion => _cardsVersion;
+
   /// Set at startup when the local data could not move to SQLite (see
   /// openLocalStorage). The shell takes it once and shows it.
   String? _storageWarning;
@@ -187,6 +188,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     if (_settings.pbAutoSync && isPbLoggedIn) {
+      // Opening the app syncs right away; the 60 s period only governs
+      // foreground polling afterwards, never the first pull after launch.
       unawaited(syncNow(silent: true));
     }
 
@@ -304,6 +307,13 @@ class AppController extends ChangeNotifier {
   void _onForeground({required bool syncIfStale}) {
     if (_disposed) return;
     _foreground = true;
+    // A sync already running (e.g. the one initialize() fired on launch)
+    // covers this resume: syncNow queues one follow-up when it finishes,
+    // and re-arming here would leave the 60 s timer as the next pull.
+    if (_isSyncing) {
+      _syncQueuedWhileRunning = true;
+      return;
+    }
     final last = _lastSyncAt;
     final stale =
         last == null ||

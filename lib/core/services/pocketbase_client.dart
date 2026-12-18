@@ -95,12 +95,10 @@ class PocketBaseClient {
       final encoded = body != null ? jsonEncode(body) : null;
       resp = await switch (method) {
         'GET' => _http.get(uri, headers: headers).timeout(_timeout),
-        'POST' => _http
-            .post(uri, headers: headers, body: encoded)
-            .timeout(_timeout),
-        'PATCH' => _http
-            .patch(uri, headers: headers, body: encoded)
-            .timeout(_timeout),
+        'POST' =>
+          _http.post(uri, headers: headers, body: encoded).timeout(_timeout),
+        'PATCH' =>
+          _http.patch(uri, headers: headers, body: encoded).timeout(_timeout),
         'DELETE' => _http.delete(uri, headers: headers).timeout(_timeout),
         _ => throw ArgumentError('Unsupported HTTP method: $method'),
       };
@@ -184,11 +182,7 @@ class PocketBaseClient {
         'passwordConfirm': password,
       },
     );
-    return authWithPassword(
-      baseUrl,
-      email: trimmedEmail,
-      password: password,
-    );
+    return authWithPassword(baseUrl, email: trimmedEmail, password: password);
   }
 
   Future<PocketBaseAuthResult> authRefresh(String baseUrl, String token) async {
@@ -207,6 +201,13 @@ class PocketBaseClient {
     return PocketBaseAuthResult(token: nextToken, userId: userId, email: email);
   }
 
+  /// Lists sync items newer than [updatedAfter] (the last-seen remote
+  /// `updated` cursor). The filter is `>=` (not `>`): PocketBase stamps
+  /// `updated` at second precision, so several items rewritten in the same
+  /// second the cursor was taken from would otherwise be skipped forever,
+  /// since a later sync only asks for strictly newer rows. Re-fetching the
+  /// cursor row itself is harmless: the sync service dedupes by composite
+  /// key and the LWW check ignores rows that are not newer locally.
   Future<List<SyncItemRecord>> listSyncItems(
     String baseUrl,
     String token, {
@@ -220,7 +221,7 @@ class PocketBaseClient {
         'perPage': '200',
         'sort': 'updated',
         if (updatedAfter != null && updatedAfter.isNotEmpty)
-          'filter': 'updated>"${_escapeFilter(updatedAfter)}"',
+          'filter': 'updated>="${_escapeFilter(updatedAfter)}"',
       };
       final data = await _send(
         'GET',
