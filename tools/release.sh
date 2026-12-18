@@ -661,7 +661,7 @@ else
     elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
       log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
       sync_windows_mirror
-      WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
+      WIN_APK_CMD='if not exist "%JAVA_HOME%\bin\java.exe" if exist "%JAVA_HOME%\Library\bin\java.exe" set "JAVA_HOME=%JAVA_HOME%\Library" && set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
       APK_RC=0
       run_with_progress "Android APK" "$DIST/apk-build.log" cmd.exe /c "$WIN_APK_CMD" </dev/null || APK_RC=$?
       if [[ $APK_RC -ne 0 ]]; then
