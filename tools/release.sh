@@ -57,6 +57,78 @@ log()  { echo "[release] $*"; }
 warn() { echo "[release] WARNING: $*" >&2; }
 die()  { echo "[release] ERROR: $*" >&2; exit 1; }
 
+# --- live progress for long builds -------------------------------------------
+# The full build output still goes to a log file (failures keep their full
+# context), but the terminal must never sit frozen for minutes: these helpers
+# redraw one status line per second with an indeterminate bar, the elapsed
+# time, and the last non-empty log line.
+progress_bar() {
+  local pct="$1" width=24 filled i bar=""
+  (( pct < 0 )) && pct=0
+  (( pct > 100 )) && pct=100
+  filled=$(( width * pct / 100 ))
+  for ((i = 0; i < width; i++)); do
+    if (( i < filled )); then bar+="█"; else bar+="░"; fi
+  done
+  printf '%s %3d%%' "$bar" "$pct"
+}
+
+last_log_line() {
+  local file="$1"
+  [[ -f "$file" ]] || return 0
+  tail -n 40 "$file" 2>/dev/null | awk 'NF { line = $0 } END { print line }' \
+    | tr '\r\t' '  ' | cut -c1-72
+}
+
+_pid_alive() { kill -0 "$1" 2>/dev/null; }
+
+# monitor_progress LABEL LOGFILE PID...
+monitor_progress() {
+  local label="$1" logfile="$2"; shift 2
+  local start=$SECONDS elapsed pct line alive pid
+  while :; do
+    alive=0
+    for pid in "$@"; do _pid_alive "$pid" && alive=1; done
+    elapsed=$((SECONDS - start))
+    pct=$(( (elapsed % 30) * 100 / 30 ))
+    line="$(last_log_line "$logfile")"
+    printf '\r[release] %-16s %s %4ds  %s' "$label" "$(progress_bar "$pct")" "$elapsed" "$line"
+    (( alive == 0 )) && break
+    sleep 1
+  done
+  printf '\n'
+}
+
+# run_with_progress LABEL LOGFILE COMMAND...
+run_with_progress() {
+  local label="$1" logfile="$2"; shift 2
+  "$@" >"$logfile" 2>&1 &
+  local pid=$!
+  monitor_progress "$label" "$logfile" "$pid"
+  wait "$pid"
+}
+
+# monitor_two_progress LABEL1 LOG1 PID1 LABEL2 LOG2 PID2
+monitor_two_progress() {
+  local label1="$1" log1="$2" pid1="$3" label2="$4" log2="$5" pid2="$6"
+  local start=$SECONDS elapsed pct alive1 alive2
+  while :; do
+    alive1=0; alive2=0
+    _pid_alive "$pid1" && alive1=1
+    _pid_alive "$pid2" && alive2=1
+    elapsed=$((SECONDS - start))
+    pct=$(( (elapsed % 30) * 100 / 30 ))
+    printf '\r[release] %-8s %s %4ds | %-8s %s %4ds' \
+      "$label1" "$(progress_bar "$pct")" "$elapsed" \
+      "$label2" "$(progress_bar "$pct")" "$elapsed"
+    (( alive1 == 0 && alive2 == 0 )) && break
+    sleep 1
+  done
+  printf '\n'
+  log "$label1 log: $log1"
+  log "$label2 log: $log2"
+}
+
 # True if semver $1 > $2 (both X.Y.Z).
 semver_gt() {
   [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]
@@ -107,7 +179,7 @@ WIN_PUB_DONE=0
 sync_windows_mirror() {
   [[ $WIN_SYNCED == 1 ]] && return 0
   log "syncing tree to Windows mirror $MIRROR_WSL"
-  rsync -a --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
+  rsync -a --info=progress2 --delete --exclude=build --exclude=dist --exclude=.dart_tool --exclude=rust/target \
     --exclude=windows/flutter/ephemeral --exclude=linux/flutter/ephemeral --exclude=.git \
     "$ROOT/" "$MIRROR_WSL/"
   WIN_SYNCED=1
@@ -345,7 +417,7 @@ PY
   fi
 
   if [[ $EXT_CHANGED == 1 ]]; then
-    rsync -av -e "ssh -o BatchMode=yes" "$DIST/$EXT_NAME" "$SERVER:$REMOTE_DIR/"
+    rsync -av --info=progress2 -e "ssh -o BatchMode=yes" "$DIST/$EXT_NAME" "$SERVER:$REMOTE_DIR/"
     scp "${SSH_OPTS[@]}" "$DIST/latest.json.sig" "$SERVER:$REMOTE_DIR/latest.json.sig"
     scp "${SSH_OPTS[@]}" "$DIST/latest.json" "$SERVER:$REMOTE_DIR/latest.json.tmp"
     ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/latest.json.tmp' '$REMOTE_DIR/latest.json'"
@@ -536,7 +608,13 @@ run_windows_build() {
   fi
   local win_cmd="set PATH=C:\\Data\\tools;%PATH% && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
   log "building Windows release + installer in $MIRROR_WIN (log: dist/win-build.log)"
-  if ! cmd.exe /c "$win_cmd" < /dev/null >"$DIST/win-build.log" 2>&1; then
+  local WIN_RC=0
+  if [[ "${WIN_MONITOR:-1}" == 1 ]]; then
+    run_with_progress "Windows build" "$DIST/win-build.log" cmd.exe /c "$win_cmd" </dev/null || WIN_RC=$?
+  else
+    cmd.exe /c "$win_cmd" < /dev/null >"$DIST/win-build.log" 2>&1 || WIN_RC=$?
+  fi
+  if [[ $WIN_RC -ne 0 ]]; then
     tail -n 40 "$DIST/win-build.log" >&2
     if windows_app_running; then
       die "Windows build failed while lingox.exe is running (your dev app?). Files in the mirror are probably locked. Stop the app (tools/dev_windows.sh stop, or close it) and re-run; the running app was not touched."
@@ -549,11 +627,12 @@ run_windows_build() {
 if [[ $SKIP_ANDROID == 0 && $SKIP_WINDOWS == 0 && $HAS_LINUX_ANDROID == 1 ]]; then
   # Sync before starting parallel builds so pubspec/changelog are finalized on mirror.
   sync_windows_mirror
-  log "building Android APK (WSL) and Windows installer (host) in parallel"
+  log "building Android APK (WSL) and Windows installer (host) in parallel (live progress below)"
   "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1 &
   APK_PID=$!
-  run_windows_build &
+  WIN_MONITOR=0 run_windows_build &
   WIN_PID=$!
+  monitor_two_progress "Android" "$DIST/apk-build.log" "$APK_PID" "Windows" "$DIST/win-build.log" "$WIN_PID"
 
   APK_RC=0
   WIN_RC=0
@@ -572,18 +651,22 @@ else
   if [[ $SKIP_ANDROID == 0 ]]; then
     log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
     if [[ $HAS_LINUX_ANDROID == 1 ]]; then
-      if ! "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1; then
+      APK_RC=0
+      run_with_progress "Android APK" "$DIST/apk-build.log" "$FLUTTER" build apk --release --target-platform android-arm64 || APK_RC=$?
+      if [[ $APK_RC -ne 0 ]]; then
         tail -n 40 "$DIST/apk-build.log" >&2
-        die "flutter build apk failed"
+        die "flutter build apk failed (exit $APK_RC)"
       fi
       cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
     elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
       log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
       sync_windows_mirror
       WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
-      if ! cmd.exe /c "$WIN_APK_CMD" < /dev/null >"$DIST/apk-build.log" 2>&1; then
+      APK_RC=0
+      run_with_progress "Android APK" "$DIST/apk-build.log" cmd.exe /c "$WIN_APK_CMD" </dev/null || APK_RC=$?
+      if [[ $APK_RC -ne 0 ]]; then
         tail -n 40 "$DIST/apk-build.log" >&2
-        die "Windows flutter build apk failed"
+        die "Windows flutter build apk failed (exit $APK_RC)"
       fi
       WIN_PUB_DONE=1
       cp "$MIRROR_WSL/build/app/outputs/flutter-apk/app-release.apk" "$DIST/$APK_NAME"
@@ -658,7 +741,7 @@ else
   [[ $EXT_CHANGED == 1 ]] && ARTIFACTS+=("$DIST/$EXT_NAME")
   # Installers first, then the signature, then the changelog, then latest.json last
   # (each via temp name + mv), so a new latest.json never points at a missing file.
-  rsync -av -e "ssh -o BatchMode=yes" "${ARTIFACTS[@]}" "$SERVER:$REMOTE_DIR/"
+  rsync -av --info=progress2 -e "ssh -o BatchMode=yes" "${ARTIFACTS[@]}" "$SERVER:$REMOTE_DIR/"
   scp "${SSH_OPTS[@]}" "$DIST/latest.json.sig" "$SERVER:$REMOTE_DIR/latest.json.sig"
   scp "${SSH_OPTS[@]}" "$DIST/changelog.json" "$SERVER:$REMOTE_DIR/changelog.json.tmp"
   ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/changelog.json.tmp' '$REMOTE_DIR/changelog.json'"
