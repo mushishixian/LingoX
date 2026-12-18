@@ -581,6 +581,9 @@ SETUP_NAME="LingoX-${TAG}-setup.exe"
 # --- 3 & 4. Build Android + Windows (parallel when Linux Android SDK exists) --
 DEV_WAS_RUNNING=0
 if [[ $SKIP_WINDOWS == 0 ]]; then
+  # Gotcha: tmux matches session names by prefix unless prefixed with "=".
+  # Without "=lingox", stopping the dev app can accidentally match and kill a
+  # sibling session like "lingox-release".
   if tmux has-session -t =lingox 2>/dev/null; then
     DEV_WAS_RUNNING=1
     log "stopping Windows dev app"
@@ -594,6 +597,11 @@ if [[ $SKIP_WINDOWS == 0 ]]; then
   fi
 fi
 
+# Gotcha: non-login shells (e.g. tmux) often don't have ANDROID_HOME exported,
+# and WSL setups may keep the SDK at ~/android-sdk instead of ~/Android/Sdk.
+# Always detect and export ANDROID_HOME here so APK builds stay in WSL (fast
+# parallel build + access to WSL's ~/.lingox-keys signing keystore) instead of
+# falling back to Windows (which lacks ~/.lingox-keys and signs with debug key).
 HAS_LINUX_ANDROID=0
 for _sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/data/Android" "$HOME/Android/Sdk" "$HOME/android-sdk"; do
   if [[ -n "$_sdk" && -d "$_sdk" ]]; then
@@ -665,6 +673,11 @@ else
     elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
       log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
       sync_windows_mirror
+      # Gotchas when invoking Windows cmd.exe from WSL:
+      # 1. Always close stdin (</dev/null) so cmd.exe never hangs waiting for input.
+      # 2. Pass JAVA_HOME via WSLENV instead of `set JAVA_HOME=... &&` inside cmd.exe
+      #    (cmd.exe absorbs trailing spaces before `&&` and mangles quotes in /c).
+      # 3. Conda-installed JDKs on Windows may put bin/java.exe under Library/.
       WIN_ENV_ARGS=()
       if [[ ! -f "/mnt/d/Code/Java/bin/java.exe" && -f "/mnt/d/Code/Java/Library/bin/java.exe" ]]; then
         WIN_ENV_ARGS=(env "WSLENV=${WSLENV:+${WSLENV}:}JAVA_HOME" 'JAVA_HOME=D:\Code\Java\Library')
