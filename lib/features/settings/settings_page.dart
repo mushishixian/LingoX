@@ -1430,6 +1430,123 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       _FormCard(
+        title: '第三方 OpenAI 兼容接口',
+        description: '支持 DeepSeek、OpenRouter、Gemini 兼容接口、各类中转站或本地 Ollama',
+        children: [
+          _Labeled(
+            label: '一键服务商预设',
+            child: LxChipBar(
+              children: [
+                for (final preset in _aiPresets)
+                  LxChip(
+                    label: preset.label,
+                    selected: _baseUrlCtrl.text.trim() == preset.baseUrl,
+                    onTap: () => setState(() {
+                      _profileNameCtrl.text = preset.label;
+                      _baseUrlCtrl.text = preset.baseUrl;
+                      _modelCtrl.text = preset.model;
+                      _testResult = null;
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _profileNameCtrl),
+            label: _fieldLabel(context, '配置名称'),
+            hint: '例如：DeepSeek 对话 / 中转站主力',
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _baseUrlCtrl),
+            label: _fieldLabel(context, 'API Base URL'),
+            hint: 'https://api.openai.com/v1',
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: FTextField(
+                  control: FTextFieldControl.managed(controller: _apiKeyCtrl),
+                  label: _fieldLabel(context, 'API Key'),
+                  hint: 'sk-...（本地 Ollama 可留空）',
+                  obscureText: _obscureKey,
+                ),
+              ),
+              const SizedBox(width: 8),
+              LxIconAction(
+                icon: _obscureKey ? FIcons.eye : FIcons.eyeOff,
+                tooltip: _obscureKey ? '显示 API Key' : '隐藏 API Key',
+                onPress: () => setState(() => _obscureKey = !_obscureKey),
+              ),
+            ],
+          ),
+          FTextField(
+            control: FTextFieldControl.managed(controller: _modelCtrl),
+            label: _fieldLabel(context, '模型名称（Model）'),
+            hint: 'gpt-4o-mini / deepseek-chat / gemini-2.5-flash',
+          ),
+          if (_fetchedModels.isNotEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _help(context, '可用模型（点击选择）：'),
+                const SizedBox(height: 8),
+                LxChipBar(
+                  children: [
+                    for (final m in _fetchedModels)
+                      LxChip(
+                        label: m,
+                        selected: _modelCtrl.text.trim() == m,
+                        onTap: () => setState(() => _modelCtrl.text = m),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          if (_testResult != null)
+            _ResultBanner(
+              tone: _testResult!.ok ? _Tone.success : _Tone.danger,
+              label: _testResult!.ok ? '可用' : '失败',
+              message: _testResult!.message,
+            ),
+          _ActionRow(
+            secondary: [
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _testingConnection ? null : _testConnection,
+                prefix: _testingConnection
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.sparkles, size: 15),
+                child: Text(_testingConnection ? '测试中...' : '测试连接'),
+              ),
+              FButton(
+                size: FButtonSizeVariant.sm,
+                mainAxisSize: MainAxisSize.min,
+                variant: FButtonVariant.outline,
+                onPress: _fetchingModels ? null : _fetchModels,
+                prefix: _fetchingModels
+                    ? const FCircularProgress(
+                        size: FCircularProgressSizeVariant.sm,
+                      )
+                    : const Icon(FIcons.refreshCw, size: 15),
+                child: Text(_fetchingModels ? '拉取中...' : '拉取模型'),
+              ),
+            ],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveAiConfig,
+              prefix: const Icon(FIcons.check, size: 15),
+              child: const Text('保存 AI 配置'),
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
         title: 'AI 教学偏好',
         description: '影响 AI 对话与卡片生成的难度和纠错风格',
         children: [
@@ -1563,123 +1680,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 _saveSettings(settings.copyWith(chatGlobalPrompt: stored));
               },
               child: const Text('保存对话提示词'),
-            ),
-          ),
-        ],
-      ),
-      _FormCard(
-        title: '第三方 OpenAI 兼容接口',
-        description: '支持 DeepSeek、OpenRouter、Gemini 兼容接口、各类中转站或本地 Ollama',
-        children: [
-          _Labeled(
-            label: '一键服务商预设',
-            child: LxChipBar(
-              children: [
-                for (final preset in _aiPresets)
-                  LxChip(
-                    label: preset.label,
-                    selected: _baseUrlCtrl.text.trim() == preset.baseUrl,
-                    onTap: () => setState(() {
-                      _profileNameCtrl.text = preset.label;
-                      _baseUrlCtrl.text = preset.baseUrl;
-                      _modelCtrl.text = preset.model;
-                      _testResult = null;
-                    }),
-                  ),
-              ],
-            ),
-          ),
-          FTextField(
-            control: FTextFieldControl.managed(controller: _profileNameCtrl),
-            label: _fieldLabel(context, '配置名称'),
-            hint: '例如：DeepSeek 对话 / 中转站主力',
-          ),
-          FTextField(
-            control: FTextFieldControl.managed(controller: _baseUrlCtrl),
-            label: _fieldLabel(context, 'API Base URL'),
-            hint: 'https://api.openai.com/v1',
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: FTextField(
-                  control: FTextFieldControl.managed(controller: _apiKeyCtrl),
-                  label: _fieldLabel(context, 'API Key'),
-                  hint: 'sk-...（本地 Ollama 可留空）',
-                  obscureText: _obscureKey,
-                ),
-              ),
-              const SizedBox(width: 8),
-              LxIconAction(
-                icon: _obscureKey ? FIcons.eye : FIcons.eyeOff,
-                tooltip: _obscureKey ? '显示 API Key' : '隐藏 API Key',
-                onPress: () => setState(() => _obscureKey = !_obscureKey),
-              ),
-            ],
-          ),
-          FTextField(
-            control: FTextFieldControl.managed(controller: _modelCtrl),
-            label: _fieldLabel(context, '模型名称（Model）'),
-            hint: 'gpt-4o-mini / deepseek-chat / gemini-2.5-flash',
-          ),
-          if (_fetchedModels.isNotEmpty)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _help(context, '可用模型（点击选择）：'),
-                const SizedBox(height: 8),
-                LxChipBar(
-                  children: [
-                    for (final m in _fetchedModels)
-                      LxChip(
-                        label: m,
-                        selected: _modelCtrl.text.trim() == m,
-                        onTap: () => setState(() => _modelCtrl.text = m),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          if (_testResult != null)
-            _ResultBanner(
-              tone: _testResult!.ok ? _Tone.success : _Tone.danger,
-              label: _testResult!.ok ? '可用' : '失败',
-              message: _testResult!.message,
-            ),
-          _ActionRow(
-            secondary: [
-              FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: _testingConnection ? null : _testConnection,
-                prefix: _testingConnection
-                    ? const FCircularProgress(
-                        size: FCircularProgressSizeVariant.sm,
-                      )
-                    : const Icon(FIcons.sparkles, size: 15),
-                child: Text(_testingConnection ? '测试中...' : '测试连接'),
-              ),
-              FButton(
-                size: FButtonSizeVariant.sm,
-                mainAxisSize: MainAxisSize.min,
-                variant: FButtonVariant.outline,
-                onPress: _fetchingModels ? null : _fetchModels,
-                prefix: _fetchingModels
-                    ? const FCircularProgress(
-                        size: FCircularProgressSizeVariant.sm,
-                      )
-                    : const Icon(FIcons.refreshCw, size: 15),
-                child: Text(_fetchingModels ? '拉取中...' : '拉取模型'),
-              ),
-            ],
-            primary: FButton(
-              size: FButtonSizeVariant.sm,
-              mainAxisSize: MainAxisSize.min,
-              onPress: _saveAiConfig,
-              prefix: const Icon(FIcons.check, size: 15),
-              child: const Text('保存 AI 配置'),
             ),
           ),
         ],
