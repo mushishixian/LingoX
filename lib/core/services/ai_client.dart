@@ -1116,7 +1116,7 @@ class AiClient {
     );
   }
 
-  Future<AiMnemonicResult> generateMnemonic({
+  Future<AiMnemonicResult?> generateMnemonic({
     required AppSettings settings,
     required String word,
     required String meaningZh,
@@ -1156,9 +1156,8 @@ class AiClient {
         {
           'role': 'system',
           'content':
-              '为给定英文词或词组生成一条简洁的中文记忆钩子（mnemonic）和一个实用双语例句'
-              '（example_en/example_zh 用目标词造句）。'
-              '只返回一个 JSON 对象：{"mnemonic": "...", "example_en": "...", "example_zh": "..."}，不要代码块、不要额外文字。\n'
+              '为给定英文词或词组生成一条简洁的中文记忆钩子（mnemonic）。'
+              '只返回一个 JSON 对象：{"mnemonic": "..."}，不要代码块、不要额外文字。\n'
               '$strategyPrompt'
               '${forceRootScene ? '\n本次特别要求：不要使用策略1（易混词组句），也不要找任何易混词做对比；直接用策略2（词根词缀拆解或具体场景联想）生成，mnemonic 开头标注【词根拆解】或【场景联想】。' : ''}',
         },
@@ -1166,32 +1165,44 @@ class AiClient {
       ],
     );
 
-    if (raw != null) {
-      final parsed = _tryParseJson(raw);
-      if (parsed != null) {
-        final mnemonic = parsed['mnemonic']?.toString() ?? '';
-        if (isDefaultPreset) {
-          if (mnemonic.trim().startsWith('【易混词组句】')) {
-            _confusableStreaks[streakKey] =
-                (_confusableStreaks[streakKey] ?? 0) + 1;
-          } else if (mnemonic.trim().isNotEmpty) {
-            _confusableStreaks.remove(streakKey);
-          }
-        }
-        return AiMnemonicResult(
-          mnemonic: mnemonic,
-          exampleEn: parsed['example_en']?.toString() ?? '',
-          exampleZh: parsed['example_zh']?.toString() ?? '',
-        );
+    // Failure/cancellation must surface as null (callers toast and do NOT
+    // persist anything): never fabricate a canned mnemonic that would be
+    // saved and synced as if the AI had produced it.
+    if (raw == null) return null;
+    final parsed = _tryParseJson(raw);
+    String mnemonic = '';
+    var exampleEn = '';
+    var exampleZh = '';
+    if (parsed != null) {
+      mnemonic = parsed['mnemonic']?.toString().trim() ?? '';
+      // Older replies may still include example fields; keep parsing them
+      // for API compatibility even though the prompt no longer asks for
+      // them (the stored AI助记 record is the mnemonic only).
+      exampleEn = parsed['example_en']?.toString().trim() ?? '';
+      exampleZh = parsed['example_zh']?.toString().trim() ?? '';
+    } else {
+      // Models occasionally ignore the JSON instruction and answer with the
+      // hook as plain text; accept that instead of throwing it away.
+      final plain = cleanAiText(raw).trim();
+      if (plain.isNotEmpty &&
+          !plain.startsWith('{') &&
+          !plain.startsWith('[')) {
+        mnemonic = plain;
       }
     }
-
+    if (mnemonic.isEmpty) return null;
+    if (isDefaultPreset) {
+      if (mnemonic.startsWith('【易混词组句】')) {
+        _confusableStreaks[streakKey] =
+            (_confusableStreaks[streakKey] ?? 0) + 1;
+      } else {
+        _confusableStreaks.remove(streakKey);
+      }
+    }
     return AiMnemonicResult(
-      mnemonic:
-          '词义联想记忆：将 "$word"（$meaningZh）放入一个具体生活画面中复述 3 遍，效果比死记硬背更好。（配置 AI API Key 后可生成词根词缀拆解）',
-      exampleEn:
-          'Try to use "$word" naturally in your next English conversation.',
-      exampleZh: '试着在下一次英文对话中自然地用出 "$word"。',
+      mnemonic: mnemonic,
+      exampleEn: exampleEn,
+      exampleZh: exampleZh,
     );
   }
 
@@ -1256,10 +1267,17 @@ class AiClient {
             },
     );
     final hint = (meaningZhHint ?? '').trim();
-    final hasExisting = existingContext.isNotEmpty;
+    // Forced examples (spelling practice) must be generated even when the
+    // dictionary already has examples, so drop `examples` from the
+    // "already exists, do not generate" context; otherwise the prompt tells
+    // the model both "examples already exist, don't generate" and "return
+    // at least one example".
+    final existingForPrompt = Map<String, dynamic>.of(existingContext);
+    if (exampleMustContainWord) existingForPrompt.remove('examples');
+    final hasExisting = existingForPrompt.isNotEmpty;
     final onlyMissing = hasExisting && missingCategories.isNotEmpty;
     final existingRule = onlyMissing
-        ? '词典已有信息如下（JSON，键为类别名）：${jsonEncode(existingContext)}。'
+        ? '词典已有信息如下（JSON，键为类别名）：${jsonEncode(existingForPrompt)}。'
               '只能补全缺失类别：${missingCategories.join('、')}。'
               '已有类别一律不要生成（留空数组或省略键），'
               '列表类别（collocations/synonyms/antonyms/family/confusables/phrases/examples）'

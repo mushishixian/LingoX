@@ -352,6 +352,53 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('word card: a new supplement replaces the old one', (
+      tester,
+    ) async {
+      tester.view.physicalSize = _desktop;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _configuredController(
+        cards: [(front: 'abandon', back: 'vt. 放弃')],
+      );
+      addTearDown(controller.dispose);
+      await controller.repository.saveAiSupplement('abandon', '旧补充');
+      final card = (await controller.repository.listStudyCards()).single;
+      await controller.repository.updateStudyCard(
+        card.copyWith(back: 'vt. 放弃\n\nAI 补充解释：\n- 旧补充'),
+      );
+
+      final mock = MockClient((_) async => _jsonChatResponse('新补充'));
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          _wrapApp(
+            controller,
+            _desktop,
+            CardReviewView(controller: controller),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('显示答案'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(FIcons.sparkles));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('补充地道例句'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('全部加入卡片'));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      final info = await controller.repository.getAiWordInfo('abandon');
+      expect(info?.supplements, ['新补充']);
+      final updated = (await controller.repository.listStudyCards()).single;
+      expect(updated.back, contains('AI 补充解释：\n- 新补充'));
+      expect(updated.back, isNot(contains('旧补充')));
+      expect(updated.tags, contains('AI补充'));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('word card: adding from the question side flips to show it', (
       tester,
     ) async {

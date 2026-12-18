@@ -10,7 +10,8 @@ Future<void> appendCaptureInbox(
 
 /// No AI inbox on web: the capture popup only exists on Android.
 Future<void> appendCaptureAiInbox(
-  AiWordInfo info, {
+  AiWordInfo info,
+  AiInfoKind kind, {
   String? dirPath,
 }) async {}
 

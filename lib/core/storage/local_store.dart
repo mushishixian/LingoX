@@ -21,7 +21,12 @@ abstract final class LocalCollection {
   static const grammarProgress = 'grammar_progress';
   static const maimemoSticking = 'maimemo_sticking';
   static const maimemoParked = 'maimemo_parked';
+  /// Legacy combined AI word info collection (migrated on load into the
+  /// three per-kind collections below).
   static const wordAiInfo = 'word_ai_info';
+  static const wordAiEnrich = 'word_ai_enrich';
+  static const wordAiMnemonic = 'word_ai_mnemonic';
+  static const wordAiSupplement = 'word_ai_supplement';
   static const maimemoSessions = 'maimemo_sessions';
 
   static const all = <String>[
@@ -39,6 +44,9 @@ abstract final class LocalCollection {
     maimemoSticking,
     maimemoParked,
     wordAiInfo,
+    wordAiEnrich,
+    wordAiMnemonic,
+    wordAiSupplement,
     maimemoSessions,
   ];
 

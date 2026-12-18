@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/features/capture/capture_card.dart';
@@ -163,5 +164,65 @@ void main() {
         0,
       );
     });
+  });
+
+  test('AI inbox stores and applies the three AI kinds separately', () async {
+    final dir = Directory.systemTemp.createTempSync('capture_ai_inbox_test');
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await appendCaptureAiInbox(
+      AiWordInfo(
+        word: 'cheongsam',
+        enrich: {
+          'senses': [
+            {'pos': 'n.', 'meaning': '旗袍'},
+          ],
+        },
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      ),
+      AiInfoKind.enrich,
+      dirPath: dir.path,
+    );
+    await appendCaptureAiInbox(
+      AiWordInfo(
+        word: 'cheongsam',
+        mnemonics: const ['旧助记'],
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      ),
+      AiInfoKind.mnemonic,
+      dirPath: dir.path,
+    );
+    await appendCaptureAiInbox(
+      AiWordInfo(
+        word: 'cheongsam',
+        mnemonics: const ['新助记'],
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      ),
+      AiInfoKind.mnemonic,
+      dirPath: dir.path,
+    );
+    await appendCaptureAiInbox(
+      AiWordInfo(
+        word: 'cheongsam',
+        supplements: const ['补充'],
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      ),
+      AiInfoKind.supplement,
+      dirPath: dir.path,
+    );
+    final count = await importCaptureAiInbox(
+      repo,
+      dirPath: dir.path,
+      force: true,
+    );
+    expect(count, 4);
+    final info = await repo.getAiWordInfo('cheongsam');
+    expect(info, isNotNull);
+    expect((info!.enrich['senses'] as List).single['meaning'], '旗袍');
+    expect(info.mnemonics, ['新助记']);
+    expect(info.supplements, ['补充']);
   });
 }

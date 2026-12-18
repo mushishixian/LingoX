@@ -45,10 +45,7 @@ void main() {
 
   test('appendAiInfoToCardBack replaces the mnemonics block on edit', () {
     final withOld = appendAiInfoToCardBack(_back, _info());
-    final edited = appendAiInfoToCardBack(
-      withOld,
-      _info(mnemonics: ['新钩子']),
-    );
+    final edited = appendAiInfoToCardBack(withOld, _info(mnemonics: ['新钩子']));
     expect(edited, contains('助记：\n- 新钩子'));
     expect(edited, isNot(contains('联想钩子')));
     // Examples are not duplicated by the edit pass.
@@ -85,6 +82,41 @@ void main() {
     expect(stripped, contains('- *v.* 旧释义'));
     expect(stripped, contains('助记：\n- 联想钩子'));
     expect(cardBackWithoutSupplements(_back), _back);
+  });
+
+  test('new AI助记/补充 with empty data removes the stale synced block', () {
+    final withBoth = appendAiInfoToCardBack(
+      _back,
+      _info(mnemonics: ['旧钩子'], supplements: ['旧补充']),
+    );
+    expect(withBoth, contains('助记：'));
+    expect(withBoth, contains('AI 补充解释：'));
+    final cleared = appendAiInfoToCardBack(
+      withBoth,
+      _info(mnemonics: const [], supplements: const []),
+    );
+    expect(cleared, isNot(contains('助记：')));
+    expect(cleared, isNot(contains('旧钩子')));
+    expect(cleared, isNot(contains('AI 补充解释：')));
+    expect(cleared, contains('- *v.* 旧释义'));
+  });
+
+  test('AI examples are capped at two everywhere', () {
+    final info = AiWordInfo(
+      word: 'testword',
+      enrich: {
+        'examples': [
+          {'en': 'One testword.', 'zh': '一'},
+          {'en': 'Two testword.', 'zh': '二'},
+          {'en': 'Three testword.', 'zh': '三'},
+        ],
+      },
+    );
+    expect(aiInfoExamples(info), hasLength(2));
+    final back = appendAiInfoToCardBack('', info);
+    expect(back, contains('One testword.'));
+    expect(back, contains('Two testword.'));
+    expect(back, isNot(contains('Three testword.')));
   });
 
   test('normalizeAiSupplementText collapses blank lines', () {

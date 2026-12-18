@@ -36,7 +36,7 @@ Map<String, dynamic> aiEnrichExistingContext(DictEntry? entry) {
     ];
   }
   final exampleEns = <String>[
-    for (final e in extras?.examples ?? const <DictExample>[]) e.en,
+    for (final e in (extras?.examples ?? const <DictExample>[]).take(2)) e.en,
     if (extras != null && extras.phrasalExample.isNotEmpty)
       extras.phrasalExample,
   ];
@@ -116,8 +116,9 @@ List<String> missingAiEnrichCategories(DictEntry? entry) {
 /// With no [entry] (dictionary miss) the map is returned unchanged.
 Map<String, dynamic> pruneAiEnrichAgainstEntry(
   Map<String, dynamic> enrich,
-  DictEntry? entry,
-) {
+  DictEntry? entry, {
+  bool replaceExamples = false,
+}) {
   if (entry == null || enrich.isEmpty) return enrich;
   final existing = aiEnrichExistingContext(entry);
   bool has(String key) => existing.containsKey(key);
@@ -141,10 +142,16 @@ Map<String, dynamic> pruneAiEnrichAgainstEntry(
 
   if (enrich['examples'] is List) {
     final seen = existingWords('examples');
-    final kept = [
-      for (final e in enrich['examples'] as List)
-        if (e is Map && !seen.contains(_norm(e['en']?.toString() ?? ''))) e,
-    ];
+    final kept = <dynamic>[];
+    for (final e in enrich['examples'] as List) {
+      if (kept.length >= 2) break;
+      if (e is! Map) continue;
+      // Forced-example regeneration (spelling practice) explicitly replaces
+      // the examples even when the dictionary/store already has some.
+      if (replaceExamples || !seen.contains(_norm(e['en']?.toString() ?? ''))) {
+        kept.add(e);
+      }
+    }
     if (kept.isNotEmpty) out['examples'] = kept;
   }
 

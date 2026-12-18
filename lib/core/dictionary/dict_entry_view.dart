@@ -192,6 +192,7 @@ class DictEntryView extends StatelessWidget {
     // Consecutive 词形/搭配/近义/反义/词族 rows share one soft panel, as
     // before; when the user moves one of them away it gets its own panel.
     final blocks = <String, Widget>{};
+    final dictBlockKeys = <String>{};
 
     // One settings entry per category: each block merges its dictionary
     // part and its AI part (AI senses/examples/confusables/phrases/
@@ -209,6 +210,14 @@ class DictEntryView extends StatelessWidget {
     final aiExtraItems = !compact && aiInfo != null && !aiInfo!.isEmpty
         ? buildAiWordInfoExtraItems(context, aiInfo!, entry: entry)
         : const <String, List<Widget>>{};
+    Widget? aiPart(String key) {
+      final ai = aiBlocks[key];
+      if (ai == null) return null;
+      // 纯 AI 区块直接用外层 section 的底色区分，不再套内嵌面板；只有
+      // 词典 + AI 混排时，AI 部分才需要独立的内嵌面板。
+      if (!dictBlockKeys.contains(key)) return ai;
+      return _AiInlinePanel(aiKind: key, child: ai);
+    }
 
     Widget? mergeParts(List<Widget?> parts) {
       final present = <Widget>[
@@ -268,7 +277,8 @@ class DictEntryView extends StatelessWidget {
               ],
             ],
           );
-    putBlock('senses', mergeParts([dictSenses, aiBlocks['senses']]));
+    if (dictSenses != null) dictBlockKeys.add('senses');
+    putBlock('senses', mergeParts([dictSenses, aiPart('senses')]));
 
     final Widget? confusablesLine =
         (extras == null || extras.confusables.isEmpty)
@@ -320,14 +330,18 @@ class DictEntryView extends StatelessWidget {
               ],
             ],
           );
+    if (confusablesLine != null || confusableGroups != null) {
+      dictBlockKeys.add('confusables');
+    }
     putBlock(
       'confusables',
-      mergeParts([confusablesLine, confusableGroups, aiBlocks['confusables']]),
+      mergeParts([confusablesLine, confusableGroups, aiPart('confusables')]),
     );
 
     final extraRows = <String, _ExtraRow>{};
     if (!compact) {
       if (forms.isNotEmpty) {
+        dictBlockKeys.add('forms');
         extraRows['forms'] = _ExtraRow('词形', [
           for (final (label, word) in forms)
             Text.rich(
@@ -363,7 +377,14 @@ class DictEntryView extends StatelessWidget {
         ...?aiExtraItems['collocations'],
       ];
       if (collocationItems.isNotEmpty) {
-        extraRows['collocations'] = _ExtraRow('搭配', collocationItems);
+        if (extras != null && extras.collocations.isNotEmpty) {
+          dictBlockKeys.add('collocations');
+        }
+        extraRows['collocations'] = _ExtraRow(
+          '搭配',
+          collocationItems,
+          hasAi: aiExtraItems['collocations']?.isNotEmpty ?? false,
+        );
       }
       final synonymItems = <Widget>[
         if (extras != null)
@@ -375,7 +396,14 @@ class DictEntryView extends StatelessWidget {
         ...?aiExtraItems['synonyms'],
       ];
       if (synonymItems.isNotEmpty) {
-        extraRows['synonyms'] = _ExtraRow('近义', synonymItems);
+        if (extras != null && extras.synonyms.isNotEmpty) {
+          dictBlockKeys.add('synonyms');
+        }
+        extraRows['synonyms'] = _ExtraRow(
+          '近义',
+          synonymItems,
+          hasAi: aiExtraItems['synonyms']?.isNotEmpty ?? false,
+        );
       }
       final antonymItems = <Widget>[
         if (extras != null)
@@ -387,7 +415,14 @@ class DictEntryView extends StatelessWidget {
         ...?aiExtraItems['antonyms'],
       ];
       if (antonymItems.isNotEmpty) {
-        extraRows['antonyms'] = _ExtraRow('反义', antonymItems);
+        if (extras != null && extras.antonyms.isNotEmpty) {
+          dictBlockKeys.add('antonyms');
+        }
+        extraRows['antonyms'] = _ExtraRow(
+          '反义',
+          antonymItems,
+          hasAi: aiExtraItems['antonyms']?.isNotEmpty ?? false,
+        );
       }
       final familyItems = <Widget>[
         if (extras != null)
@@ -399,7 +434,14 @@ class DictEntryView extends StatelessWidget {
         ...?aiExtraItems['family'],
       ];
       if (familyItems.isNotEmpty) {
-        extraRows['family'] = _ExtraRow('词族', familyItems);
+        if (extras != null && extras.family.isNotEmpty) {
+          dictBlockKeys.add('family');
+        }
+        extraRows['family'] = _ExtraRow(
+          '词族',
+          familyItems,
+          hasAi: aiExtraItems['family']?.isNotEmpty ?? false,
+        );
       }
     }
 
@@ -463,7 +505,8 @@ class DictEntryView extends StatelessWidget {
               ],
             ],
           );
-    putBlock('examples', mergeParts([dictExamples, aiBlocks['examples']]));
+    if (dictExamples != null) dictBlockKeys.add('examples');
+    putBlock('examples', mergeParts([dictExamples, aiPart('examples')]));
 
     final Widget? dictPhrases = (compact || entry.resources.phrases.isEmpty)
         ? null
@@ -499,7 +542,8 @@ class DictEntryView extends StatelessWidget {
               ],
             ],
           );
-    putBlock('phrases', mergeParts([dictPhrases, aiBlocks['phrases']]));
+    if (dictPhrases != null) dictBlockKeys.add('phrases');
+    putBlock('phrases', mergeParts([dictPhrases, aiPart('phrases')]));
 
     final Widget? dictIrregular = (compact || entry.resources.irregular == null)
         ? null
@@ -539,7 +583,8 @@ class DictEntryView extends StatelessWidget {
               ],
             ],
           );
-    putBlock('irregular', mergeParts([dictIrregular, aiBlocks['irregular']]));
+    if (dictIrregular != null) dictBlockKeys.add('irregular');
+    putBlock('irregular', mergeParts([dictIrregular, aiPart('irregular')]));
     putBlock('decomposition', aiBlocks['decomposition']);
     putBlock('mnemonics', aiBlocks['mnemonics']);
     putBlock('supplements', aiBlocks['supplements']);
@@ -567,7 +612,19 @@ class DictEntryView extends StatelessWidget {
       }
       flushRows();
       final block = blocks[key];
-      if (block != null) assembled.add(block);
+      if (block == null) continue;
+      if (key == 'pills') {
+        assembled.add(block);
+        continue;
+      }
+      final aiOnly = aiBlocks.containsKey(key) && !dictBlockKeys.contains(key);
+      assembled.add(
+        _DetailSection(
+          title: wordDetailBlockLabel(key),
+          aiKind: aiOnly ? key : null,
+          child: block,
+        ),
+      );
     }
     flushRows();
 
@@ -635,9 +692,9 @@ class DictEntryView extends StatelessWidget {
   }
 }
 
-/// Stored AI-generated info (AI完善 categories + AI助记） rendered with an
-/// small "AI 生成" marker on every block, so it stays distinct from the
-/// dictionary data above it. The blocks follow [order] (the saved
+/// Stored AI-generated info (AI完善 categories + AI助记） rendered with
+/// tinted section styling so it stays distinct from the dictionary data
+/// above it. The blocks follow [order] (the saved
 /// word-detail order); used where the AI blocks form their own chunk (the
 /// dictionary-miss panel) — in `DictEntryView` they interleave with the
 /// dictionary blocks via [buildAiWordInfoBlocks].
@@ -693,26 +750,29 @@ class AiWordInfoSections extends StatelessWidget {
     if (byKey.isEmpty && extraItems.isEmpty) {
       return const SizedBox.shrink();
     }
-    final lx = LxColors.of(context);
-    final labelStyle = context.theme.typography.sm.copyWith(
-      fontSize: 12.5,
-      color: lx.textMuted,
-      fontWeight: FontWeight.w600,
-    );
     final widgets = <Widget>[];
     final hiddenKeys = hiddenBlocks?.toSet() ?? const <String>{};
     for (final k in resolveWordDetailOrder(order)) {
       if (hiddenKeys.contains(k)) continue;
+      final block = byKey[k];
       final extra = extraItems[k];
-      final w =
-          byKey[k] ??
-          (extra == null
-              ? null
-              : _ExtraPanel(
-                  labelStyle: labelStyle,
-                  rows: [_ExtraRow(wordDetailBlockLabel(k), extra)],
-                ));
-      if (w != null) widgets.add(w);
+      if (block != null) {
+        widgets.add(
+          _DetailSection(
+            title: wordDetailBlockLabel(k),
+            aiKind: k,
+            child: block,
+          ),
+        );
+      } else if (extra != null) {
+        widgets.add(
+          _DetailSection(
+            title: wordDetailBlockLabel(k),
+            aiKind: k,
+            child: Wrap(spacing: 14, runSpacing: 4, children: extra),
+          ),
+        );
+      }
     }
     Widget result = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -766,25 +826,6 @@ Map<String, Widget> buildAiWordInfoBlocks(
   String field(Map<String, dynamic> m, String k) =>
       m[k]?.toString().trim() ?? '';
 
-  // Quiet AI marker: a small dot + tiny muted label, so the block title
-  // stays primary and the badge does not outshine the content.
-  Widget header(String title) => Row(
-    children: [
-      Text(title, style: t(12.5, lx.textMuted, weight: FontWeight.w600)),
-      const SizedBox(width: 6),
-      Container(
-        width: 5,
-        height: 5,
-        decoration: BoxDecoration(
-          color: lx.accent.withValues(alpha: 0.55),
-          shape: BoxShape.circle,
-        ),
-      ),
-      const SizedBox(width: 4),
-      Text('AI 生成', style: t(10, lx.textSubtle)),
-    ],
-  );
-
   final blocks = <String, Widget>{};
   void addBlock(String key, Widget w) => blocks[key] = w;
 
@@ -796,14 +837,14 @@ Map<String, Widget> buildAiWordInfoBlocks(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          header('释义'),
-          const SizedBox(height: 4),
           if (phonetic.isNotEmpty)
             Text(
               phonetic.startsWith('/') ? phonetic : '/$phonetic/',
               style: t(13, lx.textMuted),
             ),
-          for (final s in senses)
+          if (phonetic.isNotEmpty && senses.isNotEmpty)
+            const SizedBox(height: 4),
+          for (final s in senses) ...[
             Text(
               [
                 field(s, 'pos'),
@@ -811,37 +852,58 @@ Map<String, Widget> buildAiWordInfoBlocks(
               ].where((x) => x.isNotEmpty).join(' '),
               style: t(14, lx.text, h: 1.5),
             ),
+            const SizedBox(height: 2),
+          ],
         ],
       ),
     );
   }
 
-  final examples = maps('examples').where((m) => field(m, 'en').isNotEmpty);
+  final examples = maps(
+    'examples',
+  ).where((m) => field(m, 'en').isNotEmpty).take(2).toList();
   if (examples.isNotEmpty) {
     addBlock(
       'examples',
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header('例句'),
-          const SizedBox(height: 4),
-          for (final ex in examples) ...[
-            _hoverEnglishText(
-              field(ex, 'en'),
-              t(13, lx.text, h: 1.45),
-              highlightWords: exampleHighlightWords(
-                entry?.word ?? info.word,
-                entry?.forms.values ?? const <String>[],
+          for (var i = 0; i < examples.length; i++) ...[
+            if (i > 0) const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: lx.surface.withValues(alpha: lx.isDark ? 0.45 : 0.75),
+                borderRadius: BorderRadius.circular(LxRadius.sm),
+                border: Border.all(color: lx.border),
               ),
-              highlightStyle: t(
-                13,
-                lx.accent,
-                weight: FontWeight.w700,
-                h: 1.45,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _hoverEnglishText(
+                    field(examples[i], 'en'),
+                    t(13, lx.text, h: 1.45),
+                    highlightWords: exampleHighlightWords(
+                      entry?.word ?? info.word,
+                      entry?.forms.values ?? const <String>[],
+                    ),
+                    highlightStyle: t(
+                      13,
+                      lx.accent,
+                      weight: FontWeight.w700,
+                      h: 1.45,
+                    ),
+                  ),
+                  if (field(examples[i], 'zh').isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      field(examples[i], 'zh'),
+                      style: t(13, lx.textMuted, h: 1.45),
+                    ),
+                  ],
+                ],
               ),
             ),
-            if (field(ex, 'zh').isNotEmpty)
-              Text(field(ex, 'zh'), style: t(13, lx.textMuted, h: 1.45)),
           ],
         ],
       ),
@@ -854,33 +916,26 @@ Map<String, Widget> buildAiWordInfoBlocks(
   if (confusables.isNotEmpty) {
     addBlock(
       'confusables',
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          header('易混词'),
-          const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(
-              style: t(13, lx.warning, h: 1.45),
-              children: [
-                for (var i = 0; i < confusables.length; i++) ...[
-                  if (i > 0) const TextSpan(text: ' · '),
-                  WidgetSpan(
-                    child: HoverWord(
-                      lookupText: field(confusables[i], 'word'),
-                      child: Text(
-                        field(confusables[i], 'word'),
-                        style: t(13, lx.warning, h: 1.45),
-                      ),
-                    ),
+      Text.rich(
+        TextSpan(
+          style: t(13, lx.warning, h: 1.45),
+          children: [
+            for (var i = 0; i < confusables.length; i++) ...[
+              if (i > 0) const TextSpan(text: ' · '),
+              WidgetSpan(
+                child: HoverWord(
+                  lookupText: field(confusables[i], 'word'),
+                  child: Text(
+                    field(confusables[i], 'word'),
+                    style: t(13, lx.warning, h: 1.45),
                   ),
-                  if (field(confusables[i], 'meaningZh').isNotEmpty)
-                    TextSpan(text: '（${field(confusables[i], 'meaningZh')}）'),
-                ],
-              ],
-            ),
-          ),
-        ],
+                ),
+              ),
+              if (field(confusables[i], 'meaningZh').isNotEmpty)
+                TextSpan(text: '（${field(confusables[i], 'meaningZh')}）'),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -892,8 +947,6 @@ Map<String, Widget> buildAiWordInfoBlocks(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          header('短语'),
-          const SizedBox(height: 4),
           for (final p in phrases) ...[
             _hoverEnglishText(
               [
@@ -902,11 +955,14 @@ Map<String, Widget> buildAiWordInfoBlocks(
               ].join(' — '),
               t(14, lx.text, h: 1.5),
             ),
-            if (field(p, 'exampleEn').isNotEmpty)
+            if (field(p, 'exampleEn').isNotEmpty) ...[
+              const SizedBox(height: 2),
               _hoverEnglishText(
                 field(p, 'exampleEn'),
                 t(13, lx.textMuted, h: 1.45),
               ),
+            ],
+            const SizedBox(height: 6),
           ],
         ],
       ),
@@ -926,16 +982,9 @@ Map<String, Widget> buildAiWordInfoBlocks(
     if (past.isNotEmpty && participle.isNotEmpty) {
       addBlock(
         'irregular',
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            header('不规则动词'),
-            const SizedBox(height: 4),
-            Text(
-              '过去式 ${past.join('/')} · 过去分词 ${participle.join('/')}',
-              style: t(14, lx.text, h: 1.5),
-            ),
-          ],
+        Text(
+          '过去式 ${past.join('/')} · 过去分词 ${participle.join('/')}',
+          style: t(14, lx.text, h: 1.5),
         ),
       );
     }
@@ -958,8 +1007,6 @@ Map<String, Widget> buildAiWordInfoBlocks(
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            header('拆解'),
-            const SizedBox(height: 4),
             Wrap(
               spacing: 6,
               runSpacing: 4,
@@ -1003,52 +1050,58 @@ Map<String, Widget> buildAiWordInfoBlocks(
     addBlock(
       'mnemonics',
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header('AI 助记'),
-          const SizedBox(height: 4),
           for (var i = 0; i < info.mnemonics.length; i++) ...[
-            if (i > 0) const SizedBox(height: 2),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: streamingMnemonic && i == info.mnemonics.length - 1
-                      ? Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: '· ${info.mnemonics[i]}'),
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(left: 2),
-                                  child: AiStreamingCaret(color: lx.accent),
+            if (i > 0) const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+              decoration: BoxDecoration(
+                color: lx.surface.withValues(alpha: lx.isDark ? 0.45 : 0.78),
+                borderRadius: BorderRadius.circular(LxRadius.sm),
+                border: Border.all(color: lx.warning.withValues(alpha: 0.25)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: streamingMnemonic && i == info.mnemonics.length - 1
+                        ? Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(text: '· ${info.mnemonics[i]}'),
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 2),
+                                    child: AiStreamingCaret(color: lx.warning),
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
+                            style: t(14, lx.text, h: 1.5),
+                          )
+                        : _hoverEnglishText(
+                            '· ${info.mnemonics[i]}',
+                            t(14, lx.text, h: 1.5),
                           ),
-                          style: t(14, lx.text, h: 1.5),
-                        )
-                      : _hoverEnglishText(
-                          '· ${info.mnemonics[i]}',
-                          t(14, lx.text, h: 1.5),
+                  ),
+                  if (onEditMnemonic != null && !streamingMnemonic)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          unawaited(onEditMnemonic(i, info.mnemonics[i])),
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8, top: 3),
+                        child: Icon(
+                          FIcons.pencil,
+                          size: 14,
+                          color: lx.textSubtle,
                         ),
-                ),
-                if (onEditMnemonic != null && !streamingMnemonic)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        unawaited(onEditMnemonic(i, info.mnemonics[i])),
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 8, top: 3),
-                      child: Icon(
-                        FIcons.pencil,
-                        size: 14,
-                        color: lx.textSubtle,
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ],
         ],
@@ -1060,13 +1113,22 @@ Map<String, Widget> buildAiWordInfoBlocks(
     addBlock(
       'supplements',
       Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          header('AI 补充解释'),
-          const SizedBox(height: 4),
           for (var i = 0; i < info.supplements.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            LxMarkdown(info.supplements[i], style: t(14, lx.text, h: 1.55)),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              decoration: BoxDecoration(
+                color: lx.surface.withValues(alpha: lx.isDark ? 0.45 : 0.78),
+                borderRadius: BorderRadius.circular(LxRadius.sm),
+                border: Border.all(color: lx.success.withValues(alpha: 0.25)),
+              ),
+              child: LxMarkdown(
+                info.supplements[i],
+                style: t(14, lx.text, h: 1.55),
+              ),
+            ),
           ],
         ],
       ),
@@ -1407,8 +1469,126 @@ class _ConfusableGroupCard extends StatelessWidget {
 class _ExtraRow {
   final String label;
   final List<Widget> items;
+  final bool hasAi;
 
-  const _ExtraRow(this.label, this.items);
+  const _ExtraRow(this.label, this.items, {this.hasAi = false});
+}
+
+/// A word-detail block card: neutral for dictionary content, tinted and
+/// badged for AI-generated blocks (accent = AI完善, warning = AI助记,
+/// success = AI补充解释).
+class _DetailSection extends StatelessWidget {
+  final String? title;
+  final String? aiKind;
+  final Widget child;
+
+  const _DetailSection({this.title, this.aiKind, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final typo = context.theme.typography;
+    final hasAi = aiKind != null;
+    final isMnemonic = aiKind == 'mnemonics';
+    final isSupplement = aiKind == 'supplements';
+    final accent = isMnemonic
+        ? lx.warning
+        : isSupplement
+        ? lx.success
+        : lx.accent;
+    final soft = isMnemonic
+        ? lx.warningSoft
+        : isSupplement
+        ? lx.successSoft
+        : lx.accentSoft;
+    final bg = hasAi
+        ? Color.alphaBlend(
+            soft.withValues(alpha: lx.isDark ? 0.30 : 0.55),
+            lx.surface,
+          )
+        : lx.surfaceMuted.withValues(alpha: lx.isDark ? 0.55 : 0.72);
+    final borderColor = hasAi ? accent.withValues(alpha: 0.42) : lx.border;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(LxRadius.md),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (title != null) ...[
+            Row(
+              children: [
+                Container(
+                  width: 3,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: hasAi ? accent : lx.borderStrong,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Text(
+                  title!,
+                  style: typo.sm.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: hasAi ? accent : lx.textMuted,
+                  ),
+                ),
+                // 不再显示「AI 生成」文字徽标，只用标题颜色/底色区分。
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// The AI sub-block inside a mixed dictionary+AI section (e.g. AI senses
+/// below dictionary senses): tinted accent panel so it stays distinct from
+/// the dictionary part above it without repeating an AI text label.
+class _AiInlinePanel extends StatelessWidget {
+  final String aiKind;
+  final Widget child;
+
+  const _AiInlinePanel({required this.aiKind, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final lx = LxColors.of(context);
+    final isMnemonic = aiKind == 'mnemonics';
+    final isSupplement = aiKind == 'supplements';
+    final accent = isMnemonic
+        ? lx.warning
+        : isSupplement
+        ? lx.success
+        : lx.accent;
+    final soft = isMnemonic
+        ? lx.warningSoft
+        : isSupplement
+        ? lx.successSoft
+        : lx.accentSoft;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: soft.withValues(alpha: lx.isDark ? 0.24 : 0.5),
+        borderRadius: BorderRadius.circular(LxRadius.sm),
+        border: Border.all(color: accent.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          child,
+        ],
+      ),
+    );
+  }
 }
 
 /// The word-forms / collocations / synonyms block: a soft panel with one row
@@ -1425,22 +1605,47 @@ class _ExtraPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: lx.surfaceMuted,
-        borderRadius: BorderRadius.circular(LxRadius.sm),
+        color: lx.surfaceMuted.withValues(alpha: lx.isDark ? 0.55 : 0.72),
+        borderRadius: BorderRadius.circular(LxRadius.md),
+        border: Border.all(color: lx.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const SizedBox(height: 8),
+            if (i > 0) ...[
+              const SizedBox(height: 8),
+              Container(height: 1, color: lx.border),
+              const SizedBox(height: 8),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SizedBox(
-                  width: 40,
+                  width: 44,
                   child: Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(rows[i].label, style: labelStyle),
+                    child: Row(
+                      children: [
+                        Text(
+                          rows[i].label,
+                          style: rows[i].hasAi
+                              ? labelStyle.copyWith(color: lx.accent)
+                              : labelStyle,
+                        ),
+                        if (rows[i].hasAi) ...[
+                          const SizedBox(width: 3),
+                          Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: lx.accent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 Expanded(

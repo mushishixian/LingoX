@@ -1,5 +1,5 @@
-// AI word info (AI完善 + AI助记）: persisted per word, survives a SQLite
-// restart, and cloud-syncs as the word_ai_info entity (delete tombstones).
+// AI word info: the three AI kinds (AI完善 / AI助记 / AI补充) are stored and
+// synced separately, survive a SQLite restart, and delete with tombstones.
 
 import 'dart:io';
 
@@ -67,7 +67,69 @@ void main() {
     },
   );
 
-  test('AI word info syncs as word_ai_info; delete tombstones', () async {
+  test('three AI kinds are stored and overwritten separately', () async {
+    final repo = LocalFallbackRepository.inMemory();
+    await repo.init();
+    await repo.saveAiEnrich('word', {
+      'senses': [
+        {'pos': 'n.', 'meaning': '旧释义'},
+      ],
+    }, updatedAt: '2026-01-01T00:00:00.000Z');
+    await repo.saveAiMnemonic('word', [
+      '旧助记',
+    ], updatedAt: '2026-01-02T00:00:00.000Z');
+    await repo.saveAiSupplement(
+      'word',
+      '旧补充',
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    );
+    // New data within a kind replaces the old data, without touching the
+    // other two kinds.
+    await repo.saveAiEnrich('word', {
+      'senses': [
+        {'pos': 'n.', 'meaning': '新释义'},
+      ],
+    }, updatedAt: '2026-01-04T00:00:00.000Z');
+    await repo.saveAiMnemonic('word', [
+      '新助记',
+    ], updatedAt: '2026-01-05T00:00:00.000Z');
+    await repo.saveAiSupplement(
+      'word',
+      '新补充',
+      updatedAt: '2026-01-06T00:00:00.000Z',
+    );
+    final info = await repo.getAiWordInfo('word');
+    expect(info, isNotNull);
+    expect((info!.enrich['senses'] as List).single['meaning'], '新释义');
+    expect(info.mnemonics, ['新助记']);
+    expect(info.supplements, ['新补充']);
+
+    final state = await repo.exportSyncState();
+    expect(
+      state.items
+          .where((i) => i.entityType == SyncEntityType.wordAiEnrich)
+          .map((i) => i.syncKey),
+      ['word'],
+    );
+    expect(
+      state.items
+          .where((i) => i.entityType == SyncEntityType.wordAiMnemonic)
+          .map((i) => i.syncKey),
+      ['word'],
+    );
+    expect(
+      state.items
+          .where((i) => i.entityType == SyncEntityType.wordAiSupplement)
+          .map((i) => i.syncKey),
+      ['word'],
+    );
+    expect(
+      state.items.where((i) => i.entityType == SyncEntityType.wordAiInfo),
+      isEmpty,
+    );
+  });
+
+  test('AI kinds sync separately; delete tombstones', () async {
     final source = LocalFallbackRepository.inMemory();
     await source.saveAiWordInfo(_cheongsam);
     await source.saveAiWordInfo(
@@ -79,20 +141,29 @@ void main() {
     );
 
     final state = await source.exportSyncState();
-    final items = state.items
-        .where((i) => i.entityType == SyncEntityType.wordAiInfo)
+    final enrichItems = state.items
+        .where((i) => i.entityType == SyncEntityType.wordAiEnrich)
         .toList();
-    expect(items.map((i) => i.syncKey), containsAll(['cheongsam', 'qipao']));
-    expect(SyncEntityType.ordered, contains(SyncEntityType.wordAiInfo));
-    expect(SyncEntityType.wordAiInfo, 'word_ai_info');
+    final mnemonicItems = state.items
+        .where((i) => i.entityType == SyncEntityType.wordAiMnemonic)
+        .toList();
+    expect(enrichItems.map((i) => i.syncKey), ['cheongsam']);
+    expect(
+      mnemonicItems.map((i) => i.syncKey),
+      containsAll(['cheongsam', 'qipao']),
+    );
+    expect(SyncEntityType.ordered, contains(SyncEntityType.wordAiEnrich));
+    expect(SyncEntityType.ordered, contains(SyncEntityType.wordAiMnemonic));
+    expect(SyncEntityType.ordered, contains(SyncEntityType.wordAiSupplement));
+    expect(SyncEntityType.wordAiEnrich, 'word_ai_enrich');
 
     final target = LocalFallbackRepository.inMemory();
     final applied = await target.applyRemoteSyncItems(
-      items,
+      state.items.where((i) => !i.deleted).toList(),
       newCursor: 'c1',
       syncSettings: false,
     );
-    expect(applied.pulled, 2);
+    expect(applied.pulled, 3);
     expect(
       (await target.getAiWordInfo('cheongsam'))?.enrich['senses'],
       isNotNull,
@@ -101,26 +172,99 @@ void main() {
 
     await source.deleteAiWordInfo('cheongsam');
     final after = await source.exportSyncState();
-    final afterItems = after.items
-        .where((i) => i.entityType == SyncEntityType.wordAiInfo)
-        .toList();
-    expect(
-      afterItems.any((i) => i.deleted && i.syncKey == 'cheongsam'),
-      isTrue,
-    );
-    expect(
-      afterItems.any((i) => !i.deleted && i.syncKey == 'cheongsam'),
-      isFalse,
-    );
+    for (final type in [
+      SyncEntityType.wordAiEnrich,
+      SyncEntityType.wordAiMnemonic,
+      SyncEntityType.wordAiSupplement,
+      SyncEntityType.wordAiInfo,
+    ]) {
+      expect(
+        after.items.any(
+          (i) => i.entityType == type && i.deleted && i.syncKey == 'cheongsam',
+        ),
+        isTrue,
+        reason: type,
+      );
+      expect(
+        after.items.any(
+          (i) => i.entityType == type && !i.deleted && i.syncKey == 'cheongsam',
+        ),
+        isFalse,
+        reason: type,
+      );
+    }
     final removed = await target.applyRemoteSyncItems(
-      afterItems.where((i) => i.deleted).toList(),
+      after.items.where((i) => i.deleted).toList(),
       newCursor: 'c2',
       syncSettings: false,
     );
-    expect(removed.deleted, 1);
+    expect(removed.deleted, 2);
     expect(await target.getAiWordInfo('cheongsam'), isNull);
     expect(await target.getAiWordInfo('qipao'), isNotNull);
   });
+
+  test(
+    'legacy combined word_ai_info rows migrate into separate kinds',
+    () async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      final legacy = const AiWordInfo(
+        word: 'legacy',
+        enrich: {
+          'senses': [
+            {'meaning': '旧'},
+          ],
+        },
+        mnemonics: ['旧助记'],
+        supplements: ['旧补充'],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      );
+      await repo.applyRemoteSyncItems(
+        [
+          SyncItemRecord(
+            entityType: SyncEntityType.wordAiInfo,
+            syncKey: 'legacy',
+            clientUpdatedAt: '2026-01-01T00:00:00.000Z',
+            deleted: false,
+            payload: legacy.toJson(),
+          ),
+        ],
+        newCursor: 'c0',
+        syncSettings: false,
+      );
+      final info = await repo.getAiWordInfo('legacy');
+      expect(info!.enrich['senses'], isNotEmpty);
+      expect(info.mnemonics, ['旧助记']);
+      expect(info.supplements, ['旧补充']);
+    },
+  );
+
+  test(
+    'auto attempt timestamps persist per kind and respect cooldown',
+    () async {
+      final repo = LocalFallbackRepository.inMemory();
+      await repo.init();
+      final at = DateTime.now().toUtc().subtract(const Duration(hours: 1));
+      await repo.recordAiAttempt('word', enrich: true, at: at);
+      var info = await repo.getAiWordInfo('word');
+      expect(info, isNotNull);
+      expect(info!.enrichAttemptedWithin(const Duration(hours: 24)), isTrue);
+      expect(info.mnemonicAttemptedWithin(const Duration(hours: 24)), isFalse);
+      // A successful save clears the attempt marker for that kind.
+      await repo.saveAiEnrich('word', {
+        'senses': [
+          {'meaning': '义'},
+        ],
+      });
+      info = await repo.getAiWordInfo('word');
+      expect(info!.enrichAttemptedAt, isEmpty);
+      // Recording a mnemonic attempt keeps the enrich data intact.
+      await repo.recordAiAttempt('word', mnemonic: true, at: at);
+      info = await repo.getAiWordInfo('word');
+      expect(info!.enrich['senses'], isNotEmpty);
+      expect(info.mnemonicAttemptedAt, isNotEmpty);
+    },
+  );
 
   test('AiWordInfo.fromJson defaults and normalizes the key', () {
     final info = AiWordInfo.fromJson({'id': ' Cheongsam '});

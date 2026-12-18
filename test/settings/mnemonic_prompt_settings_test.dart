@@ -192,7 +192,8 @@ void main() {
           meaningZh: '放弃',
         ),
       );
-      expect(result.mnemonic, '【谐音】测试口诀');
+      expect(result, isNotNull);
+      expect(result!.mnemonic, '【谐音】测试口诀');
       final system = systemOf();
       expect(system, contains(kDefaultAiMnemonicPromptPreset.prompt));
       expect(system, contains('只返回一个 JSON 对象'));

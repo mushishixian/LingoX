@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -43,13 +44,15 @@ Future<File> _aiInboxFile(String? dirPath) async {
 /// Appends [info] to the AI inbox. Called by the Android popup engine,
 /// which must not use the kv store or the repository.
 Future<void> appendCaptureAiInbox(
-  AiWordInfo info, {
+  AiWordInfo info,
+  AiInfoKind kind, {
   String? dirPath,
 }) async {
   final file = await _aiInboxFile(dirPath);
   final entries = _readEntries(file)
     ..add({
       ...info.toJson(),
+      'saveKind': kind.name,
       'savedAt': DateTime.now().toUtc().toIso8601String(),
     });
   file.parent.createSync(recursive: true);
@@ -168,6 +171,7 @@ Future<int> importCaptureAiInbox(
   }
 
   var count = 0;
+  final affected = <String>{};
   for (final entry in entries) {
     if (entry is! Map) continue;
     final AiWordInfo info;
@@ -177,24 +181,74 @@ Future<int> importCaptureAiInbox(
       continue; // malformed entry
     }
     if (info.word.isEmpty) continue;
-    final existing = await repo.getAiWordInfo(info.word);
+    final kind = AiInfoKind.fromName(entry['saveKind']?.toString());
+    final kinds = <AiInfoKind>[
+      if (kind != null)
+        kind
+      else ...[
+        if (info.enrich.isNotEmpty) AiInfoKind.enrich,
+        if (info.mnemonics.isNotEmpty || info.mnemonicsManual)
+          AiInfoKind.mnemonic,
+        if (info.supplements.isNotEmpty) AiInfoKind.supplement,
+      ],
+    ];
+    if (kinds.isEmpty) continue;
     final dictEntry = dict?.lookup(info.word)?.entry;
-    final pruned = pruneAiEnrichAgainstEntry(info.enrich, dictEntry);
-    final incomingNewer =
-        existing == null || info.updatedAt.compareTo(existing.updatedAt) >= 0;
-    await repo.saveAiWordInfo(
-      AiWordInfo(
-        word: info.word,
-        enrich: incomingNewer ? pruned : existing.enrich,
-        mnemonics: incomingNewer ? info.mnemonics : existing.mnemonics,
-        mnemonicsManual: incomingNewer
-            ? info.mnemonicsManual
-            : existing.mnemonicsManual,
-        supplements: incomingNewer ? info.supplements : existing.supplements,
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
-      ),
+    final ts = info.updatedAt.isNotEmpty
+        ? info.updatedAt
+        : DateTime.now().toUtc().toIso8601String();
+    var appliedAny = false;
+    for (final k in kinds) {
+      final existingTs = await repo.aiKindUpdatedAt(info.word, k);
+      if (existingTs.isNotEmpty && ts.compareTo(existingTs) < 0) {
+        continue; // an even newer record already exists for this kind
+      }
+      switch (k) {
+        case AiInfoKind.enrich:
+          final pruned = pruneAiEnrichAgainstEntry(info.enrich, dictEntry);
+          if (pruned.isNotEmpty) {
+            await repo.saveAiEnrich(info.word, pruned, updatedAt: ts);
+            appliedAny = true;
+          }
+        case AiInfoKind.mnemonic:
+          final list = [
+            for (final m in info.mnemonics)
+              if (m.trim().isNotEmpty) m.trim(),
+          ];
+          if (list.isNotEmpty || info.mnemonicsManual) {
+            await repo.saveAiMnemonic(
+              info.word,
+              list,
+              manual: info.mnemonicsManual,
+              updatedAt: ts,
+            );
+            appliedAny = true;
+          }
+        case AiInfoKind.supplement:
+          final text = info.supplements.isNotEmpty
+              ? normalizeAiSupplementText(info.supplements.last)
+              : '';
+          if (text.isNotEmpty) {
+            await repo.saveAiSupplement(info.word, text, updatedAt: ts);
+            appliedAny = true;
+          }
+      }
+    }
+    if (appliedAny) {
+      count++;
+      affected.add(info.word);
+    }
+  }
+  for (final word in affected) {
+    final aggregate = await repo.getAiWordInfo(word);
+    if (aggregate == null) continue;
+    final entry = dict?.lookup(word)?.entry;
+    await syncAiInfoAfterSave(
+      repo,
+      aggregate,
+      lemma: entry?.word,
+      addSupplementTag: aggregate.supplements.isNotEmpty,
     );
-    count++;
   }
   return count;
 }

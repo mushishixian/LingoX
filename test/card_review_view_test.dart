@@ -62,7 +62,7 @@ class _FakeAiClient extends AiClient {
   };
 
   @override
-  Future<AiMnemonicResult> generateMnemonic({
+  Future<AiMnemonicResult?> generateMnemonic({
     required AppSettings settings,
     required String word,
     required String meaningZh,
@@ -74,6 +74,40 @@ class _FakeAiClient extends AiClient {
     exampleEn: '',
     exampleZh: '',
   );
+}
+
+/// Fails every AI call (simulates a network/config error) while counting.
+class _FailingAiClient extends _FakeAiClient {
+  int enrichCalls = 0;
+  int mnemonicCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>?> enrichWord({
+    required AppSettings settings,
+    required String word,
+    String? meaningZhHint,
+    Map<String, dynamic> existingContext = const {},
+    List<String> missingCategories = const [],
+    bool exampleMustContainWord = false,
+    void Function(Map<String, dynamic> partial)? onUpdate,
+    AiCancelToken? cancel,
+  }) async {
+    enrichCalls++;
+    return null;
+  }
+
+  @override
+  Future<AiMnemonicResult?> generateMnemonic({
+    required AppSettings settings,
+    required String word,
+    required String meaningZh,
+    List<String> confusables = const [],
+    void Function(AiStreamUpdate update)? onUpdate,
+    AiCancelToken? cancel,
+  }) async {
+    mnemonicCalls++;
+    return null;
+  }
 }
 
 Future<AppController> _controllerWith(
@@ -762,6 +796,35 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets(
+    'failed auto generation is recorded once and not retried on reveal',
+    (tester) async {
+      final ai = _FailingAiClient();
+      final controller = await _controllerWith(
+        [
+          {'front': 'cheongsam', 'back': '旗袍'},
+        ],
+        settings: const AppSettings(
+          aiApiKey: 'test-key',
+          autoAiEnrich: true,
+          autoAiMnemonic: true,
+        ),
+        aiClient: ai,
+      );
+      await _pump(tester, controller);
+      await tester.pumpAndSettle();
+      await _reveal(tester);
+      await tester.pumpAndSettle();
+
+      expect(ai.enrichCalls, 1);
+      expect(ai.mnemonicCalls, 1);
+      final info = await controller.repository.getAiWordInfo('cheongsam');
+      expect(info?.enrichAttemptedAt, isNotEmpty);
+      expect(info?.mnemonicAttemptedAt, isNotEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   group('word popup on card text', () {
     testWidgets('tapping a back word pops its explanation; plus adds it', (

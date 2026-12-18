@@ -75,10 +75,10 @@ class CapturePopup extends StatefulWidget {
   /// must not read the repository (Android): no stored info is shown there.
   final Future<AiWordInfo?> Function(String word)? onLoadAiInfo;
 
-  /// Persists AI info generated here through the host (main engine on
-  /// Windows, the capture AI inbox on Android). Null keeps the popup
+  /// Persists one AI data kind generated here through the host (main engine
+  /// on Windows, the capture AI inbox on Android). Null keeps the popup
   /// session-only.
-  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
+  final Future<void> Function(AiWordInfo info, AiInfoKind kind)? onSaveAiInfo;
 
   /// Null hides 深入查询.
   final void Function(String text)? onOpenInQuery;
@@ -418,7 +418,29 @@ class _CapturePopupState extends State<CapturePopup> {
     try {
       final info = await load(word);
       if (!mounted || id != _requestId || info == null) return;
-      setState(() => _aiInfo = info);
+      final key = normalizeAiWordKey(word);
+      if (normalizeAiWordKey(info.word) != key) return;
+      setState(() {
+        final current = _aiInfo;
+        if (current == null || normalizeAiWordKey(current.word) != key) {
+          _aiInfo = info;
+          return;
+        }
+        // A generation may have finished while the load was in flight:
+        // keep the freshly generated kinds and only fill still-empty kinds.
+        _aiInfo = current.copyWith(
+          enrich: current.enrich.isEmpty ? info.enrich : current.enrich,
+          mnemonics: current.mnemonics.isEmpty
+              ? info.mnemonics
+              : current.mnemonics,
+          mnemonicsManual: current.mnemonics.isEmpty
+              ? info.mnemonicsManual
+              : current.mnemonicsManual,
+          supplements: current.supplements.isEmpty
+              ? info.supplements
+              : current.supplements,
+        );
+      });
     } catch (_) {
       // No stored AI info shown; generating still works.
     }
@@ -447,13 +469,13 @@ class _CapturePopupState extends State<CapturePopup> {
     );
   }
 
-  /// Persists [info] through the host. Returns whether it was saved (also
-  /// true when no saver is wired, i.e. session-only display).
-  Future<bool> _saveAiInfo(AiWordInfo info) async {
+  /// Persists one AI kind of [info] through the host. Returns whether it was
+  /// saved (also true when no saver is wired, i.e. session-only display).
+  Future<bool> _saveAiInfo(AiWordInfo info, AiInfoKind kind) async {
     final save = widget.onSaveAiInfo;
     if (save == null) return true;
     try {
-      await save(info);
+      await save(info, kind);
       return true;
     } catch (e) {
       if (mounted) _toastAi('AI 信息保存失败', '$e');
@@ -516,21 +538,45 @@ class _CapturePopupState extends State<CapturePopup> {
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
-      if (enrich == null || enrich.isEmpty) {
+      if (raw == null) {
+        _toastAi('AI 完善失败', '检查 AI 设置或网络后重试');
+        return;
+      }
+      final enrich = pruneAiEnrichAgainstEntry(raw, entry);
+      if (enrich.isEmpty) {
         _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
         return;
       }
+      final now = DateTime.now().toUtc().toIso8601String();
+      final prev = _aiInfo;
       final info = AiWordInfo(
         word: key,
         enrich: enrich,
-        mnemonics: _aiInfo?.mnemonics ?? const [],
-        mnemonicsManual: _aiInfo?.mnemonicsManual ?? false,
-        supplements: _aiInfo?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        mnemonics: prev?.mnemonics ?? const [],
+        mnemonicsManual: prev?.mnemonicsManual ?? false,
+        supplements: prev?.supplements ?? const [],
+        updatedAt: now,
+        enrichAttemptedAt: '',
+        mnemonicAttemptedAt: prev?.mnemonicAttemptedAt ?? '',
       );
-      setState(() => _aiInfo = info);
-      if (await _saveAiInfo(info) && mounted) {
+      // Save before updating the displayed state: a failed save must not
+      // leave unsaved data on screen (and the next merge would inherit it).
+      if (await _saveAiInfo(info, AiInfoKind.enrich) && mounted) {
+        // Merge with whatever another action (AI助记) saved while the host
+        // call was in flight; kinds are stored separately.
+        final latest = _aiInfo;
+        setState(() {
+          _aiInfo = AiWordInfo(
+            word: key,
+            enrich: enrich,
+            mnemonics: latest?.mnemonics ?? const [],
+            mnemonicsManual: latest?.mnemonicsManual ?? false,
+            supplements: latest?.supplements ?? const [],
+            updatedAt: now,
+            enrichAttemptedAt: '',
+            mnemonicAttemptedAt: latest?.mnemonicAttemptedAt ?? '',
+          );
+        });
         _toastAi('AI 完善已保存');
       }
     } catch (e) {
@@ -552,59 +598,82 @@ class _CapturePopupState extends State<CapturePopup> {
       return;
     }
     final key = normalizeAiWordKey(word);
-    final before = _aiInfo;
-    if (before != null &&
-        normalizeAiWordKey(before.word) == key &&
-        before.mnemonicsManual &&
-        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
-      final ok = await showMnemonicOverwriteConfirm(context);
-      if (!ok || !mounted) return;
-    }
-    final cancel = AiCancelToken();
-    _aiMnemonicCancel?.cancel();
-    _aiMnemonicCancel = cancel;
     setState(() {
       _aiBusyKinds.add('mnemonic');
       _streamingMnemonicByWord.remove(key);
     });
+    AiCancelToken? cancel;
     try {
+      final before = _aiInfo;
+      if (before != null &&
+          normalizeAiWordKey(before.word) == key &&
+          before.mnemonicsManual &&
+          before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+        final ok = await showMnemonicOverwriteConfirm(context);
+        if (!ok || !mounted) return;
+      }
+      cancel = AiCancelToken();
+      _aiMnemonicCancel?.cancel();
+      _aiMnemonicCancel = cancel;
       final result = await widget.aiClient.generateMnemonic(
         settings: widget.settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
         cancel: cancel,
         onUpdate: (update) {
-          if (!mounted || cancel.isCancelled) return;
+          if (!mounted || cancel!.isCancelled) return;
           final text = update.text.trim();
           if (text.isEmpty) return;
           setState(() => _streamingMnemonicByWord[key] = text);
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final mnemonic = result.mnemonic.trim();
-      if (mnemonic.isEmpty) {
-        _toastAi('AI 助记失败', '检查 AI 设置后重试');
+      if (result == null || result.mnemonic.trim().isEmpty) {
+        _toastAi('AI 助记失败', '检查 AI 设置或网络后重试');
         return;
       }
+      final mnemonic = result.mnemonic.trim();
+      final now = DateTime.now().toUtc().toIso8601String();
+      final prev = _aiInfo;
       final info = AiWordInfo(
         word: key,
         enrich: pruneAiEnrichAgainstEntry(
-          _aiInfo?.enrich ?? const {},
+          prev?.enrich ?? const {},
           lookup.entry,
         ),
         mnemonics: [mnemonic],
-        supplements: _aiInfo?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        mnemonicsManual: false,
+        supplements: prev?.supplements ?? const [],
+        updatedAt: now,
+        enrichAttemptedAt: prev?.enrichAttemptedAt ?? '',
+        mnemonicAttemptedAt: '',
       );
-      setState(() => _aiInfo = info);
-      if (await _saveAiInfo(info) && mounted) {
+      if (await _saveAiInfo(info, AiInfoKind.mnemonic) && mounted) {
+        final latest = _aiInfo;
+        setState(() {
+          _aiInfo = AiWordInfo(
+            word: key,
+            enrich: pruneAiEnrichAgainstEntry(
+              latest?.enrich ?? const {},
+              lookup.entry,
+            ),
+            mnemonics: [mnemonic],
+            mnemonicsManual: false,
+            supplements: latest?.supplements ?? const [],
+            updatedAt: now,
+            enrichAttemptedAt: latest?.enrichAttemptedAt ?? '',
+            mnemonicAttemptedAt: '',
+          );
+        });
         _toastAi('AI 助记已保存');
       }
     } catch (e) {
       if (mounted) _toastAi('AI 助记失败', '$e');
     } finally {
       _streamingMnemonicByWord.remove(key);
-      if (identical(_aiMnemonicCancel, cancel)) _aiMnemonicCancel = null;
+      if (cancel != null && identical(_aiMnemonicCancel, cancel)) {
+        _aiMnemonicCancel = null;
+      }
       if (mounted) setState(() => _aiBusyKinds.remove('mnemonic'));
     }
   }
@@ -631,9 +700,11 @@ class _CapturePopupState extends State<CapturePopup> {
       mnemonicsManual: true,
       supplements: info.supplements,
       updatedAt: DateTime.now().toUtc().toIso8601String(),
+      enrichAttemptedAt: info.enrichAttemptedAt,
+      mnemonicAttemptedAt: info.mnemonicAttemptedAt,
     );
-    setState(() => _aiInfo = updated);
-    if (await _saveAiInfo(updated) && mounted) {
+    if (await _saveAiInfo(updated, AiInfoKind.mnemonic) && mounted) {
+      setState(() => _aiInfo = updated);
       _toastAi('助记已保存');
     }
   }

@@ -102,10 +102,10 @@ class CaptureSheetApp extends StatelessWidget {
   final Future<bool> Function(String word)? onWordInCards;
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
 
-  /// Saves AI info to the capture AI inbox for the main app to import.
+  /// Saves one AI kind to the capture AI inbox for the main app to import.
   /// There is no loader: this engine never reads the repository, so stored
   /// AI info from the main app is not shown here.
-  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
+  final Future<void> Function(AiWordInfo info, AiInfoKind kind)? onSaveAiInfo;
 
   @override
   Widget build(BuildContext context) {

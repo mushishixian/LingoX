@@ -452,11 +452,18 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     return dict;
   }
 
-  AiWordInfo? _aiInfoFor(String word) =>
-      _aiInfoByWord[normalizeAiWordKey(word)];
+  /// Canonical AI storage key: the dictionary lemma when the word resolves
+  /// to one (inflected spellings share the lemma's AI data), else the word.
+  String _aiKeyFor(String word, [DictLookup? lookup]) {
+    final l = lookup ?? _dict?.lookup(word);
+    return normalizeAiWordKey(l?.entry.word ?? word);
+  }
+
+  AiWordInfo? _aiInfoFor(String word) => _aiInfoByWord[_aiKeyFor(word)];
 
   AiWordInfo? _displayAiInfoFor(String word) {
-    final key = normalizeAiWordKey(word);
+    final lookup = _dict?.lookup(word);
+    final key = normalizeAiWordKey(lookup?.entry.word ?? word);
     return mergeStreamingAiWordInfo(
       key: key,
       base: _aiInfoByWord[key],
@@ -479,7 +486,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       _stickingKeys.contains('spelling:${word.spelling.trim().toLowerCase()}');
 
   Set<String> _busyKindsFor(String spelling) {
-    final key = normalizeAiWordKey(spelling);
+    final key = _aiKeyFor(spelling);
     return {
       if (_aiBusyEnrichWords.contains(key)) 'enrich',
       if (_aiBusyMnemonicWords.contains(key)) 'mnemonic',
@@ -617,7 +624,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _mode == MaiMemoPracticeMode.zhToEn &&
         _zhMeaning(word.spelling, lookup).isEmpty;
     if (!needsExample && !needsMeaning) return false;
-    final key = normalizeAiWordKey(word.spelling);
+    final key = _aiKeyFor(word.spelling, lookup);
     if (_aiBusyEnrichWords.contains(key)) return true;
     if (_exampleAttempts.contains(key)) return false;
     // Not attempted yet: generation is pending only when AI could run;
@@ -645,7 +652,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         _mode == MaiMemoPracticeMode.zhToEn &&
         _zhMeaning(word.spelling, lookup).isEmpty;
     if (!needsExample && !needsMeaning) return;
-    final key = normalizeAiWordKey(word.spelling);
+    final key = _aiKeyFor(word.spelling, lookup);
+    // Do not consume the one-per-mount attempt while another AI完善 for the
+    // same word is still in flight: that run may not have forced examples.
+    // The next rebuild after it finishes will retry this one.
     if (_exampleAttempts.contains(key) || _aiBusyEnrichWords.contains(key)) {
       return;
     }
@@ -661,7 +671,43 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       lookup,
       silent: true,
       forceExamples: needsExample,
+      auto: true,
     );
+  }
+
+  /// Stamps an automatic attempt both in the repository and in the local
+  /// aggregate so the cooldown also applies within this page session.
+  Future<void> _recordAutoAttempt(
+    String key, {
+    bool enrich = false,
+    bool mnemonic = false,
+  }) async {
+    final at = DateTime.now().toUtc();
+    final ts = at.toIso8601String();
+    try {
+      await widget.controller.repository.recordAiAttempt(
+        key,
+        enrich: enrich,
+        mnemonic: mnemonic,
+        at: at,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    final existing = _aiInfoByWord[key];
+    setState(() {
+      _aiInfoByWord[key] = AiWordInfo(
+        word: key,
+        enrich: existing?.enrich ?? const {},
+        mnemonics: existing?.mnemonics ?? const [],
+        mnemonicsManual: existing?.mnemonicsManual ?? false,
+        supplements: existing?.supplements ?? const [],
+        updatedAt: existing?.updatedAt ?? ts,
+        enrichAttemptedAt: enrich ? ts : (existing?.enrichAttemptedAt ?? ''),
+        mnemonicAttemptedAt: mnemonic
+            ? ts
+            : (existing?.mnemonicAttemptedAt ?? ''),
+      );
+    });
   }
 
   /// Auto-generation on reveal / prefetch (settings-gated, silent): enrich
@@ -674,8 +720,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   Future<void> _maybeAutoGenerateAi(MaiMemoWordEntry word) async {
     final settings = widget.controller.settings;
     if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
+    if (!widget.controller.aiClient.isConfigured(settings)) return;
     if (!mounted) return;
-    final key = normalizeAiWordKey(word.spelling);
     Future<DictLookup?>? lookupFuture;
     Future<DictLookup?> lookupOnce() {
       return lookupFuture ??= () async {
@@ -688,22 +734,29 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       }();
     }
 
+    final lookup = await lookupOnce();
+    if (!mounted) return;
+    final key = normalizeAiWordKey(lookup?.entry.word ?? word.spelling);
     final tasks = <Future<void>>[];
     if (settings.autoAiEnrich) {
       tasks.add(() async {
         final info = _aiInfoByWord[key];
-        if (info == null || info.enrich.isEmpty) {
-          await _runAiEnrich(word.spelling, await lookupOnce(), silent: true);
+        if ((info == null || info.enrich.isEmpty) &&
+            !(info?.enrichAttemptedWithin(kAiAutoAttemptCooldown) ?? false)) {
+          await _runAiEnrich(word.spelling, lookup, silent: true, auto: true);
         }
+        final after = _aiInfoByWord[key];
         if (mounted &&
-            _spellingExample(word.spelling, await lookupOnce()) == null &&
-            !_autoExampleAttempts.contains(key)) {
+            _spellingExample(word.spelling, lookup) == null &&
+            !_autoExampleAttempts.contains(key) &&
+            !(after?.enrichAttemptedWithin(kAiAutoAttemptCooldown) ?? false)) {
           _autoExampleAttempts.add(key);
           await _runAiEnrich(
             word.spelling,
-            await lookupOnce(),
+            lookup,
             silent: true,
             forceExamples: true,
+            auto: true,
           );
         }
       }());
@@ -712,9 +765,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final info = _aiInfoByWord[key];
       final hasMnemonic =
           info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
-      if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
+      if (!hasMnemonic &&
+          !(info?.mnemonicsManual ?? false) &&
+          !(info?.mnemonicAttemptedWithin(kAiAutoAttemptCooldown) ?? false)) {
         tasks.add(() async {
-          await _runAiMnemonic(word.spelling, await lookupOnce(), silent: true);
+          await _runAiMnemonic(word.spelling, lookup, silent: true, auto: true);
         }());
       }
     }
@@ -749,9 +804,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     DictLookup? lookup, {
     bool silent = false,
     bool forceExamples = false,
+    bool auto = false,
     VoidCallback? onProgress,
   }) async {
-    final key = normalizeAiWordKey(word);
+    final key = _aiKeyFor(word, lookup);
     if (_aiBusyEnrichWords.contains(key)) return;
     final entry = lookup?.entry;
     final baseMissing = missingAiEnrichCategories(entry);
@@ -762,6 +818,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           ]
         : baseMissing;
     if (entry != null && missing.isEmpty) {
+      if (auto) {
+        await _recordAutoAttempt(key, enrich: true);
+      }
       if (!silent) _toastAi('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
       return;
     }
@@ -788,15 +847,33 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         cancel: cancel,
         onUpdate: (partial) {
           if (!mounted || cancel.isCancelled) return;
-          final pruned = pruneAiEnrichAgainstEntry(partial, entry);
+          final pruned = pruneAiEnrichAgainstEntry(
+            partial,
+            entry,
+            replaceExamples: forceExamples,
+          );
           if (pruned.isEmpty) return;
           setState(() => _streamingEnrichByWord[key] = pruned);
           onProgress?.call();
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
-      if (enrich == null || enrich.isEmpty) {
+      if (raw == null) {
+        if (auto) {
+          await _recordAutoAttempt(key, enrich: true);
+        }
+        if (!silent) _toastAi('AI 完善失败', '检查 AI 设置或网络后重试');
+        return;
+      }
+      final enrich = pruneAiEnrichAgainstEntry(
+        raw,
+        entry,
+        replaceExamples: forceExamples,
+      );
+      if (enrich.isEmpty) {
+        if (auto) {
+          await _recordAutoAttempt(key, enrich: true);
+        }
         if (!silent) {
           if (entry != null) {
             _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
@@ -806,6 +883,19 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
         return;
       }
+      final now = DateTime.now().toUtc().toIso8601String();
+      try {
+        // New AI完善 replaces the old AI完善 record only.
+        await widget.controller.repository.saveAiEnrich(
+          key,
+          enrich,
+          updatedAt: now,
+        );
+      } catch (e) {
+        if (mounted && !silent) _toastAi('AI 完善失败', '$e');
+        return;
+      }
+      if (!mounted) return;
       final existing = _aiInfoByWord[key];
       final info = AiWordInfo(
         word: key,
@@ -813,32 +903,25 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         mnemonics: existing?.mnemonics ?? const [],
         mnemonicsManual: existing?.mnemonicsManual ?? false,
         supplements: existing?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        updatedAt: now,
+        enrichAttemptedAt: '',
+        mnemonicAttemptedAt: existing?.mnemonicAttemptedAt ?? '',
       );
-      // Publish synchronously before the save awaits, so a concurrently
-      // finishing AI助记 merges over this enrich instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
-      try {
-        await widget.controller.repository.saveAiWordInfo(info);
-      } catch (_) {
-        if (identical(_aiInfoByWord[key], info)) {
-          setState(() {
-            if (existing == null) {
-              _aiInfoByWord.remove(key);
-            } else {
-              _aiInfoByWord[key] = existing;
-            }
-          });
-        }
-        rethrow;
-      }
       widget.controller.notifyCardsChanged();
-      unawaited(syncAiInfoAfterSave(widget.controller.repository, info));
-      if (!mounted) return;
+      unawaited(
+        syncAiInfoAfterSave(
+          widget.controller.repository,
+          info,
+          lemma: lookup?.entry.word,
+        ),
+      );
       if (!silent) _toastAi('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
-      if (!mounted || silent) return;
-      _toastAi('AI 完善失败', '$e');
+      if (auto) {
+        await _recordAutoAttempt(key, enrich: true);
+      }
+      if (mounted && !silent) _toastAi('AI 完善失败', '$e');
     } finally {
       _streamingEnrichByWord.remove(key);
       _aiCancelTokens.remove(cancel);
@@ -856,39 +939,41 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     String word,
     DictLookup? lookup, {
     bool silent = false,
+    bool auto = false,
     VoidCallback? onProgress,
   }) async {
-    final key = normalizeAiWordKey(word);
+    final key = _aiKeyFor(word, lookup);
     if (_aiBusyMnemonicWords.contains(key)) return;
     final settings = widget.controller.settings;
     if (!widget.controller.aiClient.isConfigured(settings)) {
       if (!silent) _toastAi('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final before = _aiInfoByWord[key];
-    if (before != null &&
-        before.mnemonicsManual &&
-        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
-      // Silent (auto) generation never overwrites a manual mnemonic.
-      if (silent) return;
-      final ok = await showMnemonicOverwriteConfirm(context);
-      if (!ok || !mounted) return;
-    }
-    final cancel = AiCancelToken();
-    _aiCancelTokens.add(cancel);
     setState(() {
       _aiBusyMnemonicWords.add(key);
       _streamingMnemonicByWord.remove(key);
     });
     onProgress?.call();
+    AiCancelToken? cancel;
     try {
+      final before = _aiInfoByWord[key];
+      if (before != null &&
+          before.mnemonicsManual &&
+          before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+        // Silent (auto) generation never overwrites a manual mnemonic.
+        if (auto) return;
+        final ok = await showMnemonicOverwriteConfirm(context);
+        if (!ok || !mounted) return;
+      }
+      cancel = AiCancelToken();
+      _aiCancelTokens.add(cancel);
       final result = await widget.controller.aiClient.generateMnemonic(
         settings: settings,
         word: word,
         meaningZh: _firstMeaning(word, lookup),
         cancel: cancel,
         onUpdate: (update) {
-          if (!mounted || cancel.isCancelled) return;
+          if (!mounted || cancel!.isCancelled) return;
           final text = update.text.trim();
           if (text.isEmpty) return;
           setState(() => _streamingMnemonicByWord[key] = text);
@@ -896,55 +981,58 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final mnemonic = result.mnemonic.trim();
-      if (mnemonic.isEmpty) {
-        if (!silent) _toastAi('AI 助记失败', '检查 AI 设置后重试');
+      if (result == null || result.mnemonic.trim().isEmpty) {
+        if (auto) {
+          await _recordAutoAttempt(key, mnemonic: true);
+        }
+        if (!silent) _toastAi('AI 助记失败', '检查 AI 设置或网络后重试');
         return;
       }
+      final mnemonic = result.mnemonic.trim();
+      final now = DateTime.now().toUtc().toIso8601String();
+      try {
+        // New AI助记 replaces the old hook only.
+        await widget.controller.repository.saveAiMnemonic(
+          key,
+          [mnemonic],
+          manual: false,
+          updatedAt: now,
+        );
+      } catch (e) {
+        if (mounted && !silent) _toastAi('AI 助记失败', '$e');
+        return;
+      }
+      if (!mounted) return;
       final existing = _aiInfoByWord[key];
       final info = AiWordInfo(
         word: key,
-        enrich: pruneAiEnrichAgainstEntry(
-          existing?.enrich ?? const {},
-          lookup?.entry,
-        ),
+        enrich: existing?.enrich ?? const {},
         mnemonics: [mnemonic],
+        mnemonicsManual: false,
         supplements: existing?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        updatedAt: now,
+        enrichAttemptedAt: existing?.enrichAttemptedAt ?? '',
+        mnemonicAttemptedAt: '',
       );
-      // Publish synchronously before the save awaits, so a concurrently
-      // finishing AI完善 merges over this mnemonic instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
-      try {
-        await widget.controller.repository.saveAiWordInfo(info);
-      } catch (_) {
-        if (identical(_aiInfoByWord[key], info)) {
-          setState(() {
-            if (existing == null) {
-              _aiInfoByWord.remove(key);
-            } else {
-              _aiInfoByWord[key] = existing;
-            }
-          });
-        }
-        rethrow;
-      }
       widget.controller.notifyCardsChanged();
       unawaited(
         syncAiInfoAfterSave(
           widget.controller.repository,
           info,
           toDictionary: false,
+          lemma: lookup?.entry.word,
         ),
       );
-      if (!mounted) return;
       if (!silent) _toastAi('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
-      if (!mounted || silent) return;
-      _toastAi('AI 助记失败', '$e');
+      if (auto) {
+        await _recordAutoAttempt(key, mnemonic: true);
+      }
+      if (mounted && !silent) _toastAi('AI 助记失败', '$e');
     } finally {
       _streamingMnemonicByWord.remove(key);
-      _aiCancelTokens.remove(cancel);
+      if (cancel != null) _aiCancelTokens.remove(cancel);
       if (mounted) {
         setState(() => _aiBusyMnemonicWords.remove(key));
         onProgress?.call();
@@ -992,28 +1080,45 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     } else {
       next[index] = trimmed;
     }
+    final now = DateTime.now().toUtc().toIso8601String();
     final updated = AiWordInfo(
       word: info.word,
       enrich: info.enrich,
       mnemonics: next,
       mnemonicsManual: true,
       supplements: info.supplements,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      updatedAt: now,
+      enrichAttemptedAt: info.enrichAttemptedAt,
+      mnemonicAttemptedAt: info.mnemonicAttemptedAt,
     );
     try {
-      await widget.controller.repository.saveAiWordInfo(updated);
+      await widget.controller.repository.saveAiMnemonic(
+        info.word,
+        next,
+        manual: true,
+        updatedAt: now,
+      );
     } catch (e) {
       if (mounted) _toastAi('助记保存失败', '$e');
       return;
     }
     if (!mounted) return;
-    setState(() => _aiInfoByWord[info.word] = updated);
+    final latest = _aiInfoByWord[info.word];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            supplements: latest.supplements,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[info.word] = merged);
     widget.controller.notifyCardsChanged();
     unawaited(
       syncAiInfoAfterSave(
         widget.controller.repository,
-        updated,
+        merged,
         toDictionary: false,
+        lemma: _dict?.lookup(word)?.entry.word,
       ),
     );
     _toastAi('助记已保存', '已云同步，其他设备也能看到');
@@ -1057,45 +1162,64 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// block into the matching study card when one exists (and tags it
   /// AI补充）, and refreshes this page so the detail shows it at once.
   Future<void> _addSupplement(MaiMemoWordEntry word, String added) async {
-    final key = normalizeAiWordKey(word.spelling);
+    final lookup = _dict?.lookup(word.spelling);
+    final key = normalizeAiWordKey(lookup?.entry.word ?? word.spelling);
     var existing = _aiInfoByWord[key];
     if (existing == null) {
       try {
-        existing = await widget.controller.repository.getAiWordInfo(
-          word.spelling,
-        );
+        existing = await widget.controller.repository.getAiWordInfo(key);
       } catch (_) {}
       if (!mounted) return;
     }
     final text = normalizeAiSupplementText(added);
     if (text.isEmpty) return;
     final known = existing?.supplements ?? const <String>[];
-    if (known.contains(text)) {
+    if (known.length == 1 && known.first == text) {
       _toastAi('已在补充解释中', '这段内容已经加入过了');
       return;
     }
+    final now = DateTime.now().toUtc().toIso8601String();
     final updated = AiWordInfo(
       word: key,
       enrich: existing?.enrich ?? const {},
       mnemonics: existing?.mnemonics ?? const [],
       mnemonicsManual: existing?.mnemonicsManual ?? false,
-      supplements: [...known, text],
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      supplements: [text],
+      updatedAt: now,
+      enrichAttemptedAt: existing?.enrichAttemptedAt ?? '',
+      mnemonicAttemptedAt: existing?.mnemonicAttemptedAt ?? '',
     );
     try {
-      await widget.controller.repository.saveAiWordInfo(updated);
+      // New AI补充 replaces the old one (per-kind record).
+      await widget.controller.repository.saveAiSupplement(
+        key,
+        text,
+        updatedAt: now,
+      );
     } catch (e) {
       if (mounted) _toastAi('加入补充解释失败', '$e');
       return;
     }
     if (!mounted) return;
-    setState(() => _aiInfoByWord[key] = updated);
+    final latest = _aiInfoByWord[key];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            mnemonics: latest.mnemonics,
+            mnemonicsManual: latest.mnemonicsManual,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+            mnemonicAttemptedAt: latest.mnemonicAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[key] = merged);
     try {
-      final card = await widget.controller.repository.findStudyCardByFront(
-        updated.word,
+      final card = await findStudyCardForAiWord(
+        widget.controller.repository,
+        merged,
+        lemma: lookup?.entry.word,
       );
       if (card != null) {
-        final newBack = appendAiInfoToCardBack(card.back, updated);
+        final newBack = appendAiInfoToCardBack(card.back, merged);
         final tags = card.tags.contains(kAiSupplementTag)
             ? card.tags
             : [...card.tags, kAiSupplementTag];
@@ -1110,13 +1234,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       // only the synced card-back copy is stale.
     }
     widget.controller.notifyCardsChanged();
-    unawaited(
-      syncAiInfoAfterSave(
-        widget.controller.repository,
-        updated,
-        toDictionary: false,
-      ),
-    );
     if (!mounted) return;
     _toastAi('已加入 AI 补充解释', '已云同步，其他设备也能看到');
   }
@@ -1928,54 +2045,61 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (card == null) {
         final dict = _dict ?? await _ensureDict();
         final lookup = dict.lookup(word.spelling);
-        final supplements = _supplementsFor(word.spelling);
-        final baseDraft = lookup != null
-            ? buildWordCardDraft(
-                front: lookup.entry.word,
-                dict: lookup,
-                source: 'maimemo',
-                sourceLabel: kMaiMemoPracticeSourceLabel,
-                tags: [
-                  kMaiMemoPracticeTag,
-                  if (supplements.isNotEmpty) kAiSupplementTag,
-                ],
-              )
-            : _aiInfoDraft(
-                word.spelling,
-                sourceLabel: kMaiMemoPracticeSourceLabel,
-                tags: const [kMaiMemoPracticeTag],
-              );
-        if (baseDraft == null) return null;
-        final WordCardDraft draft;
-        if (lookup == null || supplements.isEmpty) {
-          draft = baseDraft;
-        } else {
-          final block = [
-            'AI 补充解释：',
-            for (final s in supplements) '- $s',
-          ].join('\n');
-          draft = WordCardDraft(
-            front: baseDraft.front,
-            back: baseDraft.back.trim().isEmpty
-                ? block
-                : '${baseDraft.back.trim()}\n\n$block',
-            source: baseDraft.source,
-            sourceLabel: baseDraft.sourceLabel,
-            typingAnswer: baseDraft.typingAnswer,
-            category: baseDraft.category,
-            kind: baseDraft.kind,
-            tags: baseDraft.tags,
-            originApp: baseDraft.originApp,
-            originTitle: baseDraft.originTitle,
-            originUrl: baseDraft.originUrl,
-            originContext: baseDraft.originContext,
-            originalText: baseDraft.originalText,
-            suggestionText: baseDraft.suggestionText,
-          );
+        if (lookup != null) {
+          card = await repo.findStudyCardByFront(lookup.entry.word);
         }
-        await addWordCard(repo, draft);
-        card = await repo.findStudyCardByFront(word.spelling);
-        if (card == null) return null;
+        if (card != null) {
+          // Fall through to the schedule update below with the lemma card.
+        } else {
+          final supplements = _supplementsFor(word.spelling);
+          final baseDraft = lookup != null
+              ? buildWordCardDraft(
+                  front: lookup.entry.word,
+                  dict: lookup,
+                  source: 'maimemo',
+                  sourceLabel: kMaiMemoPracticeSourceLabel,
+                  tags: [
+                    kMaiMemoPracticeTag,
+                    if (supplements.isNotEmpty) kAiSupplementTag,
+                  ],
+                )
+              : _aiInfoDraft(
+                  word.spelling,
+                  sourceLabel: kMaiMemoPracticeSourceLabel,
+                  tags: const [kMaiMemoPracticeTag],
+                );
+          if (baseDraft == null) return null;
+          final WordCardDraft draft;
+          if (lookup == null || supplements.isEmpty) {
+            draft = baseDraft;
+          } else {
+            final block = [
+              'AI 补充解释：',
+              for (final s in supplements) '- $s',
+            ].join('\n');
+            draft = WordCardDraft(
+              front: baseDraft.front,
+              back: baseDraft.back.trim().isEmpty
+                  ? block
+                  : '${baseDraft.back.trim()}\n\n$block',
+              source: baseDraft.source,
+              sourceLabel: baseDraft.sourceLabel,
+              typingAnswer: baseDraft.typingAnswer,
+              category: baseDraft.category,
+              kind: baseDraft.kind,
+              tags: baseDraft.tags,
+              originApp: baseDraft.originApp,
+              originTitle: baseDraft.originTitle,
+              originUrl: baseDraft.originUrl,
+              originContext: baseDraft.originContext,
+              originalText: baseDraft.originalText,
+              suggestionText: baseDraft.suggestionText,
+            );
+          }
+          await addWordCard(repo, draft);
+          card = await repo.findStudyCardByFront(draft.front);
+          if (card == null) return null;
+        }
       }
       final previousSchedule = card.srs;
       final cardRating = CardRating.fromValue(

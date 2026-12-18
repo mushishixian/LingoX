@@ -98,7 +98,7 @@ class CaptureWindowApp extends StatefulWidget {
 
   /// Loads/saves stored AI info via the main engine (see [CapturePopup]).
   final Future<AiWordInfo?> Function(String word)? onLoadAiInfo;
-  final Future<void> Function(AiWordInfo info)? onSaveAiInfo;
+  final Future<void> Function(AiWordInfo info, AiInfoKind kind)? onSaveAiInfo;
 
   /// Saves an AI query record (JSON) in the main engine; returns its id.
   final Future<int?> Function(String recordJson)? onSaveQuery;

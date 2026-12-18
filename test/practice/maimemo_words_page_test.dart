@@ -1300,7 +1300,7 @@ void main() {
 
     // AI完善 generates the categories, badged as AI-sourced.
     await _tapText(tester, 'AI 完善');
-    expect(find.text('AI 生成'), findsWidgets);
+    expect(find.text('AI 生成'), findsNothing);
     expect(find.text('n. 旗袍'), findsOneWidget);
     // Example sentences render token-by-token (hover words), so the whole
     // sentence is not a single Text widget anymore.

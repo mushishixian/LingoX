@@ -16,9 +16,18 @@ abstract final class SyncEntityType {
   /// spelling fallback key), payload {'vocId': syncKey}.
   static const maimemoParked = 'maimemo_parked';
 
-  /// AI-generated word info (AI完善 categories + AI助记 mnemonics);
-  /// syncKey = normalized word, payload = AiWordInfo.toJson().
+  /// Legacy combined AI word info entity (pulled/migrated only; new saves
+  /// are written as the three per-kind entities below).
   static const wordAiInfo = 'word_ai_info';
+
+  /// AI完善: syncKey = normalized word, payload = enrich record.
+  static const wordAiEnrich = 'word_ai_enrich';
+
+  /// AI助记: syncKey = normalized word, payload = mnemonic record.
+  static const wordAiMnemonic = 'word_ai_mnemonic';
+
+  /// AI补充: syncKey = normalized word, payload = supplement record.
+  static const wordAiSupplement = 'word_ai_supplement';
 
   static const ordered = <String>[
     settings,
@@ -33,6 +42,9 @@ abstract final class SyncEntityType {
     grammarProgress,
     maimemoSticking,
     maimemoParked,
+    wordAiEnrich,
+    wordAiMnemonic,
+    wordAiSupplement,
     wordAiInfo,
   ];
 }

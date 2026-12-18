@@ -674,31 +674,45 @@ class _CardReviewViewState extends State<CardReviewView>
     final text = normalizeAiSupplementText(added);
     if (text.isEmpty) return;
     final known = existing?.supplements ?? const <String>[];
-    if (known.contains(text)) {
+    if (known.length == 1 && known.first == text) {
       _toastAiCard('已在补充解释中', '这段内容已经加入过了');
       return;
     }
+    final now = DateTime.now().toUtc().toIso8601String();
     final updated = AiWordInfo(
       word: key,
       enrich: existing?.enrich ?? const {},
       mnemonics: existing?.mnemonics ?? const [],
       mnemonicsManual: existing?.mnemonicsManual ?? false,
-      supplements: [...known, text],
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      supplements: [text],
+      updatedAt: now,
+      enrichAttemptedAt: existing?.enrichAttemptedAt ?? '',
+      mnemonicAttemptedAt: existing?.mnemonicAttemptedAt ?? '',
     );
     _pinnedId = card.id;
     try {
-      await _controller.repository.saveAiWordInfo(updated);
+      // New AI补充 replaces the old one (per-kind record).
+      await _controller.repository.saveAiSupplement(key, text, updatedAt: now);
     } catch (e) {
       if (mounted) _toastAiCard('加入补充解释失败', '$e');
       return;
     }
     if (!mounted) return;
-    setState(() => _aiInfoByWord[key] = updated);
+    final latest = _aiInfoByWord[key];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            mnemonics: latest.mnemonics,
+            mnemonicsManual: latest.mnemonicsManual,
+            mnemonicAttemptedAt: latest.mnemonicAttemptedAt,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[key] = merged);
     try {
       final saved = await _controller.repository.updateStudyCard(
         card.copyWith(
-          back: appendAiInfoToCardBack(card.back, updated),
+          back: appendAiInfoToCardBack(card.back, merged),
           tags: card.tags.contains(kAiSupplementTag)
               ? card.tags
               : [...card.tags, kAiSupplementTag],
@@ -757,6 +771,42 @@ class _CardReviewViewState extends State<CardReviewView>
     return term != null && _englishPhraseRe.hasMatch(term);
   }
 
+  /// Stamps an automatic attempt both in the repository (survives restarts
+  /// and syncs) and in the local aggregate (so the cooldown applies within
+  /// this session too).
+  Future<void> _recordAutoAttempt(
+    String key, {
+    bool enrich = false,
+    bool mnemonic = false,
+  }) async {
+    final at = DateTime.now().toUtc();
+    final ts = at.toIso8601String();
+    try {
+      await _controller.repository.recordAiAttempt(
+        key,
+        enrich: enrich,
+        mnemonic: mnemonic,
+        at: at,
+      );
+    } catch (_) {}
+    if (!mounted) return;
+    final existing = _aiInfoByWord[key];
+    setState(() {
+      _aiInfoByWord[key] = AiWordInfo(
+        word: key,
+        enrich: existing?.enrich ?? const {},
+        mnemonics: existing?.mnemonics ?? const [],
+        mnemonicsManual: existing?.mnemonicsManual ?? false,
+        supplements: existing?.supplements ?? const [],
+        updatedAt: existing?.updatedAt ?? ts,
+        enrichAttemptedAt: enrich ? ts : (existing?.enrichAttemptedAt ?? ''),
+        mnemonicAttemptedAt: mnemonic
+            ? ts
+            : (existing?.mnemonicAttemptedAt ?? ''),
+      );
+    });
+  }
+
   /// Auto-generation on reveal / prefetch (settings-gated, silent): enrich
   /// pure words whose record is still empty, mnemonic word/phrase cards with
   /// no mnemonic yet. Enrich and mnemonic run in parallel; manual mnemonics
@@ -764,6 +814,7 @@ class _CardReviewViewState extends State<CardReviewView>
   Future<void> _maybeAutoGenerateAi(StudyCard card) async {
     final settings = _controller.settings;
     if (!settings.autoAiEnrich && !settings.autoAiMnemonic) return;
+    if (!_controller.aiClient.isConfigured(settings)) return;
     final pure = _pureWordTerm(card);
     final term = pure ?? _phraseTerm(card);
     if (term == null) return;
@@ -772,14 +823,17 @@ class _CardReviewViewState extends State<CardReviewView>
     final tasks = <Future<void>>[];
     if (pure != null &&
         settings.autoAiEnrich &&
-        (info == null || info.enrich.isEmpty)) {
-      tasks.add(_runAiEnrich(card, term, silent: true));
+        (info == null || info.enrich.isEmpty) &&
+        !(info?.enrichAttemptedWithin(kAiAutoAttemptCooldown) ?? false)) {
+      tasks.add(_runAiEnrich(card, term, silent: true, auto: true));
     }
     if (settings.autoAiMnemonic) {
       final hasMnemonic =
           info?.mnemonics.any((m) => m.trim().isNotEmpty) ?? false;
-      if (!hasMnemonic && !(info?.mnemonicsManual ?? false)) {
-        tasks.add(_runAiMnemonic(card, term, silent: true));
+      if (!hasMnemonic &&
+          !(info?.mnemonicsManual ?? false) &&
+          !(info?.mnemonicAttemptedWithin(kAiAutoAttemptCooldown) ?? false)) {
+        tasks.add(_runAiMnemonic(card, term, silent: true, auto: true));
       }
     }
     if (tasks.isNotEmpty) await Future.wait(tasks);
@@ -844,29 +898,36 @@ class _CardReviewViewState extends State<CardReviewView>
     StudyCard card,
     String term, {
     bool silent = false,
+    bool auto = false,
   }) async {
     final key = normalizeAiWordKey(term);
     if (_aiBusyEnrichWords.contains(key)) return;
-    final lookup = await _lookupTerm(term);
-    if (!mounted) return;
-    final entry = lookup?.entry;
-    final missing = missingAiEnrichCategories(entry);
-    if (entry != null && missing.isEmpty) {
-      if (!silent) _toastAiCard('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
-      return;
-    }
     final settings = _controller.settings;
     if (!_controller.aiClient.isConfigured(settings)) {
       if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final cancel = AiCancelToken();
-    _aiCancelTokens.add(cancel);
+    // Mark busy before the first await so a rapid double-tap cannot launch
+    // two requests (and so auto and manual runs cannot overlap).
     setState(() {
       _aiBusyEnrichWords.add(key);
       _streamingEnrichByWord.remove(key);
     });
+    AiCancelToken? cancel;
     try {
+      final lookup = await _lookupTerm(term);
+      if (!mounted) return;
+      final entry = lookup?.entry;
+      final missing = missingAiEnrichCategories(entry);
+      if (entry != null && missing.isEmpty) {
+        if (auto) {
+          await _recordAutoAttempt(key, enrich: true);
+        }
+        if (!silent) _toastAiCard('词典信息已完整', '该词的类别词典都有，无需 AI 完善');
+        return;
+      }
+      cancel = AiCancelToken();
+      _aiCancelTokens.add(cancel);
       final raw = await _controller.aiClient.enrichWord(
         settings: settings,
         word: term,
@@ -875,15 +936,25 @@ class _CardReviewViewState extends State<CardReviewView>
         missingCategories: missing,
         cancel: cancel,
         onUpdate: (partial) {
-          if (!mounted || cancel.isCancelled) return;
+          if (!mounted || cancel!.isCancelled) return;
           final pruned = pruneAiEnrichAgainstEntry(partial, entry);
           if (pruned.isEmpty) return;
           setState(() => _streamingEnrichByWord[key] = pruned);
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
-      if (enrich == null || enrich.isEmpty) {
+      if (raw == null) {
+        if (auto) {
+          await _recordAutoAttempt(key, enrich: true);
+        }
+        if (!silent) _toastAiCard('AI 完善失败', '检查 AI 设置或网络后重试');
+        return;
+      }
+      final enrich = pruneAiEnrichAgainstEntry(raw, entry);
+      if (enrich.isEmpty) {
+        if (auto) {
+          await _recordAutoAttempt(key, enrich: true);
+        }
         if (!silent) {
           if (entry != null) {
             _toastAiCard('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
@@ -893,6 +964,16 @@ class _CardReviewViewState extends State<CardReviewView>
         }
         return;
       }
+      // New AI完善 replaces the old AI完善 record only; AI助记 and AI补充
+      // are stored separately and stay untouched.
+      final now = DateTime.now().toUtc().toIso8601String();
+      try {
+        await _controller.repository.saveAiEnrich(key, enrich, updatedAt: now);
+      } catch (e) {
+        if (mounted && !silent) _toastAiCard('AI 完善失败', '$e');
+        return;
+      }
+      if (!mounted) return;
       final existing = _aiInfoByWord[key];
       final info = AiWordInfo(
         word: key,
@@ -900,34 +981,22 @@ class _CardReviewViewState extends State<CardReviewView>
         mnemonics: existing?.mnemonics ?? const [],
         mnemonicsManual: existing?.mnemonicsManual ?? false,
         supplements: existing?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        updatedAt: now,
+        enrichAttemptedAt: '',
+        mnemonicAttemptedAt: existing?.mnemonicAttemptedAt ?? '',
       );
-      // Publish synchronously before the save awaits, so a concurrently
-      // finishing AI助记 merges over this enrich instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
-      try {
-        await _controller.repository.saveAiWordInfo(info);
-      } catch (_) {
-        if (identical(_aiInfoByWord[key], info)) {
-          setState(() {
-            if (existing == null) {
-              _aiInfoByWord.remove(key);
-            } else {
-              _aiInfoByWord[key] = existing;
-            }
-          });
-        }
-        rethrow;
-      }
       _controller.notifyCardsChanged();
       unawaited(syncAiInfoAfterSave(_controller.repository, info));
-      if (!mounted) return;
       if (!silent) _toastAiCard('AI 完善已保存', '已云同步，其他设备也能看到');
     } catch (e) {
+      if (auto) {
+        await _recordAutoAttempt(key, enrich: true);
+      }
       if (mounted && !silent) _toastAiCard('AI 完善失败', '$e');
     } finally {
       _streamingEnrichByWord.remove(key);
-      _aiCancelTokens.remove(cancel);
+      if (cancel != null) _aiCancelTokens.remove(cancel);
       if (mounted) setState(() => _aiBusyEnrichWords.remove(key));
     }
   }
@@ -939,6 +1008,7 @@ class _CardReviewViewState extends State<CardReviewView>
     StudyCard card,
     String term, {
     bool silent = false,
+    bool auto = false,
   }) async {
     final key = normalizeAiWordKey(term);
     if (_aiBusyMnemonicWords.contains(key)) return;
@@ -947,83 +1017,85 @@ class _CardReviewViewState extends State<CardReviewView>
       if (!silent) _toastAiCard('AI 未配置', '在设置里填写 AI API Key 后可用');
       return;
     }
-    final before = _aiInfoByWord[key];
-    if (before != null &&
-        before.mnemonicsManual &&
-        before.mnemonics.any((m) => m.trim().isNotEmpty)) {
-      // Silent (auto) generation never overwrites a manual mnemonic.
-      if (silent) return;
-      final ok = await showMnemonicOverwriteConfirm(context);
-      if (!ok || !mounted) return;
-    }
-    final lookup = await _lookupTerm(term);
-    if (!mounted) return;
-    final cancel = AiCancelToken();
-    _aiCancelTokens.add(cancel);
     setState(() {
       _aiBusyMnemonicWords.add(key);
       _streamingMnemonicByWord.remove(key);
     });
+    AiCancelToken? cancel;
     try {
+      final before = _aiInfoByWord[key];
+      if (before != null &&
+          before.mnemonicsManual &&
+          before.mnemonics.any((m) => m.trim().isNotEmpty)) {
+        // Silent (auto) generation never overwrites a manual mnemonic.
+        if (auto) return;
+        final ok = await showMnemonicOverwriteConfirm(context);
+        if (!ok || !mounted) return;
+      }
+      final lookup = await _lookupTerm(term);
+      if (!mounted) return;
+      cancel = AiCancelToken();
+      _aiCancelTokens.add(cancel);
       final result = await _controller.aiClient.generateMnemonic(
         settings: settings,
         word: term,
         meaningZh: _meaningHint(card, term, lookup),
         cancel: cancel,
         onUpdate: (update) {
-          if (!mounted || cancel.isCancelled) return;
+          if (!mounted || cancel!.isCancelled) return;
           final text = update.text.trim();
           if (text.isEmpty) return;
           setState(() => _streamingMnemonicByWord[key] = text);
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final mnemonic = result.mnemonic.trim();
-      if (mnemonic.isEmpty) {
-        if (!silent) _toastAiCard('AI 助记失败', '检查 AI 设置后重试');
+      if (result == null || result.mnemonic.trim().isEmpty) {
+        if (auto) {
+          await _recordAutoAttempt(key, mnemonic: true);
+        }
+        if (!silent) _toastAiCard('AI 助记失败', '检查 AI 设置或网络后重试');
         return;
       }
-      // Merge over the latest record (not the pre-generation snapshot), so
-      // a concurrently finishing AI完善 is preserved.
+      final mnemonic = result.mnemonic.trim();
+      final now = DateTime.now().toUtc().toIso8601String();
+      try {
+        // New AI助记 replaces the old hook only.
+        await _controller.repository.saveAiMnemonic(
+          key,
+          [mnemonic],
+          manual: false,
+          updatedAt: now,
+        );
+      } catch (e) {
+        if (mounted && !silent) _toastAiCard('AI 助记失败', '$e');
+        return;
+      }
+      if (!mounted) return;
       final existing = _aiInfoByWord[key];
       final info = AiWordInfo(
         word: key,
-        enrich: pruneAiEnrichAgainstEntry(
-          existing?.enrich ?? const {},
-          lookup?.entry,
-        ),
+        enrich: existing?.enrich ?? const {},
         mnemonics: [mnemonic],
+        mnemonicsManual: false,
         supplements: existing?.supplements ?? const [],
-        updatedAt: DateTime.now().toUtc().toIso8601String(),
+        updatedAt: now,
+        enrichAttemptedAt: existing?.enrichAttemptedAt ?? '',
+        mnemonicAttemptedAt: '',
       );
-      // Publish synchronously before the save awaits, so a concurrently
-      // finishing AI完善 merges over this mnemonic instead of overwriting it.
       setState(() => _aiInfoByWord[key] = info);
-      try {
-        await _controller.repository.saveAiWordInfo(info);
-      } catch (_) {
-        if (identical(_aiInfoByWord[key], info)) {
-          setState(() {
-            if (existing == null) {
-              _aiInfoByWord.remove(key);
-            } else {
-              _aiInfoByWord[key] = existing;
-            }
-          });
-        }
-        rethrow;
-      }
       _controller.notifyCardsChanged();
       unawaited(
         syncAiInfoAfterSave(_controller.repository, info, toDictionary: false),
       );
-      if (!mounted) return;
       if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
     } catch (e) {
+      if (auto) {
+        await _recordAutoAttempt(key, mnemonic: true);
+      }
       if (mounted && !silent) _toastAiCard('AI 助记失败', '$e');
     } finally {
       _streamingMnemonicByWord.remove(key);
-      _aiCancelTokens.remove(cancel);
+      if (cancel != null) _aiCancelTokens.remove(cancel);
       if (mounted) setState(() => _aiBusyMnemonicWords.remove(key));
     }
   }
@@ -1066,25 +1138,41 @@ class _CardReviewViewState extends State<CardReviewView>
     } else {
       next[index] = trimmed;
     }
+    final now = DateTime.now().toUtc().toIso8601String();
     final updated = AiWordInfo(
       word: info.word,
       enrich: info.enrich,
       mnemonics: next,
       mnemonicsManual: true,
       supplements: info.supplements,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      updatedAt: now,
+      enrichAttemptedAt: info.enrichAttemptedAt,
+      mnemonicAttemptedAt: info.mnemonicAttemptedAt,
     );
     try {
-      await _controller.repository.saveAiWordInfo(updated);
+      await _controller.repository.saveAiMnemonic(
+        info.word,
+        next,
+        manual: true,
+        updatedAt: now,
+      );
     } catch (e) {
       if (mounted) _toastAiCard('助记保存失败', '$e');
       return;
     }
     if (!mounted) return;
-    setState(() => _aiInfoByWord[info.word] = updated);
+    final latest = _aiInfoByWord[info.word];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            supplements: latest.supplements,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[info.word] = merged);
     _controller.notifyCardsChanged();
     unawaited(
-      syncAiInfoAfterSave(_controller.repository, updated, toDictionary: false),
+      syncAiInfoAfterSave(_controller.repository, merged, toDictionary: false),
     );
     _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
   }
@@ -1233,9 +1321,8 @@ class _CardReviewViewState extends State<CardReviewView>
       back = cardBackWithoutSupplements(back);
     }
     if (info == null || info.mnemonics.isEmpty) return back;
-    if (_settings.wordDetailHiddenBlocks.contains('mnemonics')) {
-      return back;
-    }
+    // Always strip the synced copy: when visible the structured AI助记 block
+    // renders it, when hidden the block must stay hidden too.
     return cardBackWithoutMnemonics(back);
   }
 

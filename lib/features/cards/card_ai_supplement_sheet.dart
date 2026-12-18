@@ -149,6 +149,9 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
       _streamingText = '';
       _error = null;
       _editing = false;
+      // A selection from a previous answer must not stay armed as the
+      // content for the next "加入划选内容" tap.
+      _selectedText = '';
     });
 
     final reply = await widget.controller.aiClient.askCardSupplement(

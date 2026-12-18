@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
@@ -333,10 +334,10 @@ class CaptureService extends ChangeNotifier {
     return info == null ? null : jsonEncode(info.toJson());
   }
 
-  /// Saves AI info generated in the popup. Repeated saves overwrite only
-  /// the AI-sourced record; the enrich map is pruned against the dictionary
-  /// entry again here in the main engine, so AI data can never overwrite
-  /// categories the dictionary already provides.
+  /// Saves one AI kind generated in the popup. The three AI kinds are stored
+  /// separately, so a stale popup record can never overwrite another kind;
+  /// the enrich map is pruned against the dictionary entry again here in the
+  /// main engine, so AI data can never overwrite dictionary categories.
   Future<void> _saveAiInfoFromPopup(String infoJson) async {
     final decoded = jsonDecode(infoJson) as Map<String, dynamic>;
     final info = AiWordInfo.fromJson(decoded);
@@ -347,9 +348,67 @@ class CaptureService extends ChangeNotifier {
     } catch (_) {
       entry = null;
     }
-    await controller.repository.saveAiWordInfo(
-      info.copyWith(enrich: pruneAiEnrichAgainstEntry(info.enrich, entry)),
-    );
+    final kind = AiInfoKind.fromName(decoded['saveKind']?.toString());
+    final kinds = <AiInfoKind>[
+      if (kind != null)
+        kind
+      else ...[
+        if (info.enrich.isNotEmpty) AiInfoKind.enrich,
+        if (info.mnemonics.isNotEmpty || info.mnemonicsManual)
+          AiInfoKind.mnemonic,
+        if (info.supplements.isNotEmpty) AiInfoKind.supplement,
+      ],
+    ];
+    if (kinds.isEmpty) return;
+    final ts = info.updatedAt.isNotEmpty
+        ? info.updatedAt
+        : DateTime.now().toUtc().toIso8601String();
+    for (final k in kinds) {
+      switch (k) {
+        case AiInfoKind.enrich:
+          final pruned = pruneAiEnrichAgainstEntry(info.enrich, entry);
+          if (pruned.isNotEmpty) {
+            await controller.repository.saveAiEnrich(
+              info.word,
+              pruned,
+              updatedAt: ts,
+            );
+          }
+        case AiInfoKind.mnemonic:
+          final list = [
+            for (final m in info.mnemonics)
+              if (m.trim().isNotEmpty) m.trim(),
+          ];
+          if (list.isNotEmpty || info.mnemonicsManual) {
+            await controller.repository.saveAiMnemonic(
+              info.word,
+              list,
+              manual: info.mnemonicsManual,
+              updatedAt: ts,
+            );
+          }
+        case AiInfoKind.supplement:
+          final text = info.supplements.isNotEmpty
+              ? normalizeAiSupplementText(info.supplements.last)
+              : '';
+          if (text.isNotEmpty) {
+            await controller.repository.saveAiSupplement(
+              info.word,
+              text,
+              updatedAt: ts,
+            );
+          }
+      }
+    }
+    final aggregate = await controller.repository.getAiWordInfo(info.word);
+    if (aggregate != null) {
+      await syncAiInfoAfterSave(
+        controller.repository,
+        aggregate,
+        lemma: entry?.word,
+        addSupplementTag: kinds.contains(AiInfoKind.supplement),
+      );
+    }
     controller.notifyCardsChanged();
   }
 

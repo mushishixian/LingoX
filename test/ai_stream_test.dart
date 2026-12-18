@@ -456,7 +456,8 @@ void main() {
         ),
       );
 
-      expect(result.mnemonic, '【场景联想】记住这个词的画面');
+      expect(result, isNotNull);
+      expect(result!.mnemonic, '【场景联想】记住这个词的画面');
       expect(result.exampleEn, 'This is a test.');
       expect(result.exampleZh, '这是一个测试。');
       expect(updates, isNotEmpty);
@@ -467,6 +468,48 @@ void main() {
       );
       final body = jsonDecode((seen as http.Request).body) as Map;
       expect(body['stream'], true);
+    });
+
+    test('generateMnemonic returns null on request failure (no fake hook)',
+        () async {
+      final client = MockClient(
+        (_) async => http.Response('server error', 500),
+      );
+      final result = await _withMock(
+        client,
+        () => AiClient().generateMnemonic(
+          settings: _settings,
+          word: 'test',
+          meaningZh: '测试',
+        ),
+      );
+      expect(result, isNull);
+    });
+
+    test('generateMnemonic accepts a plain-text reply', () async {
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'role': 'assistant', 'content': '【场景联想】画面助记'},
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        ),
+      );
+      final result = await _withMock(
+        client,
+        () => AiClient().generateMnemonic(
+          settings: _settings,
+          word: 'test',
+          meaningZh: '测试',
+        ),
+      );
+      expect(result, isNotNull);
+      expect(result!.mnemonic, '【场景联想】画面助记');
     });
   });
 }

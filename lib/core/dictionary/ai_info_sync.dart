@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:lingox/core/cards/word_card_draft.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 
@@ -26,7 +27,7 @@ List<DictExample> aiInfoExamples(AiWordInfo info) {
   final raw = info.enrich['examples'];
   if (raw is! List) return const [];
   return [
-    for (final e in raw)
+    for (final e in raw.take(2))
       if (e is Map &&
           (e['en']?.toString().trim().isNotEmpty ?? false) &&
           (e['zh']?.toString().trim().isNotEmpty ?? false))
@@ -93,11 +94,14 @@ String appendAiInfoToCardBack(String back, AiWordInfo info) {
   final rawExamples = info.enrich['examples'];
   if (rawExamples is List) {
     final missing = <String>[];
-    for (final e in rawExamples) {
+    final seenEn = <String>{};
+    for (final e in rawExamples.take(2)) {
       if (e is! Map) continue;
       final en = e['en']?.toString().trim() ?? '';
       final zh = e['zh']?.toString().trim() ?? '';
-      if (en.isEmpty || back.contains(en)) continue;
+      if (en.isEmpty || back.contains(en) || !seenEn.add(en.toLowerCase())) {
+        continue;
+      }
       missing.add(wordCardExampleQuote(en, zh));
     }
     if (missing.isNotEmpty) {
@@ -115,39 +119,44 @@ String appendAiInfoToCardBack(String back, AiWordInfo info) {
     for (final m in info.mnemonics)
       if (m.trim().isNotEmpty) m.trim(),
   ];
+  final atMnemonics = blocks.indexWhere(_isMnemonicsBlock);
   if (mnemonics.isNotEmpty) {
     final block = ['助记：', for (final m in mnemonics) '- $m'].join('\n');
-    final at = blocks.indexWhere(_isMnemonicsBlock);
-    if (at >= 0) {
-      if (blocks[at] != block) {
-        blocks[at] = block;
+    if (atMnemonics >= 0) {
+      if (blocks[atMnemonics] != block) {
+        blocks[atMnemonics] = block;
         changed = true;
       }
     } else {
       blocks.add(block);
       changed = true;
     }
+  } else if (atMnemonics >= 0) {
+    // New AI助记 (or a manual delete) overwrote/removed the old hook:
+    // drop the stale synced block instead of leaving it in the back.
+    blocks.removeAt(atMnemonics);
+    changed = true;
   }
 
   final supplements = [
     for (final s in info.supplements)
       if (s.trim().isNotEmpty) normalizeAiSupplementText(s),
   ];
+  final atSupplement = blocks.indexWhere(_isSupplementBlock);
   if (supplements.isNotEmpty) {
-    final block = [
-      'AI 补充解释：',
-      for (final s in supplements) '- $s',
-    ].join('\n');
-    final at = blocks.indexWhere(_isSupplementBlock);
-    if (at >= 0) {
-      if (blocks[at] != block) {
-        blocks[at] = block;
+    final block = ['AI 补充解释：', for (final s in supplements) '- $s'].join('\n');
+    if (atSupplement >= 0) {
+      if (blocks[atSupplement] != block) {
+        blocks[atSupplement] = block;
         changed = true;
       }
     } else {
       blocks.add(block);
       changed = true;
     }
+  } else if (atSupplement >= 0) {
+    blocks.removeAt(atSupplement);
+    changed = true;
   }
 
   return changed ? blocks.join('\n\n') : back;
@@ -194,18 +203,60 @@ String cardBackWithoutSupplements(String back) {
   return kept.join('\n\n').trim();
 }
 
+/// Finds the study card a word's AI info belongs to: exact front, the
+/// phrase-card `短语：…` front, or (when [lemma] is given) the dictionary
+/// lemma front for inflected spellings.
+Future<StudyCard?> findStudyCardForAiWord(
+  LingoRepository repo,
+  AiWordInfo info, {
+  String? lemma,
+}) async {
+  final word = info.word.trim();
+  if (word.isEmpty) return null;
+  final candidates = <String>[
+    word,
+    if (!word.startsWith('短语：') && !word.startsWith('短语:')) '短语：$word',
+    if (word.startsWith('短语：')) word.substring(3).trim(),
+    if (word.startsWith('短语:')) word.substring(3).trim(),
+    if (lemma != null && lemma.trim().isNotEmpty) lemma.trim(),
+    if (lemma != null &&
+        lemma.trim().isNotEmpty &&
+        !lemma.trim().startsWith('短语：'))
+      '短语：${lemma.trim()}',
+  ];
+  for (final c in candidates) {
+    if (c.isEmpty) continue;
+    final card = await repo.findStudyCardByFront(c);
+    if (card != null) return card;
+  }
+  return null;
+}
+
 /// Copies [info] into the matching study card's back. Returns whether
-/// the card changed.
+/// the card changed. Re-reads the card right before updating so a stale
+/// snapshot (e.g. startup repair racing a user edit) cannot overwrite other
+/// card fields.
 Future<bool> syncAiInfoToCard(
   LingoRepository repo,
   AiWordInfo info, {
   StudyCard? card,
+  String? lemma,
+  bool addSupplementTag = false,
 }) async {
-  final target = card ?? await repo.findStudyCardByFront(info.word);
-  if (target == null) return false;
+  final seed = card ?? await findStudyCardForAiWord(repo, info, lemma: lemma);
+  if (seed == null) return false;
+  final target = await repo.findStudyCardByFront(seed.front) ?? seed;
   final newBack = appendAiInfoToCardBack(target.back, info);
-  if (newBack == target.back) return false;
-  await repo.updateStudyCard(target.copyWith(back: newBack));
+  final tags =
+      addSupplementTag &&
+          info.supplements.isNotEmpty &&
+          !target.tags.contains(kAiSupplementTag)
+      ? [...target.tags, kAiSupplementTag]
+      : target.tags;
+  if (newBack == target.back && tags.length == target.tags.length) {
+    return false;
+  }
+  await repo.updateStudyCard(target.copyWith(back: newBack, tags: tags));
   return true;
 }
 
@@ -220,10 +271,17 @@ Future<void> syncAiInfoAfterSave(
   AiWordInfo info, {
   DictExampleStore? store,
   bool toDictionary = true,
+  String? lemma,
+  bool addSupplementTag = false,
 }) async {
   try {
     if (toDictionary) await syncAiInfoToDictionary(info, store: store);
-    await syncAiInfoToCard(repo, info);
+    await syncAiInfoToCard(
+      repo,
+      info,
+      lemma: lemma,
+      addSupplementTag: addSupplementTag,
+    );
   } catch (e) {
     debugPrint('[aiinfo] sync after save failed for ${info.word}: $e');
   }
@@ -255,23 +313,10 @@ Future<({int dictionaryWords, int cardsUpdated})> repairAiInfo(
     await s.addMany(byWord);
   }
 
-  // Bulk front-key map (first card wins, like findStudyCardByFront) so
-  // the repair is one pass over the cards, not one scan per record.
-  final cardsByFront = <String, StudyCard>{};
-  for (final card in await repo.listStudyCards()) {
-    cardsByFront.putIfAbsent(studyCardFrontKey(card.front), () => card);
-  }
-
   var updated = 0;
   for (final info in infos) {
-    final key = studyCardFrontKey(info.word);
-    final card = cardsByFront[key];
-    if (card == null) continue;
-    if (await syncAiInfoToCard(repo, info, card: card)) {
+    if (await syncAiInfoToCard(repo, info)) {
       updated++;
-      cardsByFront[key] = card.copyWith(
-        back: appendAiInfoToCardBack(card.back, info),
-      );
     }
   }
   return (dictionaryWords: byWord.length, cardsUpdated: updated);

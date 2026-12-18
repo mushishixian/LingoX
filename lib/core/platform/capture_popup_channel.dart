@@ -140,12 +140,13 @@ abstract final class CapturePopupChannel {
     }
   }
 
-  /// Saves AI info generated in the popup ([info]) via the main engine;
-  /// throws a [PlatformException] if it failed, like [saveCard].
-  static Future<void> saveAiInfo(AiWordInfo info) async {
+  /// Saves one AI kind generated in the popup ([info]) via the main engine;
+  /// throws a [PlatformException] if it failed, like [saveCard]. [kind] is
+  /// encoded inside the relayed JSON (native forwards the string unchanged).
+  static Future<void> saveAiInfo(AiWordInfo info, AiInfoKind kind) async {
     if (!isSupported) return;
     await _channel.invokeMethod<void>('saveAiInfo', {
-      'info': jsonEncode(info.toJson()),
+      'info': jsonEncode({...info.toJson(), 'saveKind': kind.name}),
     });
   }
 
