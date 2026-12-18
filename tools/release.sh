@@ -49,6 +49,7 @@ INSTALLER_SCRIPT='windows\installer\lingox.iss'
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15)
 PAGE_DIR="$ROOT/tools/download_page"                       # source of the download page
 PAGE_FILES=(index.html lingox_logo.png)
+EXT_DIR="$ROOT/browser_extension"                          # Chrome/Edge extension source
 CHANGELOG_FILE="$ROOT/docs/changelog.json"                # version history (bundled in the app)
 
 # --- helpers -----------------------------------------------------------------
@@ -174,6 +175,131 @@ check_page_public() {
   log "served download page matches local (sha256 ${served:0:12})"
 }
 
+# Sign dist/latest.json and verify against PUBKEY_B64.
+sign_and_verify_manifest() {
+  log "signing latest.json"
+  openssl pkeyutl -sign -inkey "$SIGN_PEM" -rawin -in "$DIST/latest.json" | base64 -w0 > "$DIST/latest.json.sig"
+
+  local self_tmp raw_pub
+  self_tmp="$(mktemp -d)"
+  openssl pkey -in "$SIGN_PEM" -pubout -out "$self_tmp/pub.pem" 2>/dev/null
+  raw_pub="$(openssl pkey -pubin -in "$self_tmp/pub.pem" -outform DER | tail -c 32 | base64 -w0)"
+  [[ "$raw_pub" == "$PUBKEY_B64" ]] || die "signing key does not match the public key embedded in the app"
+  base64 -d "$DIST/latest.json.sig" > "$self_tmp/sig.bin"
+  openssl pkeyutl -verify -pubin -inkey "$self_tmp/pub.pem" -rawin -in "$DIST/latest.json" \
+    -sigfile "$self_tmp/sig.bin" >/dev/null 2>&1 || die "latest.json signature does not verify"
+  rm -rf "$self_tmp"
+  log "signature verified against the embedded public key"
+}
+
+# Prune remote artifacts, keeping the newest $KEEP_PER_TYPE per type.
+prune_remote_artifacts() {
+  log "pruning to the newest $KEEP_PER_TYPE per artifact type"
+  ssh "${SSH_OPTS[@]}" "$SERVER" bash -s -- "$REMOTE_DIR" "$KEEP_PER_TYPE" <<'REMOTE'
+dir="$1"; keep="$2"
+cd "$dir" || exit 1
+for pat in 'LingoX-*.apk' 'LingoX-*-setup.exe'; do
+  # Names look like LingoX-<version>+<build>[-setup].<ext>; sort on the build number.
+  ls -1 -- $pat 2>/dev/null | sort -t+ -k2,2n | head -n -"$keep" | while read -r old; do
+    rm -f -- "$old" && echo "removed $old"
+  done
+done
+ls -1t -- LingoX-Extension-*.zip 2>/dev/null | tail -n +"$((keep + 1))" | while read -r old; do
+  rm -f -- "$old" && echo "removed $old"
+done
+REMOTE
+}
+
+EXT_CHANGED=0
+EXT_NAME=""
+EXT_JSON=""
+
+# Check browser_extension/ against remote latest.json; only zip when changed.
+prepare_extension() {
+  local remote_json="$1"
+  EXT_CHANGED=0
+  EXT_NAME=""
+  EXT_JSON=""
+  [[ -f "$EXT_DIR/manifest.json" ]] || return 0
+  mkdir -p "$DIST"
+  local out
+  out="$(python3 - "$EXT_DIR" "$DIST" "$PUBLIC_BASE" "$remote_json" <<'PY'
+import hashlib, json, os, sys, zipfile
+from pathlib import Path
+
+ext_dir = Path(sys.argv[1])
+dist_dir = Path(sys.argv[2])
+public_base = sys.argv[3]
+remote_raw = sys.argv[4]
+
+manifest = json.loads((ext_dir / "manifest.json").read_text(encoding="utf-8"))
+ext_ver = str(manifest.get("version") or "0.1.0")
+
+files = []
+for p in sorted(ext_dir.rglob("*")):
+    if not p.is_file():
+        continue
+    rel = p.relative_to(ext_dir).as_posix()
+    if any(part.startswith(".") for part in rel.split("/")) or rel.endswith(".zip"):
+        continue
+    files.append((rel, p))
+
+h = hashlib.sha256()
+for rel, p in files:
+    h.update(rel.encode("utf-8"))
+    h.update(b"\0")
+    h.update(p.read_bytes())
+content_hash = h.hexdigest()
+
+remote_ext = None
+if remote_raw.strip():
+    try:
+        remote_ext = json.loads(remote_raw).get("extension")
+    except Exception:
+        remote_ext = None
+
+if (
+    isinstance(remote_ext, dict)
+    and remote_ext.get("contentHash") == content_hash
+    and str(remote_ext.get("url", "")).startswith("https://")
+):
+    print("0")
+    print("")
+    print(json.dumps(remote_ext, ensure_ascii=False))
+    sys.exit(0)
+
+zip_name = f"LingoX-Extension-{ext_ver}-{content_hash[:8]}.zip"
+zip_path = dist_dir / zip_name
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    for rel, p in files:
+        zi = zipfile.ZipInfo(f"lingox-extension/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
+        zi.external_attr = (0o100644 & 0xFFFF) << 16
+        zf.writestr(zi, p.read_bytes())
+
+data = zip_path.read_bytes()
+zip_sha = hashlib.sha256(data).hexdigest()
+ext_obj = {
+    "version": ext_ver,
+    "url": f"{public_base}/{zip_name}",
+    "sha256": zip_sha,
+    "size": len(data),
+    "contentHash": content_hash,
+}
+print("1")
+print(zip_name)
+print(json.dumps(ext_obj, ensure_ascii=False))
+PY
+)"
+  EXT_CHANGED="$(sed -n '1p' <<<"$out")"
+  EXT_NAME="$(sed -n '2p' <<<"$out")"
+  EXT_JSON="$(sed -n '3p' <<<"$out")"
+  if [[ "$EXT_CHANGED" == "1" ]]; then
+    log "packaged browser extension: dist/$EXT_NAME ($(size_of "$DIST/$EXT_NAME") bytes)"
+  else
+    log "browser_extension unchanged, reusing existing archive"
+  fi
+}
+
 # --page-only: publish just the download page, no build and no version bump.
 page_only() {
   log "page-only: $PAGE_DIR -> $SERVER:$REMOTE_DIR$([[ $DRY_RUN == 1 ]] && echo ' (dry run)')"
@@ -186,6 +312,55 @@ page_only() {
     check_page_public
     echo "[release] download page published to $PUBLIC_BASE/"
   fi
+  exit 0
+}
+
+# --extension-only: package & publish browser_extension.zip + download page without bumping app build.
+extension_only() {
+  log "extension-only: $EXT_DIR -> $SERVER:$REMOTE_DIR$([[ $DRY_RUN == 1 ]] && echo ' (dry run)')"
+  [[ -f "$SIGN_PEM" ]] || die "missing update signing key: $SIGN_PEM"
+  [[ -f "$EXT_DIR/manifest.json" ]] || die "missing browser extension manifest: $EXT_DIR/manifest.json"
+  check_page_files
+  ssh "${SSH_OPTS[@]}" "$SERVER" true || die "ssh to $SERVER failed (BatchMode, key login)"
+  local remote_json
+  remote_json="$(ssh "${SSH_OPTS[@]}" "$SERVER" "cat '$REMOTE_DIR/latest.json' 2>/dev/null || true")"
+  [[ -n "$remote_json" ]] || die "server has no latest.json yet; run a full release first"
+
+  prepare_extension "$remote_json"
+  if [[ $EXT_CHANGED == 1 ]]; then
+    python3 - "$DIST/latest.json" "$remote_json" "$EXT_JSON" <<'PY'
+import json, sys
+doc = json.loads(sys.argv[2])
+doc["extension"] = json.loads(sys.argv[3])
+with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+    sign_and_verify_manifest
+  fi
+
+  if [[ $DRY_RUN == 1 ]]; then
+    log "dry run: skipping upload"
+    exit 0
+  fi
+
+  if [[ $EXT_CHANGED == 1 ]]; then
+    rsync -av -e "ssh -o BatchMode=yes" "$DIST/$EXT_NAME" "$SERVER:$REMOTE_DIR/"
+    scp "${SSH_OPTS[@]}" "$DIST/latest.json.sig" "$SERVER:$REMOTE_DIR/latest.json.sig"
+    scp "${SSH_OPTS[@]}" "$DIST/latest.json" "$SERVER:$REMOTE_DIR/latest.json.tmp"
+    ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/latest.json.tmp' '$REMOTE_DIR/latest.json'"
+    prune_remote_artifacts
+  fi
+  upload_page
+
+  log "checking public URLs"
+  check_url "$PUBLIC_BASE/latest.json"
+  check_url "$PUBLIC_BASE/latest.json.sig"
+  if [[ $EXT_CHANGED == 1 ]]; then
+    check_url "$PUBLIC_BASE/$EXT_NAME" "$(size_of "$DIST/$EXT_NAME")"
+  fi
+  check_page_public
+  echo "[release] extension & download page published to $PUBLIC_BASE/"
   exit 0
 }
 
@@ -218,17 +393,19 @@ SKIP_ANDROID=0
 NO_COMMIT=0
 NO_RESTART=0
 PAGE_ONLY=0
+EXTENSION_ONLY=0
 INLINE_NOTES=""
 POSITIONAL=()
 while [[ $# -gt 0 ]]; do
   arg="$1"
   case "$arg" in
-    --dry-run)       DRY_RUN=1 ;;
-    --skip-windows)  SKIP_WINDOWS=1 ;;
-    --skip-android)  SKIP_ANDROID=1 ;;
-    --no-commit)     NO_COMMIT=1 ;;
-    --no-restart)    NO_RESTART=1 ;;
-    --page-only)     PAGE_ONLY=1 ;;
+    --dry-run)        DRY_RUN=1 ;;
+    --skip-windows)   SKIP_WINDOWS=1 ;;
+    --skip-android)   SKIP_ANDROID=1 ;;
+    --no-commit)      NO_COMMIT=1 ;;
+    --no-restart)     NO_RESTART=1 ;;
+    --page-only)      PAGE_ONLY=1 ;;
+    --extension-only) EXTENSION_ONLY=1 ;;
     -m|--notes)
       shift
       [[ $# -gt 0 ]] || die "$arg requires a text argument"
@@ -243,6 +420,10 @@ done
 if [[ $PAGE_ONLY == 1 ]]; then
   [[ ${#POSITIONAL[@]} -eq 0 ]] || die "--page-only takes no version or notes file"
   page_only
+fi
+if [[ $EXTENSION_ONLY == 1 ]]; then
+  [[ ${#POSITIONAL[@]} -eq 0 ]] || die "--extension-only takes no version or notes file"
+  extension_only
 fi
 [[ ${#POSITIONAL[@]} -le 2 ]] || die "usage: tools/release.sh [version] [notes-file] [-m \"notes\"] [--dry-run] [--skip-windows] [--skip-android] [--no-commit] [--no-restart] | tools/release.sh --page-only [--dry-run]"
 VERSION=""
@@ -423,10 +604,12 @@ fi
 
 # --- 5. latest.json + signature ---------------------------------------------
 log "writing dist/latest.json"
+prepare_extension "${REMOTE_JSON:-}"
 export LX_VERSION="$VERSION" LX_BUILD="$BUILD" LX_NOTES_FILE="$NOTES_FILE"
 export LX_PUBLISHED="$(TZ=Asia/Shanghai date +%Y-%m-%dT%H:%M:%S%:z)"
 export LX_MIN_BUILD="${MIN_SUPPORTED_BUILD:-}"
 export LX_BASE="$PUBLIC_BASE"
+export LX_EXT_JSON="$EXT_JSON"
 export LX_APK="" LX_APK_SHA="" LX_APK_SIZE=""
 export LX_EXE="" LX_EXE_SHA="" LX_EXE_SIZE=""
 if [[ $SKIP_ANDROID == 0 ]]; then
@@ -455,25 +638,14 @@ if env["LX_APK"]:
     doc["android"] = {"url": f"{base}/{env['LX_APK']}", "sha256": env["LX_APK_SHA"], "size": int(env["LX_APK_SIZE"])}
 if env["LX_EXE"]:
     doc["windows"] = {"url": f"{base}/{env['LX_EXE']}", "sha256": env["LX_EXE_SHA"], "size": int(env["LX_EXE_SIZE"])}
+if env.get("LX_EXT_JSON"):
+    doc["extension"] = json.loads(env["LX_EXT_JSON"])
 with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
     json.dump(doc, f, ensure_ascii=False, indent=2)
     f.write("\n")
 PY
 
-# Sign the exact bytes of latest.json (Ed25519, raw message), base64 on one line.
-log "signing latest.json"
-openssl pkeyutl -sign -inkey "$SIGN_PEM" -rawin -in "$DIST/latest.json" | base64 -w0 > "$DIST/latest.json.sig"
-
-# Self-check: the key must match the one embedded in the app, and the signature must verify.
-SELF_TMP="$(mktemp -d)"
-openssl pkey -in "$SIGN_PEM" -pubout -out "$SELF_TMP/pub.pem" 2>/dev/null
-RAW_PUB="$(openssl pkey -pubin -in "$SELF_TMP/pub.pem" -outform DER | tail -c 32 | base64 -w0)"
-[[ "$RAW_PUB" == "$PUBKEY_B64" ]] || die "signing key does not match the public key embedded in the app"
-base64 -d "$DIST/latest.json.sig" > "$SELF_TMP/sig.bin"
-openssl pkeyutl -verify -pubin -inkey "$SELF_TMP/pub.pem" -rawin -in "$DIST/latest.json" \
-  -sigfile "$SELF_TMP/sig.bin" >/dev/null 2>&1 || die "latest.json signature does not verify"
-rm -rf "$SELF_TMP"
-log "signature verified against the embedded public key"
+sign_and_verify_manifest
 
 # --- 6. upload ---------------------------------------------------------------
 if [[ $DRY_RUN == 1 ]]; then
@@ -483,6 +655,7 @@ else
   ARTIFACTS=()
   [[ $SKIP_ANDROID == 0 ]] && ARTIFACTS+=("$DIST/$APK_NAME")
   [[ $SKIP_WINDOWS == 0 ]] && ARTIFACTS+=("$DIST/$SETUP_NAME")
+  [[ $EXT_CHANGED == 1 ]] && ARTIFACTS+=("$DIST/$EXT_NAME")
   # Installers first, then the signature, then the changelog, then latest.json last
   # (each via temp name + mv), so a new latest.json never points at a missing file.
   rsync -av -e "ssh -o BatchMode=yes" "${ARTIFACTS[@]}" "$SERVER:$REMOTE_DIR/"
@@ -493,18 +666,7 @@ else
   ssh "${SSH_OPTS[@]}" "$SERVER" "mv -f '$REMOTE_DIR/latest.json.tmp' '$REMOTE_DIR/latest.json'"
   upload_page
 
-  # Prune: keep the newest $KEEP_PER_TYPE of each artifact type, by build number.
-  log "pruning to the newest $KEEP_PER_TYPE per artifact type"
-  ssh "${SSH_OPTS[@]}" "$SERVER" bash -s -- "$REMOTE_DIR" "$KEEP_PER_TYPE" <<'REMOTE'
-dir="$1"; keep="$2"
-cd "$dir" || exit 1
-for pat in 'LingoX-*.apk' 'LingoX-*-setup.exe'; do
-  # Names look like LingoX-<version>+<build>[-setup].<ext>; sort on the build number.
-  ls -1 -- $pat 2>/dev/null | sort -t+ -k2,2n | head -n -"$keep" | while read -r old; do
-    rm -f -- "$old" && echo "removed $old"
-  done
-done
-REMOTE
+  prune_remote_artifacts
 
   # Public check: HTTP 200 and sizes for every file, and the served latest.json matches.
   log "checking public URLs"
@@ -512,6 +674,7 @@ REMOTE
   check_url "$PUBLIC_BASE/latest.json.sig"
   [[ $SKIP_ANDROID == 0 ]] && check_url "$PUBLIC_BASE/$APK_NAME" "$(size_of "$DIST/$APK_NAME")"
   [[ $SKIP_WINDOWS == 0 ]] && check_url "$PUBLIC_BASE/$SETUP_NAME" "$(size_of "$DIST/$SETUP_NAME")"
+  [[ $EXT_CHANGED == 1 ]] && check_url "$PUBLIC_BASE/$EXT_NAME" "$(size_of "$DIST/$EXT_NAME")"
   SERVED_SHA="$(curl -fsS "$PUBLIC_BASE/latest.json" | sha256sum | cut -d' ' -f1)"
   [[ "$SERVED_SHA" == "$(sha256_of "$DIST/latest.json")" ]] || die "served latest.json differs from the local copy"
   log "served latest.json matches local (sha256 ${SERVED_SHA:0:12})"
@@ -546,6 +709,11 @@ echo
 echo "=== LingoX ${TAG} release summary$([[ $DRY_RUN == 1 ]] && echo ' (DRY RUN, nothing uploaded)') ==="
 [[ $SKIP_ANDROID == 0 ]] && echo "  android  dist/$APK_NAME  $(size_of "$DIST/$APK_NAME") bytes  sha256 $(sha256_of "$DIST/$APK_NAME" | cut -c1-12)"
 [[ $SKIP_WINDOWS == 0 ]] && echo "  windows  dist/$SETUP_NAME  $(size_of "$DIST/$SETUP_NAME") bytes  sha256 $(sha256_of "$DIST/$SETUP_NAME" | cut -c1-12)"
+if [[ $EXT_CHANGED == 1 ]]; then
+  echo "  ext      dist/$EXT_NAME  $(size_of "$DIST/$EXT_NAME") bytes  sha256 $(sha256_of "$DIST/$EXT_NAME" | cut -c1-12) (new)"
+elif [[ -n "$EXT_JSON" ]]; then
+  echo "  ext      reused unchanged archive"
+fi
 echo "  manifest dist/latest.json  sha256 $(sha256_of "$DIST/latest.json" | cut -c1-12)  signature dist/latest.json.sig (verified)"
 echo "  changelog dist/changelog.json  (docs/changelog.json, ${TAG} entry)"
 if [[ $DRY_RUN == 1 ]]; then

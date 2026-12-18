@@ -19,7 +19,7 @@ h1{font-size:26px;line-height:1.2;margin:0}
 .version{margin:28px 0 14px;font-size:18px;font-weight:600}
 .meta{color:var(--muted);font-size:14px;margin:0}
 .cards{display:grid;gap:14px;grid-template-columns:1fr}
-@media (min-width:640px){.cards{grid-template-columns:1fr 1fr}}
+@media (min-width:640px){.cards{grid-template-columns:1fr 1fr}.card.full{grid-column:1/-1}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px}
 .card.primary{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
 .card h2{font-size:18px;margin:0}
@@ -73,6 +73,10 @@ details p{margin:8px 0 0;color:var(--muted);font-size:15px}
     <summary>Windows 安装提示</summary>
     <p>安装到当前用户目录，无需管理员权限；之后应用会自动检查更新</p>
   </details>
+  <details>
+    <summary>浏览器扩展安装提示（Chrome / Edge）</summary>
+    <p>下载并解压 .zip 后，打开 <code>chrome://extensions</code>（或 <code>edge://extensions</code>），开启右上角「开发者模式」，点击「加载已解压的扩展程序」选择解压后的 <code>lingox-extension</code> 文件夹即可。需配合 LingoX 桌面端使用。</p>
+  </details>
 </main>
 <script>
 (function () {
@@ -83,7 +87,17 @@ details p{margin:8px 0 0;color:var(--muted);font-size:15px}
   var WINDOWS = /Windows/i.test(UA);
   var primary = ANDROID ? 'android' : (WINDOWS ? 'windows' : null);
   var order = WINDOWS && !ANDROID ? ['windows', 'android'] : ['android', 'windows'];
-  var TITLES = { android: 'Android 安装包 (.apk)', windows: 'Windows 安装程序 (.exe)' };
+  var TITLES = {
+    android: 'Android 安装包 (.apk)',
+    windows: 'Windows 安装程序 (.exe)',
+    extension: '浏览器扩展 (.zip)'
+  };
+
+  function fmtSize(bytes) {
+    if (!(bytes > 0)) return '大小未知';
+    if (bytes < MB) return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    return (bytes / MB).toFixed(1) + ' MB';
+  }
 
   function $(id) { return document.getElementById(id); }
 
@@ -149,7 +163,9 @@ details p{margin:8px 0 0;color:var(--muted);font-size:15px}
       c.appendChild(off);
       return c;
     }
-    c.appendChild(el('p', 'meta', info.size > 0 ? (info.size / MB).toFixed(1) + ' MB' : '大小未知'));
+    var metaText = fmtSize(info.size);
+    if (kind === 'extension' && info.version) metaText = 'v' + info.version + ' · ' + metaText;
+    c.appendChild(el('p', 'meta', metaText));
     var a = el('a', 'btn', '下载');
     a.href = info.url;
     a.setAttribute('download', '');
@@ -174,6 +190,11 @@ details p{margin:8px 0 0;color:var(--muted);font-size:15px}
       if (k === primary) c.classList.add('primary');
       box.appendChild(c);
     });
+    if (d.extension && /^https:\/\//.test(d.extension.url || '')) {
+      var extCard = card('extension', d.extension);
+      extCard.classList.add('full');
+      box.appendChild(extCard);
+    }
     $('notes').innerHTML = notesHtml(d.notes) || '<p class="meta">暂无说明</p>';
     $('status').hidden = true;
     $('err').hidden = true;

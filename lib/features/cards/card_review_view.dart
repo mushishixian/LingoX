@@ -33,6 +33,9 @@ import 'package:lingox/features/cards/card_ai_supplement_sheet.dart';
 /// Width of the centred reveal button on desktop (see _buildRevealButton).
 const _desktopRevealWidth = 240.0;
 
+/// Content column width, matching the 墨墨单词 review card.
+const _reviewMaxWidth = 560.0;
+
 /// In-app spaced-repetition review session for the 卡片整理 page. Embedded
 /// under the page header; it has no header of its own.
 class CardReviewView extends StatefulWidget {
@@ -1465,7 +1468,7 @@ class _CardReviewViewState extends State<CardReviewView>
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: _reviewMaxWidth),
             child: content,
           ),
         ),
@@ -1493,16 +1496,18 @@ class _CardReviewViewState extends State<CardReviewView>
   /// content.
   Widget _buildActionBar(BuildContext context, Widget action) {
     final lx = LxColors.of(context);
+    final compact = LxScope.of(context).compact;
+    final pad = compact ? 16.0 : 28.0;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: lx.canvas,
         border: Border(top: BorderSide(color: lx.border)),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 720),
+            constraints: const BoxConstraints(maxWidth: _reviewMaxWidth),
             child: SizedBox(width: double.infinity, child: action),
           ),
         ),
@@ -1522,7 +1527,26 @@ class _CardReviewViewState extends State<CardReviewView>
     if (_preview) {
       return _buildCoverButton(compact: compact);
     }
-    return _buildRatingRow(context, card, settings, compact: compact);
+    final rating = _buildRatingRow(context, card, settings, compact: compact);
+    final term = _pureWordTerm(card);
+    if (term == null) return rating;
+    // Same placement as the 墨墨单词 bottom bar: compact AI actions above
+    // the rating row once a word card is revealed.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AiWordActionRow(
+          compact: true,
+          busyKinds: _aiBusyKindsFor(term),
+          onEnrich: () => _runAiEnrich(card, term),
+          onMnemonic: () => _runAiMnemonic(card, term),
+          onMnemonicLongPress: _showAiMnemonicPromptPicker,
+        ),
+        const SizedBox(height: 8),
+        rating,
+      ],
+    );
   }
 
   Widget _buildCounts(BuildContext context, ReviewQueue queue) {
@@ -1636,7 +1660,12 @@ class _CardReviewViewState extends State<CardReviewView>
     final settings = _settings;
     final typing = !_revealed && _typingEnabled(card, settings);
     if (typing) _scheduleTypeFocus(context);
-    final aiSection = _revealed
+    final pureTerm = _pureWordTerm(card);
+    final isWordCard = pureTerm != null;
+    // Pure word cards use the 墨墨单词 card layout: word + speaker on top,
+    // then pills/actions, examples, and the shared structured word detail
+    // (DictEntryView, which includes the AI 补充解释 block) on the back.
+    final aiSection = !isWordCard && _revealed
         ? _buildCardAiSection(context, card, compact: compact)
         : null;
     // Preview only: a word card's marked examples sit under its front as
@@ -1650,7 +1679,7 @@ class _CardReviewViewState extends State<CardReviewView>
     // example on the card, shown before reveal as context for recall, with
     // the term (and its inflected forms) highlighted inside each sentence.
     final frontExamples = _reviewExamples(card, settings);
-    final frontTerm = _pureWordTerm(card) ?? _phraseTerm(card);
+    final frontTerm = pureTerm ?? _phraseTerm(card);
     final frontHighlightWords = frontTerm == null
         ? const <String>{}
         : exampleHighlightWords(
@@ -1663,7 +1692,6 @@ class _CardReviewViewState extends State<CardReviewView>
       height: 1.6,
       color: lx.textMuted,
     );
-    final bodyPad = compact ? 16.0 : 24.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1671,26 +1699,31 @@ class _CardReviewViewState extends State<CardReviewView>
         AnswerFxShake(
           controller: _fx,
           child: LxCard(
-            padding: EdgeInsets.fromLTRB(bodyPad, 12, bodyPad, bodyPad),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildMetaRow(context, card),
-                const SizedBox(height: LxSpace.lg),
-                LxSelectable(
-                  child: LxMarkdown(
-                    card.front,
-                    textAlign: TextAlign.center,
-                    style: typography.sm.copyWith(
-                      fontSize: 19,
-                      fontWeight: FontWeight.w600,
-                      height: 1.5,
-                      color: lx.text,
+                if (isWordCard) ...[
+                  _buildWordTitleRow(context, pureTerm, card),
+                  const SizedBox(height: LxSpace.md),
+                  _buildMetaRow(context, card, showSpeak: false),
+                ] else ...[
+                  _buildMetaRow(context, card),
+                  const SizedBox(height: LxSpace.lg),
+                  LxSelectable(
+                    child: LxMarkdown(
+                      card.front,
+                      textAlign: TextAlign.center,
+                      style: typography.sm.copyWith(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w600,
+                        height: 1.5,
+                        color: lx.text,
+                      ),
+                      hoverWords: true,
+                      onAddWord: _addWordFromReview,
                     ),
-                    hoverWords: true,
-                    onAddWord: _addWordFromReview,
                   ),
-                ),
+                ],
                 if (frontExamples.isNotEmpty) ...[
                   const SizedBox(height: LxSpace.md),
                   LxSelectable(
@@ -1777,28 +1810,31 @@ class _CardReviewViewState extends State<CardReviewView>
                   const SizedBox(height: LxSpace.lg),
                   Container(height: 1, color: lx.border),
                   const SizedBox(height: LxSpace.lg),
-                  LxSelectable(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        LxMarkdown(
-                          _displayBack(card),
-                          style: typography.sm.copyWith(
-                            fontSize: 16,
-                            height: 1.6,
-                            color: lx.text,
+                  if (isWordCard)
+                    _buildWordDetail(context, card, pureTerm)
+                  else
+                    LxSelectable(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LxMarkdown(
+                            _displayBack(card),
+                            style: typography.sm.copyWith(
+                              fontSize: 16,
+                              height: 1.6,
+                              color: lx.text,
+                            ),
+                            hoverWords: true,
+                            onAddWord: _addWordFromReview,
                           ),
-                          hoverWords: true,
-                          onAddWord: _addWordFromReview,
-                        ),
-                        if (card.originalText.isNotEmpty ||
-                            card.suggestionText.isNotEmpty) ...[
-                          const SizedBox(height: LxSpace.md),
-                          _buildCorrection(context, card),
+                          if (card.originalText.isNotEmpty ||
+                              card.suggestionText.isNotEmpty) ...[
+                            const SizedBox(height: LxSpace.md),
+                            _buildCorrection(context, card),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
                   if (aiSection != null) ...[
                     const SizedBox(height: LxSpace.md),
                     aiSection,
@@ -1820,7 +1856,178 @@ class _CardReviewViewState extends State<CardReviewView>
     );
   }
 
-  Widget _buildMetaRow(BuildContext context, StudyCard card) {
+  /// The 墨墨单词 front header: the word on the left with its speaker.
+  Widget _buildWordTitleRow(
+    BuildContext context,
+    String word,
+    StudyCard card,
+  ) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Row(
+            children: [
+              Flexible(
+                child: LxSelectable(
+                  child: Text(
+                    word,
+                    style: typography.sm.copyWith(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w700,
+                      color: lx.text,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: LxSpace.sm),
+              LxSpeakButton(
+                text: word,
+                id: _speakId(card, revealed: _revealed),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The revealed back of a pure word card: the shared word detail used by
+  /// 墨墨单词 (dictionary blocks merged with AI blocks in the saved
+  /// `wordDetailOrder`, including AI 补充解释). Custom card backs that the
+  /// dictionary/AI record does not already cover stay visible above it.
+  Widget _buildWordDetail(
+    BuildContext context,
+    StudyCard card,
+    String term,
+  ) {
+    final lx = LxColors.of(context);
+    final typography = context.theme.typography;
+    final settings = _settings;
+    final lookup = _dict?.lookup(term);
+    final info = _displayAiInfoFor(term);
+    final showBack = !_backCoveredByCardData(card.back, lookup, info);
+    final back = showBack ? _displayBack(card) : '';
+    final children = <Widget>[];
+    if (back.trim().isNotEmpty) {
+      children.add(
+        LxSelectable(
+          child: LxMarkdown(
+            back,
+            style: typography.sm.copyWith(
+              fontSize: 16,
+              height: 1.6,
+              color: lx.text,
+            ),
+            hoverWords: true,
+            onAddWord: _addWordFromReview,
+          ),
+        ),
+      );
+      if (lookup != null || (info != null && !info.isEmpty)) {
+        children.add(const SizedBox(height: LxSpace.md));
+      }
+    }
+    if (lookup != null) {
+      children.add(
+        DictEntryView(
+          lookup,
+          aiInfo: info,
+          aiBusyKinds: _aiBusyKindsFor(term),
+          showAiActions: false,
+          detailOrder: settings.wordDetailOrder,
+          hiddenBlocks: settings.wordDetailHiddenBlocks,
+          onAiEnrich: () => _runAiEnrich(card, term),
+          onAiMnemonic: () => _runAiMnemonic(card, term),
+          onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+          onAddWord: _addWordFromReview,
+        ),
+      );
+    } else {
+      if (back.trim().isEmpty) {
+        children.add(
+          Text(
+            '词典未收录',
+            style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+          ),
+        );
+      }
+      if (info != null && !info.isEmpty) {
+        if (children.isNotEmpty) {
+          children.add(const SizedBox(height: LxSpace.md));
+        }
+        children.add(
+          AiWordInfoSections(
+            info: info,
+            order: settings.wordDetailOrder,
+            hiddenBlocks: settings.wordDetailHiddenBlocks,
+            aiBusyKinds: _aiBusyKindsFor(term),
+            onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+            onAddWord: _addWordFromReview,
+          ),
+        );
+      }
+    }
+    if (card.originalText.isNotEmpty || card.suggestionText.isNotEmpty) {
+      children.add(const SizedBox(height: LxSpace.md));
+      children.add(_buildCorrection(context, card));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+  }
+
+  /// Whether the stored card back is already represented by the dictionary
+  /// entry / AI info (so the structured detail replaces it instead of
+  /// duplicating it). Custom backs stay rendered above the detail.
+  static bool _backCoveredByCardData(
+    String back,
+    DictLookup? lookup,
+    AiWordInfo? info,
+  ) {
+    final text = back.trim();
+    if (text.isEmpty) return true;
+    final entry = lookup?.entry;
+    if (entry != null) {
+      if (entry.phonetic.isNotEmpty &&
+          text.contains('/${entry.phonetic}/')) {
+        return true;
+      }
+      for (final sense in entry.senses) {
+        final meaning = sense.meaning.trim();
+        if (meaning.isNotEmpty && text.contains(meaning)) return true;
+      }
+    }
+    if (info != null) {
+      final senses = info.enrich['senses'];
+      if (senses is List) {
+        for (final sense in senses) {
+          if (sense is Map) {
+            final meaning = sense['meaning']?.toString().trim() ?? '';
+            if (meaning.isNotEmpty && text.contains(meaning)) return true;
+          }
+        }
+      }
+      for (final m in info.mnemonics) {
+        final line = m.trim();
+        if (line.isNotEmpty && text.contains(line)) return true;
+      }
+      for (final s in info.supplements) {
+        final line = s.trim();
+        if (line.isNotEmpty && text.contains(line)) return true;
+      }
+    }
+    return false;
+  }
+
+  Widget _buildMetaRow(
+    BuildContext context,
+    StudyCard card, {
+    bool showSpeak = true,
+  }) {
     final lx = LxColors.of(context);
     final state = card.srs?.state ?? CardSrsState.newCard;
     final (stateFg, stateBg) = switch (state) {
@@ -1872,11 +2079,12 @@ class _CardReviewViewState extends State<CardReviewView>
             tooltip: '返回上一个',
             onPress: canUndo ? _undo : null,
           ),
-        LxSpeakButton(
-          text: _speechFor(card, revealed: _revealed) ?? '',
-          id: _speakId(card, revealed: _revealed),
-          matchToolbar: true,
-        ),
+        if (showSpeak)
+          LxSpeakButton(
+            text: _speechFor(card, revealed: _revealed) ?? '',
+            id: _speakId(card, revealed: _revealed),
+            matchToolbar: true,
+          ),
         LxIconAction(
           icon: FIcons.sparkles,
           tooltip: 'AI 补充',

@@ -164,6 +164,14 @@ Future<void> _rate(WidgetTester tester, String label) async {
 }
 
 void main() {
+  // Load the shared dictionary once before any testWidgets fake-async zone:
+  // otherwise the first CardReviewView's background _loadDict() leaves a
+  // pending future that later tests' runAsync() awaits forever.
+  setUpAll(() async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await OfflineDictionary.instance();
+  });
+
   testWidgets('answering a new card saves the review and moves on', (
     tester,
   ) async {
