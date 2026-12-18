@@ -5,6 +5,20 @@ import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/pocketbase_client.dart';
 
+class PocketBaseSyncProgress {
+  final String stage;
+  final int done;
+  final int total;
+
+  const PocketBaseSyncProgress({
+    required this.stage,
+    this.done = 0,
+    this.total = 0,
+  });
+
+  String get label => total > 0 ? '$stage $done/$total' : '$stage...';
+}
+
 class PocketBaseSyncReport {
   final bool ok;
   final int pushed;
@@ -45,7 +59,16 @@ class PocketBaseSyncService {
   Future<PocketBaseSyncReport> sync(
     AppSettings settings, {
     bool fullResync = false,
+    void Function(PocketBaseSyncProgress progress)? onProgress,
+    bool Function()? isCancelled,
   }) async {
+    bool cancelled() => isCancelled?.call() ?? false;
+    void reportProgress(String stage, {int done = 0, int total = 0}) {
+      onProgress?.call(
+        PocketBaseSyncProgress(stage: stage, done: done, total: total),
+      );
+    }
+
     final baseUrl = client.normalizeBaseUrl(settings.pbUrl);
     var effectiveSettings = settings;
     var token = settings.pbToken.trim();
@@ -110,11 +133,21 @@ class PocketBaseSyncService {
       final local = await repository.exportSyncState();
       final isInitialOrFull = fullResync || local.lastRemoteCursor.isEmpty;
 
+      reportProgress('拉取中');
       final remoteItems = await client.listSyncItems(
         baseUrl,
         token,
         updatedAfter: isInitialOrFull ? null : local.lastRemoteCursor,
+        isCancelled: cancelled,
+        onPage: (page, totalPages) {
+          if (totalPages > 1) {
+            reportProgress('拉取中', done: page, total: totalPages);
+          }
+        },
       );
+      if (cancelled()) {
+        return const PocketBaseSyncReport(ok: false, message: '同步已取消');
+      }
 
       final remoteByKey = <String, SyncItemRecord>{};
       String? maxRemoteUpdated =
@@ -204,10 +237,17 @@ class PocketBaseSyncService {
         pushedVersions.clear();
       }
 
+      if (toPushRemotely.isNotEmpty) {
+        reportProgress('上传中', done: 0, total: toPushRemotely.length);
+      }
       const pushConcurrency = 6;
       const checkpointEvery = 24;
       var sinceCheckpoint = 0;
       for (var start = 0; start < toPushRemotely.length; start += pushConcurrency) {
+        if (cancelled()) {
+          await flushCheckpoint();
+          return const PocketBaseSyncReport(ok: false, message: '同步已取消');
+        }
         final end = math.min(start + pushConcurrency, toPushRemotely.length);
         final chunk = toPushRemotely.sublist(start, end);
         final results = await Future.wait([
@@ -247,12 +287,16 @@ class PocketBaseSyncService {
           }
           sinceCheckpoint++;
         }
+        reportProgress('上传中', done: pushed, total: toPushRemotely.length);
         if (sinceCheckpoint >= checkpointEvery) {
           await flushCheckpoint();
           sinceCheckpoint = 0;
         }
         if (firstError != null) {
           await flushCheckpoint();
+          if (cancelled()) {
+            return const PocketBaseSyncReport(ok: false, message: '同步已取消');
+          }
           Error.throwWithStackTrace(
             firstError,
             firstStack ?? StackTrace.current,
@@ -260,8 +304,14 @@ class PocketBaseSyncService {
         }
       }
       await flushCheckpoint();
+      if (cancelled()) {
+        return const PocketBaseSyncReport(ok: false, message: '同步已取消');
+      }
 
       // 4. Apply remote changes locally.
+      if (toApplyLocally.isNotEmpty) {
+        reportProgress('保存中');
+      }
       final applyRes = await repository.applyRemoteSyncItems(
         toApplyLocally,
         newCursor: maxRemoteUpdated,

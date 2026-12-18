@@ -15,15 +15,22 @@ class _FakeSync extends PocketBaseSyncService {
 
   int calls = 0;
   Completer<void>? gate;
+  void Function(PocketBaseSyncProgress progress)? lastOnProgress;
 
   @override
   Future<PocketBaseSyncReport> sync(
     AppSettings settings, {
     bool fullResync = false,
+    void Function(PocketBaseSyncProgress progress)? onProgress,
+    bool Function()? isCancelled,
   }) async {
     calls++;
+    lastOnProgress = onProgress;
     final g = gate;
     if (g != null) await g.future;
+    if (isCancelled?.call() ?? false) {
+      return const PocketBaseSyncReport(ok: false, message: '同步已取消');
+    }
     return const PocketBaseSyncReport(ok: true, message: 'ok');
   }
 }
@@ -333,6 +340,93 @@ void main() {
     await h.c.updateSettings(h.c.settings.copyWith(pbAutoSync: false));
     await h.wait(const Duration(minutes: 5));
     expect(h.sync.calls, base);
+    h.c.dispose();
+  });
+
+  testWidgets('stall watchdog clears stuck isSyncing after 30 s without progress', (
+    tester,
+  ) async {
+    final h = await _setup(tester);
+    final base = h.sync.calls;
+
+    final stuckGate = Completer<void>();
+    h.sync.gate = stuckGate;
+    unawaited(h.c.syncNow());
+    await tester.pump();
+    expect(h.c.isSyncing, isTrue);
+    expect(h.sync.calls, base + 1);
+
+    await h.wait(const Duration(seconds: 29));
+    expect(h.c.isSyncing, isTrue);
+
+    await h.wait(const Duration(seconds: 1));
+    expect(h.c.isSyncing, isFalse);
+    expect(h.c.lastSyncError, contains('超时'));
+
+    // Late completion of the aborted sync must not clobber state.
+    stuckGate.complete();
+    await tester.pump();
+    expect(h.c.isSyncing, isFalse);
+    h.c.dispose();
+  });
+
+  testWidgets('sync progress keeps watchdog alive during long sync', (
+    tester,
+  ) async {
+    final h = await _setup(tester);
+
+    final gate = Completer<void>();
+    h.sync.gate = gate;
+    unawaited(h.c.syncNow());
+    await tester.pump();
+    expect(h.c.isSyncing, isTrue);
+
+    await h.wait(const Duration(seconds: 20));
+    h.sync.lastOnProgress?.call(
+      const PocketBaseSyncProgress(stage: '上传中', done: 12, total: 60),
+    );
+    await tester.pump();
+    expect(h.c.syncProgress?.label, '上传中 12/60');
+
+    await h.wait(const Duration(seconds: 20));
+    expect(h.c.isSyncing, isTrue, reason: 'progress reset the 30 s watchdog');
+
+    gate.complete();
+    await tester.pump();
+    expect(h.c.isSyncing, isFalse);
+    expect(h.c.syncProgress, isNull);
+    h.c.dispose();
+  });
+
+  testWidgets('resume after stale sync aborts old sync and starts fresh', (
+    tester,
+  ) async {
+    final h = await _setup(tester);
+    final base = h.sync.calls;
+
+    final stuckGate = Completer<void>();
+    h.sync.gate = stuckGate;
+    unawaited(h.c.syncNow());
+    await tester.pump();
+    expect(h.c.isSyncing, isTrue);
+    expect(h.sync.calls, base + 1);
+
+    await h.hide();
+    // Simulate time passing while app was suspended (26 s >= 25 s stale threshold,
+    // without waiting past the 30 s watchdog).
+    await h.wait(const Duration(seconds: 26));
+    expect(h.c.isSyncing, isTrue);
+
+    // Next sync should succeed immediately once resumed.
+    h.sync.gate = null;
+    await h.resume();
+    expect(h.sync.calls, base + 2);
+    expect(h.c.isSyncing, isFalse);
+
+    // Old sync eventually resolves and is ignored.
+    stuckGate.complete();
+    await tester.pump();
+    expect(h.sync.calls, base + 2);
     h.c.dispose();
   });
 }
