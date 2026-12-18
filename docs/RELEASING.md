@@ -37,6 +37,7 @@ How LingoX updates itself online (Android and Windows), and how to publish a new
 - A release request by itself does not require a full test run; do not run the full suite just to release. Publish directly unless the user explicitly asks for tests.
 - Never print, copy or commit anything from `~/.lingox-keys/`.
 - The user often commits their own work before asking for a release. Start with `git status` and `git log`, and only commit what is still uncommitted.
+- **Keep agent-run releases watchable**: run `tools/release.sh` in a tmux session (e.g. `lingox-release`) so the live progress bar is actually visible, tell the user the attach command (`tmux attach -t lingox-release`), and post milestone snapshots in chat (preflight / building / uploading / checking). Background tool output only reaches the chat after the command ends, so redirecting a whole release to a log and going silent leaves the user with a frozen screen for minutes — think about the person watching.
 
 ### Checklist (what "commit rebuild release" means)
 
@@ -55,9 +56,10 @@ cat > /tmp/notes-0.1.14.md <<'NOTES'
 - 修复：……
 NOTES
 
-# 3. Publish (one-command mode: omitting version auto-bumps patch, stops/restarts dev app, and commits pubspec/changelog).
-#    Takes ~10 min: give the command a 10-minute timeout, or run it in the background and log to a file.
-tools/release.sh /tmp/notes-0.1.14.md > /tmp/release.log 2>&1; echo "exit $?"
+# 3. Publish in a watchable tmux session so the progress bar stays live
+#    (one-command mode: omitting version auto-bumps patch, stops/restarts dev app, and commits pubspec/changelog).
+#    Takes ~10 min. Tell the user: tmux attach -t lingox-release
+tmux new-session -d -s lingox-release "bash tools/release.sh /tmp/notes-0.1.14.md 2>&1 | tee /tmp/release.log"
 tail -12 /tmp/release.log      # the "release summary" block must be there
 ```
 

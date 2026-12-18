@@ -98,6 +98,7 @@
 ## 4. Releasing an update
 - **Full guide: [docs/RELEASING.md](docs/RELEASING.md)** — read it before touching versioning, signing, the installer, the update server or `lib/core/update/`.
 - **Command** (WSL): `tools/release.sh [notes-file]` (one-command mode auto-bumps the patch version; see docs/RELEASING.md). The app compares build numbers; the script bumps the build.
+- **Agent-run releases must stay watchable**: run `tools/release.sh` inside a tmux session (e.g. `lingox-release`) so its live progress bar is visible (`tmux attach -t lingox-release`), tell the user that command, and post milestone snapshots in chat (preflight / building / uploading / checking). Never redirect a whole release to a log file and go silent — background tool output only reaches the chat when the command ends, so the user would stare at nothing for minutes. Think about the person watching, not just the script exiting 0.
 - **Keys** live in `~/.lingox-keys` (never commit or print them; back them up). Losing the Android key forces every user to reinstall.
 - **Server**: `ubuntu@43.153.142.217:/var/www/lingox/` (SSH key only) → `https://pb.mushishixian.space/lingox/`, next to PocketBase.
 - **Windows installer AppId** in `windows/installer/lingox.iss` must never change.
