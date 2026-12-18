@@ -424,19 +424,20 @@ void main() {
     });
 
     testWidgets(
-        'after reveal hides speaker when neither front nor back is pure English',
-        (tester) async {
-      final controller = await _controllerWith([
-        {
-          'front': '你想表达“出去吃”，说成 eat outside 对吗？',
-          'back': '推荐表达：Let\'s eat out tonight.',
-          'typing': "Let's eat out tonight.",
-        },
-      ]);
-      await _pump(tester, controller);
-      await _reveal(tester);
-      expect(find.byIcon(FIcons.volume2), findsNothing);
-    });
+      'after reveal hides speaker when neither front nor back is pure English',
+      (tester) async {
+        final controller = await _controllerWith([
+          {
+            'front': '你想表达“出去吃”，说成 eat outside 对吗？',
+            'back': '推荐表达：Let\'s eat out tonight.',
+            'typing': "Let's eat out tonight.",
+          },
+        ]);
+        await _pump(tester, controller);
+        await _reveal(tester);
+        expect(find.byIcon(FIcons.volume2), findsNothing);
+      },
+    );
 
     testWidgets('after reveal without a typed answer reads the back English', (
       tester,
@@ -476,9 +477,7 @@ void main() {
       expect(tts.spoken, isEmpty);
     });
 
-    testWidgets('auto-play speaks a phrase card front on show', (
-      tester,
-    ) async {
+    testWidgets('auto-play speaks a phrase card front on show', (tester) async {
       final controller = await _controllerWith([
         {'front': 'take off', 'back': '起飞'},
       ], settings: const AppSettings(ttsAutoPlayReview: true));
@@ -521,10 +520,7 @@ void main() {
       tester,
     ) async {
       final controller = await _controllerWith([
-        {
-          'front': 'Hello world, this is a sentence.',
-          'back': '你好世界，这是一个句子。',
-        },
+        {'front': 'Hello world, this is a sentence.', 'back': '你好世界，这是一个句子。'},
       ]);
       await _pump(tester, controller);
       await _reveal(tester);
@@ -537,12 +533,14 @@ void main() {
   group('AI actions on the revealed back', () {
     const aiSettings = AppSettings(aiApiKey: 'test-key');
 
-    testWidgets('pure word: enrich and mnemonic save and show', (
-      tester,
-    ) async {
-      final controller = await _controllerWith([
-        {'front': 'cheongsam', 'back': '旗袍'},
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+    testWidgets('pure word: enrich and mnemonic save and show', (tester) async {
+      final controller = await _controllerWith(
+        [
+          {'front': 'cheongsam', 'back': '旗袍'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
 
@@ -567,9 +565,13 @@ void main() {
     testWidgets('desktop R refreshes the mnemonic on the revealed back', (
       tester,
     ) async {
-      final controller = await _controllerWith([
-        {'front': 'cheongsam', 'back': '旗袍'},
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'cheongsam', 'back': '旗袍'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
 
@@ -590,9 +592,13 @@ void main() {
     testWidgets('phrase: mnemonic only, saved under the phrase', (
       tester,
     ) async {
-      final controller = await _controllerWith([
-        {'front': 'take off', 'back': '起飞；脱下'},
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'take off', 'back': '起飞；脱下'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
 
@@ -609,9 +615,13 @@ void main() {
     });
 
     testWidgets('sentence card: no AI actions', (tester) async {
-      final controller = await _controllerWith([
-        {'front': 'I like apples very much today.', 'back': '我今天很喜欢苹果。'},
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'I like apples very much today.', 'back': '我今天很喜欢苹果。'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
 
@@ -622,9 +632,13 @@ void main() {
     testWidgets('stored AI info shows on the back without generating', (
       tester,
     ) async {
-      final controller = await _controllerWith([
-        {'front': 'alpha', 'back': '甲；阿法'},
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'alpha', 'back': '甲；阿法'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await controller.repository.saveAiWordInfo(
         AiWordInfo(
           word: 'alpha',
@@ -639,15 +653,14 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('synced mnemonic in card back shows only once', (
-      tester,
-    ) async {
-      final controller = await _controllerWith([
-        {
-          'front': 'alpha',
-          'back': '甲；阿法\n\n助记：\n- 已有助记口诀',
-        },
-      ], settings: aiSettings, aiClient: _FakeAiClient());
+    testWidgets('synced mnemonic in card back shows only once', (tester) async {
+      final controller = await _controllerWith(
+        [
+          {'front': 'alpha', 'back': '甲；阿法\n\n助记：\n- 已有助记口诀'},
+        ],
+        settings: aiSettings,
+        aiClient: _FakeAiClient(),
+      );
       await controller.repository.saveAiWordInfo(
         AiWordInfo(
           word: 'alpha',
@@ -669,30 +682,31 @@ void main() {
         '> I abandoned the plan.\n> 我放弃了计划。\n\n'
         '> She abandoned him.\n> 她抛弃了他。';
 
-    testWidgets('on: all examples show under the front before reveal, en only', (
-      tester,
-    ) async {
-      final controller = await _controllerWith([
-        {'front': 'abandon', 'back': examplesBack},
-      ], settings: const AppSettings(reviewShowExamples: true));
-      await _pump(tester, controller);
+    testWidgets(
+      'on: all examples show under the front before reveal, en only',
+      (tester) async {
+        final controller = await _controllerWith([
+          {'front': 'abandon', 'back': examplesBack},
+        ], settings: const AppSettings(reviewShowExamples: true));
+        await _pump(tester, controller);
 
-      // Looking at the question: every example is already visible,
-      // English only (no translation given away before reveal).
-      expect(find.text('例句'), findsOneWidget);
-      expect(find.textContaining('abandoned'), findsWidgets);
-      expect(find.textContaining('我放弃了计划'), findsNothing);
-      expect(find.textContaining('她抛弃了他'), findsNothing);
-      // The headword token inside the examples is highlighted (accent+bold).
-      final highlighted = tester
-          .widgetList<Text>(find.text('abandoned'))
-          .where((w) => w.style?.fontWeight == FontWeight.w700)
-          .toList();
-      expect(highlighted, isNotEmpty);
-      final lx = LxColors.of(tester.element(find.text('abandoned').first));
-      expect(highlighted.first.style?.color, lx.accent);
-      expect(tester.takeException(), isNull);
-    });
+        // Looking at the question: every example is already visible,
+        // English only (no translation given away before reveal).
+        expect(find.text('例句'), findsOneWidget);
+        expect(find.textContaining('abandoned'), findsWidgets);
+        expect(find.textContaining('我放弃了计划'), findsNothing);
+        expect(find.textContaining('她抛弃了他'), findsNothing);
+        // The headword token inside the examples is highlighted (accent+bold).
+        final highlighted = tester
+            .widgetList<Text>(find.text('abandoned'))
+            .where((w) => w.style?.fontWeight == FontWeight.w700)
+            .toList();
+        expect(highlighted, isNotEmpty);
+        final lx = LxColors.of(tester.element(find.text('abandoned').first));
+        expect(highlighted.first.style?.color, lx.accent);
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('off (default): no examples under the front', (tester) async {
       final controller = await _controllerWith([
@@ -710,13 +724,17 @@ void main() {
     testWidgets('switches on: enrich and mnemonic generate silently', (
       tester,
     ) async {
-      final controller = await _controllerWith([
-        {'front': 'cheongsam', 'back': '旗袍'},
-      ], settings: const AppSettings(
-        aiApiKey: 'test-key',
-        autoAiEnrich: true,
-        autoAiMnemonic: true,
-      ), aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'cheongsam', 'back': '旗袍'},
+        ],
+        settings: const AppSettings(
+          aiApiKey: 'test-key',
+          autoAiEnrich: true,
+          autoAiMnemonic: true,
+        ),
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
       await tester.pumpAndSettle();
@@ -730,10 +748,13 @@ void main() {
     testWidgets('switches off (default): nothing generates on reveal', (
       tester,
     ) async {
-      final controller = await _controllerWith([
-        {'front': 'cheongsam', 'back': '旗袍'},
-      ], settings: const AppSettings(aiApiKey: 'test-key'),
-        aiClient: _FakeAiClient());
+      final controller = await _controllerWith(
+        [
+          {'front': 'cheongsam', 'back': '旗袍'},
+        ],
+        settings: const AppSettings(aiApiKey: 'test-key'),
+        aiClient: _FakeAiClient(),
+      );
       await _pump(tester, controller);
       await _reveal(tester);
 
@@ -771,8 +792,36 @@ void main() {
 
       await tester.tap(find.byIcon(FIcons.plus));
       await tester.pumpAndSettle();
+      // The popup flips its plus to a check right after adding.
+      expect(find.byIcon(FIcons.check), findsOneWidget);
+      expect(find.byIcon(FIcons.plus), findsNothing);
       final cards = await controller.repository.listStudyCards();
       expect(cards.map((c) => c.front), contains('banana'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('word popup shows a check when the word is already a card', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'alpha', 'back': 'A banana is yellow.'},
+        {'front': 'banana', 'back': 'n. 香蕉'},
+      ]);
+      await _pump(tester, controller);
+      await _reveal(tester);
+
+      await tester.runAsync(() => OfflineDictionary.instance());
+      await tester.tap(find.text('banana'));
+      await tester.pump();
+      for (var i = 0; i < 1000; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.byIcon(FIcons.check).evaluate().isNotEmpty) break;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      expect(find.byIcon(FIcons.check), findsOneWidget);
+      expect(find.byIcon(FIcons.plus), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
@@ -793,53 +842,53 @@ void main() {
     });
 
     testWidgets('space reveals after rating by mouse click', (tester) async {
-    final controller = await _controllerWith([
-      {'front': 'firstfront', 'back': 'firstback'},
-      {'front': 'secondfront', 'back': 'secondback'},
-    ]);
-    await _pump(tester, controller);
+      final controller = await _controllerWith([
+        {'front': 'firstfront', 'back': 'firstback'},
+        {'front': 'secondfront', 'back': 'secondback'},
+      ]);
+      await _pump(tester, controller);
 
-    await _reveal(tester);
-    await _rate(tester, '良好');
-    expect(find.text('secondfront'), findsOneWidget);
+      await _reveal(tester);
+      await _rate(tester, '良好');
+      expect(find.text('secondfront'), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-    expect(find.text('secondback'), findsOneWidget);
-  });
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('secondback'), findsOneWidget);
+    });
 
-  testWidgets('space reveals after tapping the card text', (tester) async {
-    final controller = await _controllerWith([
-      {'front': 'firstfront', 'back': 'firstback'},
-    ]);
-    await _pump(tester, controller);
+    testWidgets('space reveals after tapping the card text', (tester) async {
+      final controller = await _controllerWith([
+        {'front': 'firstfront', 'back': 'firstback'},
+      ]);
+      await _pump(tester, controller);
 
-    await tester.tap(find.text('firstfront'));
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-    expect(find.text('firstback'), findsOneWidget);
-  });
+      await tester.tap(find.text('firstfront'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('firstback'), findsOneWidget);
+    });
 
-  testWidgets('space reveals after focus leaves the review subtree', (
-    tester,
-  ) async {
-    final controller = await _controllerWith([
-      {'front': 'firstfront', 'back': 'firstback'},
-    ]);
-    await _pump(tester, controller);
+    testWidgets('space reveals after focus leaves the review subtree', (
+      tester,
+    ) async {
+      final controller = await _controllerWith([
+        {'front': 'firstfront', 'back': 'firstback'},
+      ]);
+      await _pump(tester, controller);
 
-    // Focus on some chrome outside the review subtree (e.g. a sidebar
-    // button left focused after a tab switch): the subtree Focus
-    // handler never sees the key, so the global fallback must reveal.
-    FocusManager.instance.primaryFocus?.unfocus();
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await tester.pumpAndSettle();
-    expect(find.text('firstback'), findsOneWidget);
-  });
+      // Focus on some chrome outside the review subtree (e.g. a sidebar
+      // button left focused after a tab switch): the subtree Focus
+      // handler never sees the key, so the global fallback must reveal.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(find.text('firstback'), findsOneWidget);
+    });
 
-  testWidgets('Enter reveals, then rating keys work without a click', (
+    testWidgets('Enter reveals, then rating keys work without a click', (
       tester,
     ) async {
       final controller = await _controllerWith([

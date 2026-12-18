@@ -588,11 +588,7 @@ class _ListeningPageState extends State<ListeningPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              card.front,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
+            Text(card.front, maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 6),
             const Text('删除后将同时移除本地原声音频，无法恢复。'),
           ],
@@ -843,8 +839,8 @@ class _ListeningPageState extends State<ListeningPage> {
                           Expanded(
                             child: Text(
                               '待练 ${queue.remaining} · 今日已答 ${queue.answersToday}',
-                              style: typography.sm.copyWith(
-                                fontSize: 13,
+                              style: typography.xs.copyWith(
+                                fontSize: 11,
                                 color: lx.textMuted,
                               ),
                             ),
@@ -884,7 +880,7 @@ class _ListeningPageState extends State<ListeningPage> {
                             ),
                         ],
                       ),
-                      const SizedBox(height: LxSpace.md),
+                      const SizedBox(height: LxSpace.sm),
                       LxCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -928,7 +924,7 @@ class _ListeningPageState extends State<ListeningPage> {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: LxSpace.lg),
+                            const SizedBox(height: LxSpace.md),
                             Wrap(
                               alignment: WrapAlignment.center,
                               spacing: 8,
@@ -987,7 +983,7 @@ class _ListeningPageState extends State<ListeningPage> {
                               ),
                             ],
                             if (!_revealed) ...[
-                              const SizedBox(height: LxSpace.lg),
+                              const SizedBox(height: LxSpace.md),
                               switch (_mode) {
                                 _IntensiveMode.blind => FTextField(
                                   key: ValueKey('listen-type-${card.id}'),
@@ -1010,9 +1006,9 @@ class _ListeningPageState extends State<ListeningPage> {
                               },
                             ],
                             if (_revealed) ...[
-                              const SizedBox(height: LxSpace.lg),
+                              const SizedBox(height: LxSpace.md),
                               Container(height: 1, color: lx.border),
-                              const SizedBox(height: LxSpace.lg),
+                              const SizedBox(height: LxSpace.md),
                               if (_mode == _IntensiveMode.blind &&
                                   _typedText != null) ...[
                                 _buildTypeFeedback(context, card, _typedText!),
@@ -1043,6 +1039,8 @@ class _ListeningPageState extends State<ListeningPage> {
                                     w,
                                     sourceLabel: '听力练习',
                                   ),
+                                  inCards: (w) =>
+                                      wordPopupInCards(_controller, w),
                                 ),
                               ),
                               if (card.back.trim().isNotEmpty) ...[
@@ -1470,10 +1468,7 @@ class _ListeningPageState extends State<ListeningPage> {
     );
   }
 
-  List<StudyCard> _sortedLibraryCards(
-    List<StudyCard> source,
-    Set<int> dueIds,
-  ) {
+  List<StudyCard> _sortedLibraryCards(List<StudyCard> source, Set<int> dueIds) {
     final list = List<StudyCard>.of(source);
     int cmpNewest(StudyCard a, StudyCard b) {
       final c = b.createdAt.compareTo(a.createdAt);
@@ -1626,8 +1621,7 @@ class _ListeningPageState extends State<ListeningPage> {
                               listeningAudioFileName(card),
                             ) !=
                             null;
-                        final isPlaying =
-                            _playing && _playingCardId == card.id;
+                        final isPlaying = _playing && _playingCardId == card.id;
                         final isDue = dueIds.contains(card.id);
                         final lapses = card.srs?.lapses ?? 0;
                         final dateStr = _shortDate(card.createdAt);
@@ -1693,7 +1687,9 @@ class _ListeningPageState extends State<ListeningPage> {
                                                 color: lx.text,
                                               ),
                                             ),
-                                            if (card.back.trim().isNotEmpty) ...[
+                                            if (card.back
+                                                .trim()
+                                                .isNotEmpty) ...[
                                               const SizedBox(height: 4),
                                               Text(
                                                 card.back,
@@ -1882,7 +1878,10 @@ class _InlineWaveformPainter extends CustomPainter {
       final frac = (i + 0.5) / bars.length;
       final barSec = frac * durationSec;
       final inLoop =
-          loopA != null && loopB != null && barSec >= loopA! && barSec <= loopB!;
+          loopA != null &&
+          loopB != null &&
+          barSec >= loopA! &&
+          barSec <= loopB!;
       final h = math.max(3.0, bars[i] * (size.height - 6));
       final x = i * slot + (slot - barWidth) / 2;
       canvas.drawRRect(

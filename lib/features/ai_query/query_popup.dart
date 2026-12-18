@@ -34,6 +34,7 @@ class QueryPopup extends StatefulWidget {
     this.autoSubmit = false,
     required this.onClose,
     required this.onSaveCard,
+    this.onWordInCards,
     this.onSaveQuery,
     this.onOpenInQuery,
     this.onPinChanged,
@@ -50,6 +51,9 @@ class QueryPopup extends StatefulWidget {
   final bool autoSubmit;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Word-popup 已加入 check (host repository). Null always shows plus.
+  final Future<bool> Function(String word)? onWordInCards;
 
   /// Saves a record given as JSON and returns its id. Throws when saving
   /// fails. Null: records are not saved and 在主窗口查看 passes only the text.
@@ -393,7 +397,11 @@ class _QueryPopupState extends State<QueryPopup> {
       front: front,
       back: back,
       category: category,
-      kind: inferCardKindFrom(source: 'query', category: category, front: front),
+      kind: inferCardKindFrom(
+        source: 'query',
+        category: category,
+        front: front,
+      ),
       source: 'query',
       sourceLabel: 'AI查询',
       tags: ['AI查询', record.modeName],
@@ -473,10 +481,7 @@ class _QueryPopupState extends State<QueryPopup> {
       final isDup =
           e is PlatformException && e.code == 'duplicate' ||
           e.toString().toLowerCase().contains('duplicate');
-      showFToast(
-        context: context,
-        title: Text(isDup ? '卡片已存在' : '加入卡片失败'),
-      );
+      showFToast(context: context, title: Text(isDup ? '卡片已存在' : '加入卡片失败'));
     }
   }
 
@@ -648,6 +653,7 @@ class _QueryPopupState extends State<QueryPopup> {
                 detailOrder: widget.settings.wordDetailOrder,
                 hiddenBlocks: widget.settings.wordDetailHiddenBlocks,
                 onAddWord: _addWordFromDetailPopup,
+                inCards: widget.onWordInCards,
               ),
             ],
           ),

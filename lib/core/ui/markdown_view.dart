@@ -28,6 +28,9 @@ class LxMarkdown extends StatelessWidget {
   /// Adds a popped-up word as a card; enables the popup's plus button.
   final Future<void> Function(String word)? onAddWord;
 
+  /// Already-in-cards check for those popups (check instead of plus).
+  final Future<bool> Function(String word)? inCards;
+
   const LxMarkdown(
     this.data, {
     super.key,
@@ -35,6 +38,7 @@ class LxMarkdown extends StatelessWidget {
     this.textAlign = TextAlign.start,
     this.hoverWords = false,
     this.onAddWord,
+    this.inCards,
   });
 
   @override
@@ -49,6 +53,7 @@ class LxMarkdown extends StatelessWidget {
         lx: lx,
         hoverWords: hoverWords,
         onAddWord: onAddWord,
+        inCards: inCards,
       );
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -292,8 +297,14 @@ class _Renderer {
   final LxColors lx;
   final bool hoverWords;
   final Future<void> Function(String word)? onAddWord;
+  final Future<bool> Function(String word)? inCards;
 
-  const _Renderer({required this.lx, this.hoverWords = false, this.onAddWord});
+  const _Renderer({
+    required this.lx,
+    this.hoverWords = false,
+    this.onAddWord,
+    this.inCards,
+  });
 
   /// Block widgets for [nodes]. Runs of inline nodes become paragraphs.
   List<Widget> blocks(
@@ -638,7 +649,12 @@ class _Renderer {
       if (node is md.Text) {
         if (hoverWords) {
           out.addAll(
-            hoverEnglishSpans(node.text, cur, onAddWord: onAddWord),
+            hoverEnglishSpans(
+              node.text,
+              cur,
+              onAddWord: onAddWord,
+              inCards: inCards,
+            ),
           );
         } else {
           out.add(TextSpan(text: node.text));
@@ -648,7 +664,12 @@ class _Renderer {
       if (node is! md.Element) {
         if (hoverWords) {
           out.addAll(
-            hoverEnglishSpans(node.textContent, cur, onAddWord: onAddWord),
+            hoverEnglishSpans(
+              node.textContent,
+              cur,
+              onAddWord: onAddWord,
+              inCards: inCards,
+            ),
           );
         } else {
           out.add(TextSpan(text: node.textContent));

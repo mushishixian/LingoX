@@ -1039,6 +1039,7 @@ class _CardEditorPageState extends State<_CardEditorPage> {
                     word,
                     sourceLabel: '卡片详情',
                   ),
+                  inCards: (word) => wordPopupInCards(widget.controller, word),
                 ),
               ),
       ),

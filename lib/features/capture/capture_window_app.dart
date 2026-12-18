@@ -40,6 +40,8 @@ Future<void> runCaptureWindowApp() async {
       onClose: () => unawaited(CapturePopupChannel.close()),
       onSaveCard: (draft) =>
           CapturePopupChannel.saveCard(jsonEncode(draft.toJson())),
+      onWordInCards: (word) async =>
+          await CapturePopupChannel.findCard(word.trim()) != null,
       onFindCard: CapturePopupChannel.findCard,
       onLoadAiInfo: CapturePopupChannel.loadAiInfo,
       onSaveAiInfo: CapturePopupChannel.saveAiInfo,
@@ -68,6 +70,7 @@ class CaptureWindowApp extends StatefulWidget {
     required this.onReady,
     required this.onClose,
     required this.onSaveCard,
+    this.onWordInCards,
     this.onFindCard,
     this.onLoadAiInfo,
     this.onSaveAiInfo,
@@ -86,6 +89,9 @@ class CaptureWindowApp extends StatefulWidget {
   final VoidCallback onReady;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Word-popup 已加入 check (see [CapturePopup.onWordInCards]).
+  final Future<bool> Function(String word)? onWordInCards;
 
   /// Looks up a saved card by front (see [CapturePopup.onFindCard]).
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
@@ -244,6 +250,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               autoSubmit: text.trim().isNotEmpty,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
+              onWordInCards: widget.onWordInCards,
               onSaveQuery: widget.onSaveQuery,
               onOpenInQuery: widget.onOpenInQuery,
               onPinChanged: widget.onPinChanged,
@@ -258,6 +265,7 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
               initialContext: _context,
               onClose: widget.onClose,
               onSaveCard: widget.onSaveCard,
+              onWordInCards: widget.onWordInCards,
               onFindCard: widget.onFindCard,
               onLoadAiInfo: widget.onLoadAiInfo,
               onSaveAiInfo: widget.onSaveAiInfo,

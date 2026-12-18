@@ -629,20 +629,21 @@ class PracticeProgressBar extends StatelessWidget {
           child: ClipRRect(
             borderRadius: BorderRadius.circular(LxRadius.pill),
             child: Container(
-              height: 6,
+              height: 5,
               color: lx.surfaceMuted,
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: fraction,
-                child: Container(height: 6, color: lx.accentFill),
+                child: Container(height: 5, color: lx.accentFill),
               ),
             ),
           ),
         ),
-        const SizedBox(width: LxSpace.md),
+        const SizedBox(width: LxSpace.sm),
         Text(
           total == 0 ? '0 / 0' : '$done / $total',
           style: typography.xs.copyWith(
+            fontSize: 11,
             color: lx.textMuted,
             fontWeight: FontWeight.w600,
           ),

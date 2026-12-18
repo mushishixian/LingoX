@@ -427,10 +427,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final nowAnswered = _isSpelling ? _spellChecked : _revealed;
       if (nowAnswered != answered) return;
       unawaited(
-        TtsService.instance.speak(
-          text,
-          id: _speakId(word, answer: answered),
-        ),
+        TtsService.instance.speak(text, id: _speakId(word, answer: answered)),
       );
     });
   }
@@ -976,7 +973,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _toastAi(
       'AI 助记提示',
       '已切换为「${widget.controller.settings.activeAiMnemonicPrompt.name}」'
-      '，点击 AI 助记将按此生成',
+          '，点击 AI 助记将按此生成',
     );
   }
 
@@ -1176,6 +1173,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               w,
               sourceLabel: '墨墨背词',
             ),
+            inCards: (w) => wordPopupInCards(widget.controller, w),
           ),
         ],
         if (showActions) ...[
@@ -1238,10 +1236,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         try {
           for (final card
               in await widget.controller.repository.listStudyCards()) {
-            cardsByFront.putIfAbsent(
-              studyCardFrontKey(card.front),
-              () => card,
-            );
+            cardsByFront.putIfAbsent(studyCardFrontKey(card.front), () => card);
           }
         } catch (e) {
           debugPrint('[maimemo] bulk card fetch failed: $e');
@@ -1269,7 +1264,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       final day = _isToday ? _studyDayKey() : '';
       final sameDay = manual && day == _loadedDay;
       final previousKeys = <String>{
-        if (sameDay) for (final w in _words) w.parkKey,
+        if (sameDay)
+          for (final w in _words) w.parkKey,
       };
       final added = manual
           ? words.where((w) => !previousKeys.contains(w.parkKey)).length
@@ -1481,8 +1477,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     ).isSpelling;
     final valid = isSpellingSnap
         ? snapKeys.isNotEmpty && snapKeys.every(byKey.containsKey)
-        : snapKeys.length == byKey.length &&
-              snapKeys.containsAll(byKey.keys);
+        : snapKeys.length == byKey.length && snapKeys.containsAll(byKey.keys);
     if (!valid) {
       return null;
     }
@@ -1798,7 +1793,6 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
   }
 
-
   void _reveal() {
     if (_revealed || _session?.current == null) return;
     unawaited(
@@ -1814,11 +1808,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// The card-review rating a 墨墨 grade maps to (shared FSRS state and
   /// haptic pattern per grade).
   static CardRating _cardRatingOf(MaiMemoRating rating) => switch (rating) {
-        MaiMemoRating.forget => CardRating.again,
-        MaiMemoRating.vague => CardRating.hard,
-        MaiMemoRating.familiar => CardRating.good,
-        MaiMemoRating.wellFamiliar => CardRating.easy,
-      };
+    MaiMemoRating.forget => CardRating.again,
+    MaiMemoRating.vague => CardRating.hard,
+    MaiMemoRating.familiar => CardRating.good,
+    MaiMemoRating.wellFamiliar => CardRating.easy,
+  };
 
   /// Rates the current word (only once its answer is showing) and advances
   /// the round; weak ratings requeue the word a few cards later. The rating
@@ -1988,7 +1982,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         (_cardRatingOf(rating).value - repeats ~/ 2).clamp(1, 4),
       );
       final now = DateTime.now();
-      final logId = 'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}';
+      final logId =
+          'rl_${now.microsecondsSinceEpoch}_${Random().nextInt(1 << 30)}';
       final result = FsrsScheduler(
         FsrsConfig.fromSettings(widget.controller.settings),
       ).review(previousSchedule, cardRating, now, graduatePassing: true);
@@ -2178,9 +2173,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             children: [
               FSwitch(
                 label: const Text('单词/词组显示例句'),
-                description: const Text(
-                  '复习看题时展示全部例句（仅英文，不含翻译）',
-                ),
+                description: const Text('复习看题时展示全部例句（仅英文，不含翻译）'),
                 value: settings.reviewShowExamples,
                 onChange: (v) async {
                   await widget.controller.updateSettings(
@@ -2550,7 +2543,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                 child: Text(
                   '已完成 ${session!.completedDistinct} / ${session.total} · 还剩 ${session.remainingExposures} 次'
                   '${session.repeatsOfCurrent > 0 ? ' · 第 ${session.repeatsOfCurrent + 1} 次出现' : ''}',
-                  style: typography.sm.copyWith(fontSize: 13, color: lx.textMuted),
+                  style: typography.xs.copyWith(
+                    fontSize: 11,
+                    color: lx.textMuted,
+                  ),
                 ),
               ),
               LxIconAction(
@@ -2560,7 +2556,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               ),
             ],
           ),
-          const SizedBox(height: LxSpace.md),
+          const SizedBox(height: LxSpace.sm),
           LxCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2598,9 +2594,15 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         ],
                       ),
                     ),
+                    if (answered)
+                      LxIconAction(
+                        icon: FIcons.sparkles,
+                        tooltip: 'AI 补充',
+                        onPress: () => _openAiSupplement(word, lookup),
+                      ),
                   ],
                 ),
-                const SizedBox(height: LxSpace.md),
+                const SizedBox(height: LxSpace.sm),
                 Wrap(
                   spacing: LxSpace.sm,
                   runSpacing: 6,
@@ -2618,7 +2620,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   ],
                 ),
                 if (frontExamples.isNotEmpty) ...[
-                  const SizedBox(height: LxSpace.md),
+                  const SizedBox(height: LxSpace.sm),
                   LxSelectable(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2643,6 +2645,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                               w,
                               sourceLabel: '墨墨背词',
                             ),
+                            inCards: (w) =>
+                                wordPopupInCards(widget.controller, w),
                             highlightedWords: frontHighlightWords,
                             highlightStyle: frontExampleStyle.copyWith(
                               color: lx.accent,
@@ -2654,7 +2658,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   ),
                 ],
                 if (_isSpelling && !_spellChecked) ...[
-                  const SizedBox(height: LxSpace.md),
+                  const SizedBox(height: LxSpace.sm),
                   if (generating)
                     Row(
                       children: [
@@ -2682,7 +2686,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       ),
                     ),
                   if (!generating) ...[
-                    const SizedBox(height: LxSpace.md),
+                    const SizedBox(height: LxSpace.sm),
                     FTextField(
                       control: FTextFieldControl.managed(
                         controller: _spellCtrl,
@@ -2700,9 +2704,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   ],
                 ],
                 if (answered) ...[
-                  const SizedBox(height: LxSpace.md),
+                  const SizedBox(height: LxSpace.sm),
                   Container(height: 1, color: lx.border),
-                  const SizedBox(height: LxSpace.md),
+                  const SizedBox(height: LxSpace.sm),
                   if (_isSpelling) ...[
                     Text(
                       _spellCorrect
@@ -2713,7 +2717,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         color: _spellCorrect ? lx.success : lx.danger,
                       ),
                     ),
-                    const SizedBox(height: LxSpace.md),
+                    const SizedBox(height: LxSpace.sm),
                   ],
                   if (_dict == null && !_dictFailed)
                     Text(
@@ -2745,6 +2749,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         w,
                         sourceLabel: '墨墨背词',
                       ),
+                      inCards: (w) => wordPopupInCards(widget.controller, w),
                     ),
                 ],
               ],
@@ -2775,11 +2780,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                     children: [
                       if (_isToday && (!finished || _todayFilter != 0)) ...[
                         _todayFilterBar(),
-                        const SizedBox(height: LxSpace.md),
+                        const SizedBox(height: LxSpace.sm),
                       ],
                       if (!finished && !_isToday) ...[
                         _triageBar(),
-                        const SizedBox(height: LxSpace.md),
+                        const SizedBox(height: LxSpace.sm),
                       ],
                       content,
                     ],
@@ -3165,6 +3170,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       w,
                       sourceLabel: '墨墨背词',
                     ),
+                    inCards: (w) => wordPopupInCards(widget.controller, w),
                   ),
                 if (!_isToday) ...[
                   const SizedBox(height: LxSpace.md),

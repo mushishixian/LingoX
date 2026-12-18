@@ -59,6 +59,8 @@ Future<void> runCaptureApp() async {
       text: text,
       onFinish: finish,
       onSaveCard: appendCaptureInbox,
+      onWordInCards: (word) async =>
+          await findStoredCardByFront(word.trim()) != null,
       onFindCard: findStoredCardByFront,
       onSaveAiInfo: appendCaptureAiInbox,
     ),
@@ -85,6 +87,7 @@ class CaptureSheetApp extends StatelessWidget {
     required this.text,
     required this.onFinish,
     required this.onSaveCard,
+    this.onWordInCards,
     this.onFindCard,
     this.onSaveAiInfo,
   });
@@ -96,6 +99,7 @@ class CaptureSheetApp extends StatelessWidget {
   final String text;
   final VoidCallback onFinish;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+  final Future<bool> Function(String word)? onWordInCards;
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
 
   /// Saves AI info to the capture AI inbox for the main app to import.
@@ -203,6 +207,7 @@ class CaptureSheetApp extends StatelessWidget {
                           initialText: text,
                           onClose: onFinish,
                           onSaveCard: onSaveCard,
+                          onWordInCards: onWordInCards,
                           onFindCard: onFindCard,
                           onSaveAiInfo: onSaveAiInfo,
                         ),

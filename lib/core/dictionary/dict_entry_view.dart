@@ -103,6 +103,10 @@ class DictEntryView extends StatelessWidget {
   /// Optional plus-button handler for English-word popups inside this detail.
   final WordPopupAddCallback? onAddWord;
 
+  /// Optional already-in-cards check for those popups (shows a check
+  /// instead of the plus button); forwarded with [onAddWord].
+  final WordPopupInCardsCallback? inCards;
+
   const DictEntryView(
     this.lookup, {
     super.key,
@@ -119,6 +123,7 @@ class DictEntryView extends StatelessWidget {
     this.onEditMnemonic,
     this.hiddenBlocks,
     this.onAddWord,
+    this.inCards,
   });
 
   @override
@@ -620,7 +625,11 @@ class DictEntryView extends StatelessWidget {
     );
     Widget result = selectable ? LxSelectable(child: body) : body;
     if (onAddWord != null) {
-      result = WordPopupAddScope(onAddWord: onAddWord, child: result);
+      result = WordPopupAddScope(
+        onAddWord: onAddWord,
+        inCards: inCards,
+        child: result,
+      );
     }
     return result;
   }
@@ -652,6 +661,10 @@ class AiWordInfoSections extends StatelessWidget {
   /// Optional plus-button handler for English-word popups inside these blocks.
   final WordPopupAddCallback? onAddWord;
 
+  /// Optional already-in-cards check for those popups (shows a check
+  /// instead of the plus button); forwarded with [onAddWord].
+  final WordPopupInCardsCallback? inCards;
+
   /// Active AI generation kinds ('enrich' and/or 'mnemonic') for streaming UI.
   final Set<String> aiBusyKinds;
 
@@ -663,6 +676,7 @@ class AiWordInfoSections extends StatelessWidget {
     this.onEditMnemonic,
     this.hiddenBlocks,
     this.onAddWord,
+    this.inCards,
     this.aiBusyKinds = const {},
   });
 
@@ -710,7 +724,11 @@ class AiWordInfoSections extends StatelessWidget {
       ],
     );
     if (onAddWord != null) {
-      result = WordPopupAddScope(onAddWord: onAddWord, child: result);
+      result = WordPopupAddScope(
+        onAddWord: onAddWord,
+        inCards: inCards,
+        child: result,
+      );
     }
     return result;
   }
@@ -1048,10 +1066,7 @@ Map<String, Widget> buildAiWordInfoBlocks(
           const SizedBox(height: 4),
           for (var i = 0; i < info.supplements.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
-            LxMarkdown(
-              info.supplements[i],
-              style: t(14, lx.text, h: 1.55),
-            ),
+            LxMarkdown(info.supplements[i], style: t(14, lx.text, h: 1.55)),
           ],
         ],
       ),
@@ -1236,8 +1251,7 @@ class _AiWordActionRowState extends State<AiWordActionRow> {
 
     return Row(
       children: [
-        if (widget.onEnrich != null)
-          button('AI 完善', 'enrich', widget.onEnrich),
+        if (widget.onEnrich != null) button('AI 完善', 'enrich', widget.onEnrich),
         if (widget.onEnrich != null && widget.onMnemonic != null)
           const SizedBox(width: 8),
         if (widget.onMnemonic != null)

@@ -1,4 +1,4 @@
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
@@ -22,24 +22,55 @@ import 'package:lingox/core/ui/tokens.dart';
 /// Callback that adds a word as a study card.
 typedef WordPopupAddCallback = Future<void> Function(String word);
 
+/// Callback that reports whether [word] already has a study card. When a
+/// host supplies one, the popup shows a check （已加入） instead of the
+/// plus button for words already in the library.
+typedef WordPopupInCardsCallback = Future<bool> Function(String word);
+
 /// Inherited default [WordPopupAddCallback] for every [HoverWord] below
 /// (word details, AI query results, etc.) when an explicit callback is not
 /// passed directly to [hoverEnglishText] / [hoverEnglishSpans].
 class WordPopupAddScope extends InheritedWidget {
   final WordPopupAddCallback? onAddWord;
+  final WordPopupInCardsCallback? inCards;
 
   const WordPopupAddScope({
     super.key,
     required this.onAddWord,
+    this.inCards,
     required super.child,
   });
 
-  static WordPopupAddCallback? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<WordPopupAddScope>()?.onAddWord;
+  static WordPopupAddCallback? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<WordPopupAddScope>()
+      ?.onAddWord;
+
+  static WordPopupInCardsCallback? maybeInCardsOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WordPopupAddScope>()?.inCards;
 
   @override
   bool updateShouldNotify(WordPopupAddScope oldWidget) =>
-      onAddWord != oldWidget.onAddWord;
+      onAddWord != oldWidget.onAddWord || inCards != oldWidget.inCards;
+}
+
+/// Whether [word] already has a study card in [controller]'s repository
+/// (matched by front through the dictionary lemma when the token is an
+/// inflected form). The popup's 已加入 check uses this via
+/// [WordPopupInCardsCallback]; failures read as "not in cards".
+Future<bool> wordPopupInCards(AppController controller, String word) async {
+  try {
+    final token = word.trim();
+    if (token.isEmpty) return false;
+    if (await controller.repository.findStudyCardByFront(token) != null) {
+      return true;
+    }
+    final lookup = (await OfflineDictionary.instance()).lookup(token);
+    final lemma = lookup?.entry.word.trim() ?? '';
+    if (lemma.isEmpty || lemma == token) return false;
+    return await controller.repository.findStudyCardByFront(lemma) != null;
+  } catch (_) {
+    return false;
+  }
 }
 
 /// Standard plus-button handler for in-app word/card details: looks [word] up
@@ -84,8 +115,7 @@ Future<void> addWordFromPopup(
         final rawExamples = info.enrich['examples'];
         if (rawExamples is List) {
           for (final e in rawExamples) {
-            if (e is Map &&
-                (e['en']?.toString().trim().isNotEmpty ?? false)) {
+            if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
               examples.add(
                 WordCardExample(
                   en: e['en'].toString().trim(),
@@ -144,6 +174,7 @@ Widget hoverEnglishText(
   String text,
   TextStyle style, {
   WordPopupAddCallback? onAddWord,
+  WordPopupInCardsCallback? inCards,
   Set<String> highlightedWords = const {},
   TextStyle? highlightStyle,
 }) {
@@ -151,6 +182,7 @@ Widget hoverEnglishText(
     text,
     style,
     onAddWord: onAddWord,
+    inCards: inCards,
     highlightedWords: highlightedWords,
     highlightStyle: highlightStyle,
   );
@@ -167,6 +199,7 @@ List<InlineSpan> hoverEnglishSpans(
   String text,
   TextStyle style, {
   WordPopupAddCallback? onAddWord,
+  WordPopupInCardsCallback? inCards,
   Set<String> highlightedWords = const {},
   TextStyle? highlightStyle,
 }) {
@@ -187,6 +220,7 @@ List<InlineSpan> hoverEnglishSpans(
         child: HoverWord(
           lookupText: word,
           onAddWord: onAddWord,
+          inCards: inCards,
           child: Text(word, style: tokenStyle),
         ),
       ),
@@ -210,12 +244,14 @@ class HoverWord extends StatefulWidget {
   final String lookupText;
   final Widget child;
   final WordPopupAddCallback? onAddWord;
+  final WordPopupInCardsCallback? inCards;
 
   const HoverWord({
     super.key,
     required this.lookupText,
     required this.child,
     this.onAddWord,
+    this.inCards,
   });
 
   @override
@@ -237,6 +273,9 @@ class HoverWordState extends State<HoverWord> {
   WordPopupAddCallback? _effectiveOnAddWord() =>
       widget.onAddWord ?? WordPopupAddScope.maybeOf(context);
 
+  WordPopupInCardsCallback? _effectiveInCards() =>
+      widget.inCards ?? WordPopupAddScope.maybeInCardsOf(context);
+
   void _show({required bool modal}) {
     final rect = _anchorRect();
     if (rect == null || !mounted) return;
@@ -246,6 +285,7 @@ class HoverWordState extends State<HoverWord> {
       rect,
       modal: modal,
       onAddWord: _effectiveOnAddWord(),
+      inCards: _effectiveInCards(),
     );
   }
 
@@ -287,6 +327,7 @@ class HoverWordState extends State<HoverWord> {
                 _word,
                 rect,
                 onAddWord: _effectiveOnAddWord(),
+                inCards: _effectiveInCards(),
               );
             }
           }
@@ -310,6 +351,7 @@ class _WordPopup {
   static Timer? _hideTimer;
   static Timer? _lifetimeTimer;
   static WordPopupAddCallback? _onAddWord;
+  static WordPopupInCardsCallback? _inCards;
 
   /// Normalized word currently under the mouse (any HoverWord instance),
   /// or null when the mouse is over no word. The popup hides only when this
@@ -357,8 +399,7 @@ class _WordPopup {
   /// Whether [pos] is inside the popup container itself (e.g. pressing
   /// its plus button must not count as an outside tap).
   static bool _insidePopup(Offset pos) {
-    final box =
-        _popupKey.currentContext?.findRenderObject() as RenderBox?;
+    final box = _popupKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || !box.attached) return false;
     return (box.localToGlobal(Offset.zero) & box.size).contains(pos);
   }
@@ -373,6 +414,7 @@ class _WordPopup {
     _modal = false;
     _anchor = null;
     _onAddWord = null;
+    _inCards = null;
   }
 
   static void toggle(
@@ -380,12 +422,20 @@ class _WordPopup {
     String word,
     Rect anchor, {
     WordPopupAddCallback? onAddWord,
+    WordPopupInCardsCallback? inCards,
   }) {
     if (_key(word) == _word && _entry != null && _modal) {
       hide();
       return;
     }
-    show(context, word, anchor, modal: true, onAddWord: onAddWord);
+    show(
+      context,
+      word,
+      anchor,
+      modal: true,
+      onAddWord: onAddWord,
+      inCards: inCards,
+    );
   }
 
   static Future<DictLookup?> _lookup(String word) async {
@@ -402,6 +452,7 @@ class _WordPopup {
     Rect anchor, {
     required bool modal,
     WordPopupAddCallback? onAddWord,
+    WordPopupInCardsCallback? inCards,
   }) {
     hide();
     final screen = MediaQuery.of(context).size;
@@ -416,6 +467,7 @@ class _WordPopup {
     _modal = modal;
     _anchor = anchor;
     _onAddWord = onAddWord;
+    _inCards = inCards;
     if (!modal) {
       // Failsafe: a hover popup never outlives this, even when no exit
       // event ever arrives (wheel-scrolled away under a stationary mouse,
@@ -461,6 +513,7 @@ class _WordPopup {
                     word: word,
                     future: future,
                     onAddWord: _onAddWord,
+                    inCards: _inCards,
                   ),
                 ),
               ),
@@ -512,11 +565,13 @@ class _WordPopupCard extends StatefulWidget {
   final String word;
   final Future<DictLookup?> future;
   final WordPopupAddCallback? onAddWord;
+  final WordPopupInCardsCallback? inCards;
 
   const _WordPopupCard({
     required this.word,
     required this.future,
     this.onAddWord,
+    this.inCards,
   });
 
   @override
@@ -525,6 +580,23 @@ class _WordPopupCard extends StatefulWidget {
 
 class _WordPopupCardState extends State<_WordPopupCard> {
   bool _adding = false;
+  bool? _alreadyInCards;
+  bool _justAdded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final check = widget.inCards;
+    if (check != null) {
+      unawaited(
+        check(widget.word).then((inCards) {
+          if (mounted) setState(() => _alreadyInCards = inCards);
+        }),
+      );
+    }
+  }
+
+  bool get _inCards => _justAdded || (_alreadyInCards ?? false);
 
   Widget _headerRow(
     String title,
@@ -547,20 +619,26 @@ class _WordPopupCardState extends State<_WordPopupCard> {
           ),
         ),
         if (widget.onAddWord != null)
-          LxIconAction(
-            icon: FIcons.plus,
-            tooltip: '加入卡片',
-            onPress: _adding
-                ? null
-                : () async {
-                    setState(() => _adding = true);
-                    try {
-                      await widget.onAddWord!(widget.word);
-                    } finally {
-                      if (mounted) setState(() => _adding = false);
-                    }
-                  },
-          ),
+          if (_inCards)
+            LxIconAction(icon: FIcons.check, tooltip: '已加入卡片', onPress: null)
+          else
+            LxIconAction(
+              icon: FIcons.plus,
+              tooltip: '加入卡片',
+              onPress: _adding
+                  ? null
+                  : () async {
+                      setState(() => _adding = true);
+                      try {
+                        await widget.onAddWord!(widget.word);
+                        // The add callbacks toast 已加入卡片/卡片已存在； either
+                        // outcome means the word is in the library now.
+                        if (mounted) setState(() => _justAdded = true);
+                      } finally {
+                        if (mounted) setState(() => _adding = false);
+                      }
+                    },
+            ),
       ],
     );
   }
@@ -627,4 +705,3 @@ class _WordPopupCardState extends State<_WordPopupCard> {
     );
   }
 }
-

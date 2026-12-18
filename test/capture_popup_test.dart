@@ -348,10 +348,7 @@ void main() {
         final system = messages.first['content'].toString();
         if (system.contains('原句')) {
           return _chatResponse(
-            jsonEncode({
-              'meaning': '吸引人的',
-              'translation': '这个游戏变得越来越吸引人了。',
-            }),
+            jsonEncode({'meaning': '吸引人的', 'translation': '这个游戏变得越来越吸引人了。'}),
           );
         }
         return _chatResponse(jsonEncode(_termReply));
@@ -739,7 +736,8 @@ void _dictTests() {
     });
     await tester.pumpAndSettle();
 
-    expect(_plain('went'), findsNothing);
+    // The source field still shows the typed form; the detail headword is
+    // the lemma, so check the note/tags instead of a bare 'went' text.
     expect(_plain('go'), findsOneWidget);
     expect(find.text('went 是 go 的过去式'), findsOneWidget);
     expect(find.text('柯林斯 ★★★★★'), findsOneWidget);
@@ -837,9 +835,16 @@ void _dictTests() {
 
     expect(find.text('n. 可数/不可数 [C/U]'), findsOneWidget);
     expect(find.text('CEFR A2'), findsOneWidget);
-    expect(find.textContaining('易混淆：affect (influence)'), findsOneWidget);
-    expect(find.text('have an effect · positive effect'), findsOneWidget);
-    expect(find.text('The storm had a serious effect.'), findsOneWidget);
+    // 易混淆行现在是「标签 + 可悬停词块 + 提示」的 Text.rich，不再是整句文本。
+    expect(find.textContaining('易混淆：'), findsOneWidget);
+    expect(find.text('affect'), findsOneWidget);
+    expect(find.textContaining('(influence)'), findsOneWidget);
+    // Collocations/examples render token-by-token (hover words) in the
+    // shared detail; check the pieces instead of whole strings.
+    expect(find.text('搭配'), findsOneWidget);
+    expect(find.text('have'), findsOneWidget);
+    expect(find.text('positive'), findsOneWidget);
+    expect(find.text('storm'), findsOneWidget);
     expect(find.text('这场暴风雪产生了严重影响。'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -970,6 +975,15 @@ void _dictTests() {
       });
       final store = DictExampleStore.atPath('${dir.path}/dict_examples.json');
       await store.load();
+      // The detail view reads examples through the dictionary's store, so
+      // the test dictionary must share the temp store the popup writes to.
+      final dictWithStore = Future.value(
+        OfflineDictionary.fromStrings(
+          _dictEntries,
+          _dictForms,
+          exampleStore: store,
+        ),
+      );
       final requests = <http.Request>[];
       CaptureCardDraft? saved;
       await _runAi(
@@ -1003,7 +1017,7 @@ void _dictTests() {
             aiClient: AiClient(),
             requests: requests,
             initialText: 'abandon',
-            dictionary: _dict(),
+            dictionary: dictWithStore,
             exampleStore: store,
             onSaveCard: (draft) async => saved = draft,
           );
@@ -1011,17 +1025,14 @@ void _dictTests() {
         },
       );
 
-      expect(
-        find.text('I will never abandon my plan to learn English.'),
-        findsOneWidget,
-      );
-      expect(
-        find.text('She abandoned the old house and moved to the city.'),
-        findsOneWidget,
-      );
+      // Detail-view examples render token-by-token (hover words), so the
+      // English halves are not single Text widgets; the Chinese halves are.
+      expect(find.text('never'), findsOneWidget);
+      expect(find.text('abandoned'), findsWidgets);
       expect(find.text('我永远不会放弃学习英语的计划。'), findsOneWidget);
       expect(find.text('她放弃了那栋老房子，搬到了城里。'), findsOneWidget);
-      expect(find.text('AI'), findsNWidgets(2));
+      // The detail example block has no AI badge (unlike the old compact
+      // card); the ai flag lives on the stored examples asserted below.
       expect(find.text('正在生成例句…'), findsNothing);
       final stored = store.examplesFor('abandon');
       expect(stored, hasLength(2));

@@ -662,11 +662,7 @@ class _CardReviewViewState extends State<CardReviewView>
   /// entry per join), syncs the block into this card's back, and tags the
   /// card AI补充. The supplement lives separately from enrich/mnemonics, so
   /// regenerating AI助记 never touches it.
-  Future<void> _addSupplement(
-    StudyCard card,
-    String term,
-    String added,
-  ) async {
+  Future<void> _addSupplement(StudyCard card, String term, String added) async {
     final key = normalizeAiWordKey(term);
     var existing = _aiInfoByWord[key];
     if (existing == null) {
@@ -1019,11 +1015,7 @@ class _CardReviewViewState extends State<CardReviewView>
       }
       _controller.notifyCardsChanged();
       unawaited(
-        syncAiInfoAfterSave(
-          _controller.repository,
-          info,
-          toDictionary: false,
-        ),
+        syncAiInfoAfterSave(_controller.repository, info, toDictionary: false),
       );
       if (!mounted) return;
       if (!silent) _toastAiCard('AI 助记已保存', '已云同步，其他设备也能看到');
@@ -1055,7 +1047,7 @@ class _CardReviewViewState extends State<CardReviewView>
     _toastAiCard(
       'AI 助记提示',
       '已切换为「${_controller.settings.activeAiMnemonicPrompt.name}」'
-      '，点击 AI 助记将按此生成',
+          '，点击 AI 助记将按此生成',
     );
   }
 
@@ -1092,11 +1084,7 @@ class _CardReviewViewState extends State<CardReviewView>
     setState(() => _aiInfoByWord[info.word] = updated);
     _controller.notifyCardsChanged();
     unawaited(
-      syncAiInfoAfterSave(
-        _controller.repository,
-        updated,
-        toDictionary: false,
-      ),
+      syncAiInfoAfterSave(_controller.repository, updated, toDictionary: false),
     );
     _toastAiCard('助记已保存', '已云同步，其他设备也能看到');
   }
@@ -1185,6 +1173,11 @@ class _CardReviewViewState extends State<CardReviewView>
     return out;
   }
 
+  /// Word-popup 已加入 check: the tapped word already has a card when its
+  /// lemma front is in the loaded queue (`_cards`).
+  Future<bool> _wordInCards(String word) async =>
+      wordPopupInCards(_controller, word);
+
   /// Plus-button handler from the word popup: adds [word] and toasts the
   /// outcome. ([_current] is captured so a rating advancing the queue
   /// mid-add cannot redirect the meaning hint.)
@@ -1270,6 +1263,7 @@ class _CardReviewViewState extends State<CardReviewView>
             aiBusyKinds: _aiBusyKindsFor(term),
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
             onAddWord: _addWordFromReview,
+            inCards: _wordInCards,
           ),
         if (info != null && !info.isEmpty) const SizedBox(height: LxSpace.md),
         AiWordActionRow(
@@ -1447,12 +1441,7 @@ class _CardReviewViewState extends State<CardReviewView>
         children: [
           _buildCounts(context, _queue!),
           const SizedBox(height: LxSpace.lg),
-          _buildReview(
-            context,
-            card,
-            compact: compact,
-            showAction: false,
-          ),
+          _buildReview(context, card, compact: compact, showAction: false),
         ],
       );
     }
@@ -1684,8 +1673,7 @@ class _CardReviewViewState extends State<CardReviewView>
         ? const <String>{}
         : exampleHighlightWords(
             frontTerm,
-            _dict?.lookup(frontTerm)?.entry.forms.values ??
-                const <String>[],
+            _dict?.lookup(frontTerm)?.entry.forms.values ?? const <String>[],
           );
     final frontExampleStyle = typography.sm.copyWith(
       fontSize: 14,
@@ -1721,6 +1709,7 @@ class _CardReviewViewState extends State<CardReviewView>
                       ),
                       hoverWords: true,
                       onAddWord: _addWordFromReview,
+                      inCards: _wordInCards,
                     ),
                   ),
                 ],
@@ -1745,6 +1734,7 @@ class _CardReviewViewState extends State<CardReviewView>
                             ex,
                             frontExampleStyle,
                             onAddWord: _addWordFromReview,
+                            inCards: _wordInCards,
                             highlightedWords: frontHighlightWords,
                             highlightStyle: frontExampleStyle.copyWith(
                               color: lx.accent,
@@ -1826,6 +1816,7 @@ class _CardReviewViewState extends State<CardReviewView>
                             ),
                             hoverWords: true,
                             onAddWord: _addWordFromReview,
+                            inCards: _wordInCards,
                           ),
                           if (card.originalText.isNotEmpty ||
                               card.suggestionText.isNotEmpty) ...[
@@ -1857,11 +1848,7 @@ class _CardReviewViewState extends State<CardReviewView>
   }
 
   /// The 墨墨单词 front header: the word on the left with its speaker.
-  Widget _buildWordTitleRow(
-    BuildContext context,
-    String word,
-    StudyCard card,
-  ) {
+  Widget _buildWordTitleRow(BuildContext context, String word, StudyCard card) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     return Row(
@@ -1898,11 +1885,7 @@ class _CardReviewViewState extends State<CardReviewView>
   /// 墨墨单词 (dictionary blocks merged with AI blocks in the saved
   /// `wordDetailOrder`, including AI 补充解释). Custom card backs that the
   /// dictionary/AI record does not already cover stay visible above it.
-  Widget _buildWordDetail(
-    BuildContext context,
-    StudyCard card,
-    String term,
-  ) {
+  Widget _buildWordDetail(BuildContext context, StudyCard card, String term) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final settings = _settings;
@@ -1923,6 +1906,7 @@ class _CardReviewViewState extends State<CardReviewView>
             ),
             hoverWords: true,
             onAddWord: _addWordFromReview,
+            inCards: _wordInCards,
           ),
         ),
       );
@@ -1943,6 +1927,7 @@ class _CardReviewViewState extends State<CardReviewView>
           onAiMnemonic: () => _runAiMnemonic(card, term),
           onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
           onAddWord: _addWordFromReview,
+          inCards: _wordInCards,
         ),
       );
     } else {
@@ -1966,6 +1951,7 @@ class _CardReviewViewState extends State<CardReviewView>
             aiBusyKinds: _aiBusyKindsFor(term),
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
             onAddWord: _addWordFromReview,
+            inCards: _wordInCards,
           ),
         );
       }
@@ -1992,8 +1978,7 @@ class _CardReviewViewState extends State<CardReviewView>
     if (text.isEmpty) return true;
     final entry = lookup?.entry;
     if (entry != null) {
-      if (entry.phonetic.isNotEmpty &&
-          text.contains('/${entry.phonetic}/')) {
+      if (entry.phonetic.isNotEmpty && text.contains('/${entry.phonetic}/')) {
         return true;
       }
       for (final sense in entry.senses) {

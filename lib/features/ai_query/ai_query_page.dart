@@ -475,7 +475,11 @@ class _AiQueryPageState extends State<AiQueryPage> {
       source: 'query',
       sourceLabel: _sourceLabelFor(record.question),
       category: category,
-      kind: inferCardKindFrom(source: 'query', category: category, front: front),
+      kind: inferCardKindFrom(
+        source: 'query',
+        category: category,
+        front: front,
+      ),
       tags: ['AI查询', record.modeName],
       originalText: record.question,
       originApp: 'LingoX',
@@ -720,74 +724,75 @@ class _AiQueryPageState extends State<AiQueryPage> {
         word,
         sourceLabel: 'AI查询',
       ),
+      inCards: (word) => wordPopupInCards(widget.controller, word),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-        _QueryInputCard(
-          controller: _inputController,
-          focusNode: _inputFocus,
-          compact: compact,
-          loading: _loading,
-          onSubmit: _submit,
-        ),
-        if (_loading) ...[
-          const SizedBox(height: 12),
-          if (_pendingDict != null) ...[
-            _DictCard(
-              lookup: _pendingDict!,
-              detailOrder: widget.controller.settings.wordDetailOrder,
-              hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
-            ),
+          _QueryInputCard(
+            controller: _inputController,
+            focusNode: _inputFocus,
+            compact: compact,
+            loading: _loading,
+            onSubmit: _submit,
+          ),
+          if (_loading) ...[
             const SizedBox(height: 12),
+            if (_pendingDict != null) ...[
+              _DictCard(
+                lookup: _pendingDict!,
+                detailOrder: widget.controller.settings.wordDetailOrder,
+                hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
+              ),
+              const SizedBox(height: 12),
+            ],
+            _StreamingQueryCard(
+              question: _pendingQuestion,
+              stream: _stream,
+              onStop: _stopQuery,
+            ),
           ],
-          _StreamingQueryCard(
-            question: _pendingQuestion,
-            stream: _stream,
-            onStop: _stopQuery,
-          ),
-        ],
-        const SizedBox(height: 12),
-        if (current == null)
-          const LxCard(
-            child: LxEmptyState(
-              icon: FIcons.textSearch,
-              title: '有什么想问的？',
-              message: '直接输入你的问题，AI 会判断是查词、语法还是纠错并作答。答案里的要点可以一键加入卡片。',
-            ),
-          )
-        else
-          KeyedSubtree(
-            key: _resultKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _DictForQuestion(
-                  question: current.question,
-                  detailOrder: widget.controller.settings.wordDetailOrder,
-                  hiddenBlocks:
-                      widget.controller.settings.wordDetailHiddenBlocks,
-                ),
-                _ResultCard(
-                  record: current,
-                  dictOnly: _isDictOnly(current),
-                  aiHint:
-                      _isDictOnly(current) &&
-                      !_aiReady(widget.controller.settings),
-                  onCopy: () => _copyAnswer(
-                    [
-                      current.answer,
-                      _mnemonicsText(current.mnemonics),
-                    ].where((part) => part.isNotEmpty).join('\n\n'),
+          const SizedBox(height: 12),
+          if (current == null)
+            const LxCard(
+              child: LxEmptyState(
+                icon: FIcons.textSearch,
+                title: '有什么想问的？',
+                message: '直接输入你的问题，AI 会判断是查词、语法还是纠错并作答。答案里的要点可以一键加入卡片。',
+              ),
+            )
+          else
+            KeyedSubtree(
+              key: _resultKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _DictForQuestion(
+                    question: current.question,
+                    detailOrder: widget.controller.settings.wordDetailOrder,
+                    hiddenBlocks:
+                        widget.controller.settings.wordDetailHiddenBlocks,
                   ),
-                  onAddWhole: () => _addWhole(current),
-                  onAddCard: (i) => _addCard(current, i),
-                  onEditCard: (i) => _editAndAddCard(current, i),
-                  onAddAll: () => _addAllCards(current),
-                ),
-              ],
+                  _ResultCard(
+                    record: current,
+                    dictOnly: _isDictOnly(current),
+                    aiHint:
+                        _isDictOnly(current) &&
+                        !_aiReady(widget.controller.settings),
+                    onCopy: () => _copyAnswer(
+                      [
+                        current.answer,
+                        _mnemonicsText(current.mnemonics),
+                      ].where((part) => part.isNotEmpty).join('\n\n'),
+                    ),
+                    onAddWhole: () => _addWhole(current),
+                    onAddCard: (i) => _addCard(current, i),
+                    onEditCard: (i) => _editAndAddCard(current, i),
+                    onAddAll: () => _addAllCards(current),
+                  ),
+                ],
+              ),
             ),
-          ),
-      ],
+        ],
       ),
     );
   }

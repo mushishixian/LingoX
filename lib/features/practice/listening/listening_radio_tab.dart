@@ -93,8 +93,9 @@ class _ListeningRadioTabState extends State<ListeningRadioTab> {
               c.srs?.state == CardSrsState.relearning)
             c,
       ],
-      _RadioPool.shuffle => List<StudyCard>.of(widget.cards)
-        ..shuffle(math.Random()),
+      _RadioPool.shuffle => List<StudyCard>.of(
+        widget.cards,
+      )..shuffle(math.Random()),
     };
     _playlist = filtered;
     if (_playlist.isEmpty) {
@@ -370,6 +371,8 @@ class _ListeningRadioTabState extends State<ListeningRadioTab> {
                               w,
                               sourceLabel: '磨耳朵',
                             ),
+                            inCards: (w) =>
+                                wordPopupInCards(widget.controller, w),
                           ),
                         ),
                         if (_caption == _RadioCaption.bilingual &&

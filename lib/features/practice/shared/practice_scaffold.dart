@@ -48,7 +48,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
                 ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.md),
+          padding: EdgeInsets.fromLTRB(pad, 0, pad, LxSpace.sm),
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

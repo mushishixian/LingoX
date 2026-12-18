@@ -1203,6 +1203,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'review card sparkles: appears after reveal, adds AI 补充 and syncs',
+    (tester) async {
+      final repository = LocalFallbackRepository.inMemory();
+      await repository.init();
+      await repository.addStudyCard(
+        source: 'maimemo',
+        sourceLabel: '墨墨背词',
+        category: WritingIssueCategory.vocabulary,
+        front: 'constable',
+        back: 'n. 治安官',
+      );
+      await _pumpPage(
+        tester,
+        items: [_item('constable', null, 0)],
+        repository: repository,
+      );
+
+      // No sparkles on the question side; it joins the revealed answer.
+      expect(find.byIcon(FIcons.sparkles), findsNothing);
+      await _tapText(tester, '显示释义');
+      expect(find.byIcon(FIcons.sparkles), findsOneWidget);
+
+      await tester.tap(find.byIcon(FIcons.sparkles));
+      await tester.pumpAndSettle();
+      await _tapText(tester, '词根与助记');
+      expect(find.text('全部加入卡片'), findsOneWidget);
+      await _tapText(tester, '全部加入卡片');
+
+      final info = await repository.getAiWordInfo('constable');
+      expect(info?.supplements, ['词根与助记补充说明']);
+      expect(find.text('AI 补充解释'), findsOneWidget);
+      expect(find.textContaining('词根与助记补充说明'), findsWidgets);
+
+      final card = await repository.findStudyCardByFront('constable');
+      expect(card, isNotNull);
+      expect(card!.back, 'n. 治安官\n\nAI 补充解释：\n- 词根与助记补充说明');
+      expect(card.tags, contains('AI补充'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('practice-created card carries stored supplements on its back', (
     tester,
   ) async {

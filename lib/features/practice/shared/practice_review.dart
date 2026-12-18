@@ -704,7 +704,7 @@ class _PracticeReviewViewState<
       children: [
         _buildProgress(context),
         if (!_practice && widget.items.isNotEmpty) ...[
-          const SizedBox(height: LxSpace.sm),
+          const SizedBox(height: LxSpace.xs),
           // A phone keeps both settings behind the sheet button.
           if (compact)
             _buildSettingsSummary(context)
@@ -715,16 +715,16 @@ class _PracticeReviewViewState<
               options: kPracticeNewPerDayOptions,
               onSelect: _setNewPerDay,
             ),
-            const SizedBox(height: LxSpace.sm),
+            const SizedBox(height: LxSpace.xs),
             _QuizKindRow(
               current: widget.quizKindOf(widget.controller.settings),
               onSelect: (k) => _setQuizKind(k),
             ),
-            const SizedBox(height: LxSpace.sm),
+            const SizedBox(height: LxSpace.xs),
             _showExamplesSwitch(),
           ],
         ],
-        const SizedBox(height: LxSpace.md),
+        const SizedBox(height: LxSpace.sm),
         if (item == null)
           _buildDone(context, compact: compact)
         else
@@ -922,7 +922,7 @@ class _PracticeReviewViewState<
                 ),
             ],
           ),
-          const SizedBox(height: LxSpace.lg),
+          const SizedBox(height: LxSpace.md),
           _buildPrompt(context, question),
           if (_kindNote(item) case final note?) ...[
             const SizedBox(height: LxSpace.md),
@@ -943,7 +943,7 @@ class _PracticeReviewViewState<
         children: [
           card,
           if (answered) ...[
-            const SizedBox(height: LxSpace.md),
+            const SizedBox(height: LxSpace.sm),
             _buildFeedback(context, item, question, compact: compact),
           ],
         ],
@@ -953,10 +953,10 @@ class _PracticeReviewViewState<
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         card,
-        const SizedBox(height: LxSpace.md),
+        const SizedBox(height: LxSpace.sm),
         ..._answerControls(context, item, compact: false),
         if (answered) ...[
-          const SizedBox(height: LxSpace.md),
+          const SizedBox(height: LxSpace.sm),
           _buildFeedback(context, item, question, compact: compact),
         ],
       ],

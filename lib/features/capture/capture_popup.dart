@@ -34,6 +34,7 @@ class CapturePopup extends StatefulWidget {
     this.initialContext = '',
     required this.onClose,
     required this.onSaveCard,
+    this.onWordInCards,
     this.onFindCard,
     this.onLoadAiInfo,
     this.onSaveAiInfo,
@@ -62,6 +63,9 @@ class CapturePopup extends StatefulWidget {
   final String initialContext;
   final VoidCallback onClose;
   final Future<void> Function(CaptureCardDraft draft) onSaveCard;
+
+  /// Word-popup 已加入 check (host repository). Null always shows plus.
+  final Future<bool> Function(String word)? onWordInCards;
 
   /// Looks up a card with the same front as the draft. Null skips the check.
   final Future<CaptureSavedCard?> Function(String front)? onFindCard;
@@ -123,6 +127,10 @@ class _CapturePopupState extends State<CapturePopup> {
   final Map<String, String> _streamingMnemonicByWord = {};
   AiCancelToken? _aiEnrichCancel;
   AiCancelToken? _aiMnemonicCancel;
+
+  /// The AI was asked for the current text via AI 详解， so the button is
+  /// no longer offered. Reset by every new request.
+  bool _aiAsked = false;
   bool _failed = false;
   bool _unconfigured = false;
   CaptureTranslation? _result;
@@ -202,6 +210,7 @@ class _CapturePopupState extends State<CapturePopup> {
     _aiMnemonicCancel = null;
     _streamingEnrichByWord.clear();
     _streamingMnemonicByWord.clear();
+    _aiAsked = false;
     _failed = false;
     _unconfigured = false;
     _result = null;
@@ -249,8 +258,7 @@ class _CapturePopupState extends State<CapturePopup> {
   /// Whether the 原句 block shows: there is a context sentence and the
   /// source still is the text the popup was opened with.
   bool get _showsContext =>
-      widget.initialContext.trim().isNotEmpty &&
-      _isInitialText(_source.text);
+      widget.initialContext.trim().isNotEmpty && _isInitialText(_source.text);
 
   /// The card the popup would save for the current result, or null.
   CaptureCardDraft? get _draft {
@@ -385,7 +393,10 @@ class _CapturePopupState extends State<CapturePopup> {
   Future<void> _requestAi(int id, String text) async {
     _stream.value = null;
     setState(() {
+      _aiAsked = true;
+      _loading = true;
       _failed = false;
+      _unconfigured = false;
     });
     final result = await _callAi(text, id);
     if (!mounted || id != _requestId) return;
@@ -457,8 +468,7 @@ class _CapturePopupState extends State<CapturePopup> {
     final senses = _aiInfo?.enrich['senses'];
     if (senses is List) {
       for (final s in senses) {
-        if (s is Map &&
-            (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
+        if (s is Map && (s['meaning']?.toString().trim().isNotEmpty ?? false)) {
           return s['meaning'].toString().trim();
         }
       }
@@ -506,9 +516,7 @@ class _CapturePopupState extends State<CapturePopup> {
         },
       );
       if (!mounted || cancel.isCancelled) return;
-      final enrich = raw == null
-          ? null
-          : pruneAiEnrichAgainstEntry(raw, entry);
+      final enrich = raw == null ? null : pruneAiEnrichAgainstEntry(raw, entry);
       if (enrich == null || enrich.isEmpty) {
         _toastAi('AI 未发现缺失信息', '词典已有信息完整，AI 返回的都是重复内容');
         return;
@@ -630,8 +638,18 @@ class _CapturePopupState extends State<CapturePopup> {
     }
   }
 
-  /// Ctrl+Enter (⌘+Enter on macOS) under a dictionary hit runs AI完善.
+  /// 'AI 详解' under a dictionary hit: offered once per text when AI is set up.
+  bool get _canAskAi => _dict != null && !_aiAsked && _aiReady;
+
+  void _askAi() => _requestAi(_requestId, _source.text.trim());
+
+  /// Ctrl+Enter (⌘+Enter on macOS) under a dictionary hit asks AI 详解
+  /// when offered, else runs AI完善.
   void _askAiFromKeyboard() {
+    if (_canAskAi) {
+      _askAi();
+      return;
+    }
     final dict = _dict;
     if (dict != null) unawaited(_runAiEnrich(dict.entry.word, dict));
   }
@@ -647,6 +665,16 @@ class _CapturePopupState extends State<CapturePopup> {
     final text = _source.text.trim();
     if (text.isEmpty) return;
     setState(() => _startRequest(text));
+  }
+
+  /// 重试： under a dictionary hit only the AI is called again; otherwise
+  /// the whole translation runs again.
+  void _onRetry() {
+    if (_dict != null) {
+      _askAi();
+    } else {
+      _retranslate();
+    }
   }
 
   void _setTarget(String value) {
@@ -858,8 +886,7 @@ class _CapturePopupState extends State<CapturePopup> {
                     child: AiWordActionRow(
                       compact: true,
                       busyKinds: _aiBusyKinds,
-                      onEnrich: () =>
-                          _runAiEnrich(_dict!.entry.word, _dict!),
+                      onEnrich: () => _runAiEnrich(_dict!.entry.word, _dict!),
                       onMnemonic: () =>
                           _runAiMnemonic(_dict!.entry.word, _dict!),
                     ),
@@ -991,10 +1018,7 @@ class _CapturePopupState extends State<CapturePopup> {
         spans.add(
           TextSpan(
             text: sentence.substring(match.start, match.end),
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: lx.accent,
-            ),
+            style: TextStyle(fontWeight: FontWeight.w700, color: lx.accent),
           ),
         );
         start = match.end;
@@ -1067,7 +1091,13 @@ class _CapturePopupState extends State<CapturePopup> {
 
     // A dictionary hit is shown at once; the AI part follows underneath.
     final dict = _dict;
-    if (dict != null) return _dictBody(lx, typo, dict);
+    if (dict != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [_dictBody(lx, typo, dict), _aiExtras(lx, typo)],
+      );
+    }
 
     if (_loading) return _streamingTranslation(lx, typo);
     if (_unconfigured) {
@@ -1198,6 +1228,115 @@ class _CapturePopupState extends State<CapturePopup> {
     );
   }
 
+  /// The AI part under the dictionary block: the 'AI 详解' button (or the
+  /// setup hint), loading, failure, and the AI example and note. When the
+  /// full detail is on, the example/note render inside [DictEntryView]
+  /// instead (see [_dictFullBody]), so only the button row shows here.
+  Widget _aiExtras(LxColors lx, FTypography typo) {
+    final muted = typo.sm.copyWith(color: lx.textMuted);
+    if (_loading) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: ValueListenableBuilder<AiStreamUpdate?>(
+          valueListenable: _stream,
+          builder: (context, update, _) {
+            final text = update?.text ?? '';
+            if (text.isEmpty) {
+              return Row(
+                children: [
+                  const FCircularProgress(
+                    size: FCircularProgressSizeVariant.sm,
+                  ),
+                  const SizedBox(width: 8),
+                  Text('AI 补充中…', style: typo.xs.copyWith(color: lx.textMuted)),
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Flexible(child: Text(text, style: muted)),
+                const SizedBox(width: 4),
+                AiStreamingCaret(color: lx.accent),
+              ],
+            );
+          },
+        ),
+      );
+    }
+    if (_failed) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Row(
+          children: [
+            Text('AI 补充失败', style: typo.xs.copyWith(color: lx.textMuted)),
+            const SizedBox(width: 8),
+            FButton(
+              size: FButtonSizeVariant.sm,
+              variant: FButtonVariant.outline,
+              onPress: _onRetry,
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_dict != null && !_aiAsked) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: _aiReady
+            ? FButton(
+                size: FButtonSizeVariant.sm,
+                variant: FButtonVariant.outline,
+                mainAxisSize: MainAxisSize.min,
+                prefix: const Icon(FIcons.sparkles),
+                onPress: _askAi,
+                child: const Text('AI 详解'),
+              )
+            : Text(
+                '配置 AI 后可显示例句和讲解',
+                style: typo.xs.copyWith(color: lx.textMuted),
+              ),
+      );
+    }
+    final result = _result;
+    if (result == null) return const SizedBox.shrink();
+    if (result.exampleEn.isEmpty &&
+        result.exampleZh.isEmpty &&
+        result.note.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    // Full detail shows example/note inside DictEntryView.
+    if (widget.settings.captureShowDetails) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (result.exampleEn.isNotEmpty)
+            _exampleCard(
+              lx,
+              typo,
+              en: result.exampleEn,
+              zh: result.exampleZh,
+              ttsId: 'capture-ex',
+            )
+          else if (result.exampleZh.isNotEmpty)
+            Text(result.exampleZh, style: muted),
+          if (result.note.isNotEmpty) ...[
+            if (result.exampleEn.isNotEmpty || result.exampleZh.isNotEmpty)
+              const SizedBox(height: 10),
+            Text(
+              result.note,
+              style: typo.xs.copyWith(color: lx.textSubtle, height: 1.5),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   /// Full dictionary detail (instant): reuses the shared [DictEntryView] —
   /// same blocks, saved block order and hover explanations as every other
   /// word detail, including the AI完善/AI助记 buttons. The buttons persist
@@ -1246,10 +1385,39 @@ class _CapturePopupState extends State<CapturePopup> {
           onAiMnemonic: () => _runAiMnemonic(display.entry.word, display),
           onEditMnemonic: _editMnemonic,
           onAddWord: _addWordFromDetailPopup,
+          inCards: widget.onWordInCards,
         ),
         if (_examplesLoading && _result == null) ...[
           const SizedBox(height: 8),
           Text('正在生成例句…', style: typo.xs.copyWith(color: lx.textMuted)),
+        ],
+        if (_result != null &&
+            (_result!.exampleEn.trim().isNotEmpty ||
+                _result!.exampleZh.trim().isNotEmpty ||
+                _result!.note.trim().isNotEmpty)) ...[
+          const SizedBox(height: 14),
+          if (_result!.exampleEn.trim().isNotEmpty)
+            _exampleCard(
+              lx,
+              typo,
+              en: _result!.exampleEn,
+              zh: _result!.exampleZh,
+              ttsId: 'capture-ex',
+            )
+          else if (_result!.exampleZh.trim().isNotEmpty)
+            Text(
+              _result!.exampleZh,
+              style: typo.sm.copyWith(color: lx.textMuted),
+            ),
+          if (_result!.note.trim().isNotEmpty) ...[
+            if (_result!.exampleEn.trim().isNotEmpty ||
+                _result!.exampleZh.trim().isNotEmpty)
+              const SizedBox(height: 10),
+            Text(
+              _result!.note,
+              style: typo.xs.copyWith(color: lx.textSubtle, height: 1.5),
+            ),
+          ],
         ],
       ],
     );
