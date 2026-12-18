@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -190,24 +192,74 @@ class PocketBaseSyncService {
       );
 
       var pushed = 0;
+      // Checkpoint uploaded versions as we go, not only after the whole batch:
+      // an interrupted/failed sync must not re-upload everything from scratch
+      // (the AI data split made the first upload much larger).
       final pushedVersions = <String, String>{};
-      for (final entry in toPushRemotely) {
-        final saved = await client.upsertSyncItem(
-          baseUrl,
-          token,
-          ownerId: userId,
-          item: entry.item,
-          existingRecordId: entry.existingId,
+      Future<void> flushCheckpoint() async {
+        if (pushedVersions.isEmpty) return;
+        await repository.markSyncResult(
+          pushedVersions: Map<String, String>.of(pushedVersions),
         );
-        pushed++;
-        pushedVersions[entry.item.compositeKey] = entry.item.clientUpdatedAt;
-        final ru = saved.remoteUpdated;
-        if (ru != null &&
-            ru.isNotEmpty &&
-            (maxRemoteUpdated == null || ru.compareTo(maxRemoteUpdated) > 0)) {
-          maxRemoteUpdated = ru;
+        pushedVersions.clear();
+      }
+
+      const pushConcurrency = 6;
+      const checkpointEvery = 24;
+      var sinceCheckpoint = 0;
+      for (var start = 0; start < toPushRemotely.length; start += pushConcurrency) {
+        final end = math.min(start + pushConcurrency, toPushRemotely.length);
+        final chunk = toPushRemotely.sublist(start, end);
+        final results = await Future.wait([
+          for (final entry in chunk)
+            () async {
+              try {
+                final saved = await client.upsertSyncItem(
+                  baseUrl,
+                  token,
+                  ownerId: userId,
+                  item: entry.item,
+                  existingRecordId: entry.existingId,
+                );
+                return (entry: entry, saved: saved, error: null, stack: null);
+              } catch (e, st) {
+                return (entry: entry, saved: null, error: e, stack: st);
+              }
+            }(),
+        ]);
+        Object? firstError;
+        StackTrace? firstStack;
+        for (final r in results) {
+          if (r.error != null) {
+            firstError ??= r.error;
+            firstStack ??= r.stack;
+            continue;
+          }
+          final saved = r.saved!;
+          pushed++;
+          pushedVersions[r.entry.item.compositeKey] =
+              r.entry.item.clientUpdatedAt;
+          final ru = saved.remoteUpdated;
+          if (ru != null &&
+              ru.isNotEmpty &&
+              (maxRemoteUpdated == null || ru.compareTo(maxRemoteUpdated) > 0)) {
+            maxRemoteUpdated = ru;
+          }
+          sinceCheckpoint++;
+        }
+        if (sinceCheckpoint >= checkpointEvery) {
+          await flushCheckpoint();
+          sinceCheckpoint = 0;
+        }
+        if (firstError != null) {
+          await flushCheckpoint();
+          Error.throwWithStackTrace(
+            firstError,
+            firstStack ?? StackTrace.current,
+          );
         }
       }
+      await flushCheckpoint();
 
       // 4. Apply remote changes locally.
       final applyRes = await repository.applyRemoteSyncItems(
@@ -216,10 +268,7 @@ class PocketBaseSyncService {
         syncSettings: effectiveSettings.pbSyncSettings,
       );
 
-      await repository.markSyncResult(
-        cursor: maxRemoteUpdated,
-        pushedVersions: pushedVersions,
-      );
+      await repository.markSyncResult(cursor: maxRemoteUpdated);
 
       final nowIso = DateTime.now().toUtc().toIso8601String();
       final parts = <String>[
