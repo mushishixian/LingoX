@@ -595,9 +595,13 @@ if [[ $SKIP_WINDOWS == 0 ]]; then
 fi
 
 HAS_LINUX_ANDROID=0
-if [[ -d "${ANDROID_HOME:-}" || -d "${ANDROID_SDK_ROOT:-}" || -d "/data/Android" || -d "$HOME/Android/Sdk" ]]; then
-  HAS_LINUX_ANDROID=1
-fi
+for _sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "/data/Android" "$HOME/Android/Sdk" "$HOME/android-sdk"; do
+  if [[ -n "$_sdk" && -d "$_sdk" ]]; then
+    HAS_LINUX_ANDROID=1
+    export ANDROID_HOME="${ANDROID_HOME:-$_sdk}"
+    break
+  fi
+done
 
 run_windows_build() {
   sync_windows_mirror
