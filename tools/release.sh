@@ -581,7 +581,7 @@ SETUP_NAME="LingoX-${TAG}-setup.exe"
 # --- 3 & 4. Build Android + Windows (parallel when Linux Android SDK exists) --
 DEV_WAS_RUNNING=0
 if [[ $SKIP_WINDOWS == 0 ]]; then
-  if tmux has-session -t lingox 2>/dev/null; then
+  if tmux has-session -t =lingox 2>/dev/null; then
     DEV_WAS_RUNNING=1
     log "stopping Windows dev app"
     "$ROOT/tools/dev_windows.sh" stop || true
@@ -661,9 +661,13 @@ else
     elif [[ -f "/mnt/c/Data/flutter/bin/flutter.bat" ]]; then
       log "no Linux Android SDK; building APK via Windows mirror $MIRROR_WSL"
       sync_windows_mirror
-      WIN_APK_CMD='if not exist "%JAVA_HOME%\bin\java.exe" if exist "%JAVA_HOME%\Library\bin\java.exe" set "JAVA_HOME=%JAVA_HOME%\Library" && set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
+      WIN_ENV_ARGS=()
+      if [[ ! -f "/mnt/d/Code/Java/bin/java.exe" && -f "/mnt/d/Code/Java/Library/bin/java.exe" ]]; then
+        WIN_ENV_ARGS=(env "WSLENV=${WSLENV:+${WSLENV}:}JAVA_HOME" 'JAVA_HOME=D:\Code\Java\Library')
+      fi
+      WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
       APK_RC=0
-      run_with_progress "Android APK" "$DIST/apk-build.log" cmd.exe /c "$WIN_APK_CMD" </dev/null || APK_RC=$?
+      run_with_progress "Android APK" "$DIST/apk-build.log" "${WIN_ENV_ARGS[@]}" cmd.exe /c "$WIN_APK_CMD" </dev/null || APK_RC=$?
       if [[ $APK_RC -ne 0 ]]; then
         tail -n 40 "$DIST/apk-build.log" >&2
         die "Windows flutter build apk failed (exit $APK_RC)"

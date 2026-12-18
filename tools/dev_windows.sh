@@ -295,7 +295,7 @@ wait_for_launch() {
 }
 
 cmd_start() {
-  if tmux has-session -t "$SESSION" 2>/dev/null; then
+  if tmux has-session -t "=$SESSION" 2>/dev/null; then
     log "stopping existing tmux session '$SESSION'"
     send_key q || true
     local i
@@ -303,7 +303,7 @@ cmd_start() {
       app_running || break
       sleep 1
     done
-    tmux kill-session -t "$SESSION" 2>/dev/null || true
+    tmux kill-session -t "=$SESSION" 2>/dev/null || true
   fi
   # A previous app instance can outlive its tmux pane; clear it so the new run starts clean.
   if app_running; then
@@ -336,13 +336,13 @@ cmd_start() {
 }
 
 cmd_stop() {
-  if ! tmux has-session -t "$SESSION" 2>/dev/null; then
+  if ! tmux has-session -t "=$SESSION" 2>/dev/null; then
     log "no tmux session '$SESSION'"
     return 0
   fi
   send_key q || true
   sleep 3
-  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  tmux kill-session -t "=$SESSION" 2>/dev/null || true
   app_running && taskkill.exe /IM lingox.exe /F </dev/null >/dev/null 2>&1 || true
   clean_leaked_flutter_procs
   log "stopped"
