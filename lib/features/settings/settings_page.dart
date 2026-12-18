@@ -834,9 +834,7 @@ class _SettingsPageState extends State<SettingsPage> {
             _resultRow(
               ctx,
               '模式',
-              r.mode == FsrsOptimizeMode.full
-                  ? '完整训练（21 个参数）'
-                  : '仅预训练（w0–w3）',
+              r.mode == FsrsOptimizeMode.full ? '完整训练（21 个参数）' : '仅预训练（w0–w3）',
             ),
             _resultRow(ctx, '复习次数', '${r.itemCount}'),
             _resultRow(
@@ -900,9 +898,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
-            Expanded(
-              child: Text(value, style: _ts(context, size: 14)),
-            ),
+            Expanded(child: Text(value, style: _ts(context, size: 14))),
           ],
         ),
       );
@@ -938,9 +934,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _resetFsrsParams() async {
     _srsParamsCtrl.clear();
-    await _saveFsrsChange(
-      widget.controller.settings.copyWith(srsParams: ''),
-    );
+    await _saveFsrsChange(widget.controller.settings.copyWith(srsParams: ''));
   }
 
   AppSettings _buildMaiMemoSettings() => widget.controller.settings.copyWith(
@@ -955,7 +949,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// Loads the 墨墨 plan card each time the 墨墨 tab is opened, when 墨墨 is set up.
   void _maybeLoadMaiMemoPlan() {
-    if (_selectedTab != 1 || !widget.controller.settings.maimemoConfigured) {
+    if (_selectedTab != _maimemoTab ||
+        !widget.controller.settings.maimemoConfigured) {
       return;
     }
     _loadMaiMemoPlan();
@@ -1026,31 +1021,33 @@ class _SettingsPageState extends State<SettingsPage> {
 
   static const _tabs = [
     ('AI 配置', FIcons.botMessageSquare),
-    ('墨墨 API', FIcons.bookOpen),
-    ('通用外观', FIcons.sun),
     ('学习目标', FIcons.flame),
-    ('本地数据', FIcons.database),
-    ('Anki 同步', FIcons.layers),
-    ('云同步', FIcons.cloud),
     ('卡片复习', FIcons.calendarClock),
     ('卡片设置', FIcons.listOrdered),
+    ('通用外观', FIcons.sun),
     ('划词翻译', FIcons.textCursorInput),
+    ('墨墨 API', FIcons.bookOpen),
+    ('Anki 同步', FIcons.layers),
+    ('云同步', FIcons.cloud),
+    ('语音与本地数据', FIcons.database),
     ('关于软件', FIcons.info),
   ];
 
   /// Index of the Anki tab in [_tabs]. Shown only where AnkiConnect runs.
-  static const _ankiTab = 5;
-  static const _syncTab = 6;
-  static const _reviewTab = 7;
-  static const _cardTab = 8;
-  static const _captureTab = 9;
+  static const _ankiTab = 7;
+  static const _syncTab = 8;
+  static const _reviewTab = 2;
+  static const _cardTab = 3;
+  static const _captureTab = 5;
   static const _aboutTab = 10;
+  static const _maimemoTab = 6;
+  static const _storageTab = 9;
 
   /// Phone list groups: (group title, indexes into [_tabs]).
   static const _menuGroups = <(String, List<int>)>[
-    ('学习', [0, 3, _reviewTab, _cardTab, _captureTab]),
-    ('连接', [1, _ankiTab, _syncTab]),
-    ('通用', [2, 4, _aboutTab]),
+    ('学习', [0, 1, _reviewTab, _cardTab, _captureTab]),
+    ('连接', [_maimemoTab, _ankiTab, _syncTab]),
+    ('通用', [4, _storageTab, _aboutTab]),
   ];
 
   bool _tabVisible(int index) =>
@@ -1098,7 +1095,7 @@ class _SettingsPageState extends State<SettingsPage> {
         dense: true,
       );
     }
-    if (index == 1) {
+    if (index == _maimemoTab) {
       final connected = s.maimemoToken.trim().isNotEmpty;
       return _StatusPill(
         label: connected ? '已连接' : '未配置',
@@ -1108,20 +1105,21 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     final text = switch (index) {
       0 => '${s.activeProfile.name} · ${s.aiModel}',
-      2 =>
+      4 =>
         '${switch (s.themeMode) {
           'dark' || 'glass' => '深色模式',
           _ => '干净浅色',
         }} · ${(s.uiScale * 100).round()}%',
-      3 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
+      1 => '每日 ${s.dailyNewWords} 新词 / ${s.dailyReviewLimit} 复习',
       _cardTab =>
         '详情区块显示 '
-        '${resolveWordDetailOrder(s.wordDetailOrder).where((k) => !s.wordDetailHiddenBlocks.contains(k)).length}'
-        '/${resolveWordDetailOrder(s.wordDetailOrder).length} 项',
+            '${resolveWordDetailOrder(s.wordDetailOrder).where((k) => !s.wordDetailHiddenBlocks.contains(k)).length}'
+            '/${resolveWordDetailOrder(s.wordDetailOrder).length} 项',
       _aboutTab => _appInfo == null ? '' : 'v${_appInfo!.version}',
       _captureTab =>
         '${displayAccelerator(s.captureHotkey)}${s.captureEnabled ? '' : ' · 已关闭'}',
-      _ => '本机文件',
+      _storageTab => '本机文件',
+      _ => '',
     };
     return Text(
       text,
@@ -1355,13 +1353,13 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildTabContent(BuildContext context, int index) {
     final cards = switch (index) {
       0 => _aiCards(context),
-      1 => _maimemoCards(context),
-      2 => _appearanceCards(context),
-      3 => _goalCards(context),
-      4 => _storageCards(context),
-      _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
+      1 => _goalCards(context),
       _reviewTab => _reviewCards(context),
       _cardTab => _cardSettingsCards(context),
+      4 => _appearanceCards(context),
+      _maimemoTab => _maimemoCards(context),
+      _storageTab => _storageCards(context),
+      _syncTab => [_PocketBaseSettingsSection(controller: widget.controller)],
       _captureTab => _captureCards(context),
       _aboutTab => _aboutCards(context),
       _ => [_AnkiSettingsSection(controller: widget.controller)],
@@ -1676,7 +1674,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 // The default is stored as '' so later default changes reach
                 // users who never edited it.
                 final stored = text == kDefaultChatGlobalPrompt ? '' : text;
-                if (stored.isEmpty) _chatPromptCtrl.text = kDefaultChatGlobalPrompt;
+                if (stored.isEmpty) {
+                  _chatPromptCtrl.text = kDefaultChatGlobalPrompt;
+                }
                 _saveSettings(settings.copyWith(chatGlobalPrompt: stored));
               },
               child: const Text('保存对话提示词'),
@@ -1855,10 +1855,6 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      if (widget.controller.settings.maimemoConfigured)
-        _maimemoPlanCard(context),
-      if (widget.controller.settings.maimemoConfigured)
-        _MaiMemoStickingSection(controller: widget.controller),
       if (_notepads.isNotEmpty)
         _FormCard(
           title: '我的墨墨云词本 (${_notepads.length})',
@@ -1906,6 +1902,10 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      if (widget.controller.settings.maimemoConfigured)
+        _maimemoPlanCard(context),
+      if (widget.controller.settings.maimemoConfigured)
+        _MaiMemoStickingSection(controller: widget.controller),
     ];
   }
 
@@ -2005,6 +2005,30 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       _FormCard(
+        title: '主题色板',
+        description: '选择应用的主色调',
+        children: [
+          Row(
+            children: [
+              for (final item in palettes)
+                Expanded(
+                  child: Center(
+                    child: _PaletteSwatch(
+                      label: item.$2,
+                      color: item.$3,
+                      selected: settings.themeColor == item.$1,
+                      onTap: () => _saveSettings(
+                        settings.copyWith(themeColor: item.$1),
+                        showToast: false,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      _FormCard(
         title: '字体缩放',
         description: '适配高分屏或手机预览尺寸',
         children: [
@@ -2056,52 +2080,27 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
-      _FormCard(
-        title: '主题色板',
-        description: '选择应用的主色调',
-        children: [
-          Row(
-            children: [
-              for (final item in palettes)
-                Expanded(
-                  child: Center(
-                    child: _PaletteSwatch(
-                      label: item.$2,
-                      color: item.$3,
-                      selected: settings.themeColor == item.$1,
-                      onTap: () => _saveSettings(
-                        settings.copyWith(themeColor: item.$1),
-                        showToast: false,
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
     ];
   }
 
   List<Widget> _goalCards(BuildContext context) {
-    final settings = widget.controller.settings;
     final compact = LxScope.of(context).compact;
 
     final newWordsField = FTextField(
       control: FTextFieldControl.managed(controller: _newWordsCtrl),
-      label: _fieldLabel(context, '每日新词上限'),
+      label: _fieldLabel(context, '每日新词（引入上限）'),
       keyboardType: TextInputType.number,
     );
     final reviewField = FTextField(
       control: FTextFieldControl.managed(controller: _reviewLimitCtrl),
-      label: _fieldLabel(context, '每日复习上限'),
+      label: _fieldLabel(context, '每日复习触达'),
       keyboardType: TextInputType.number,
     );
 
     return [
       _FormCard(
-        title: '学习目标设置',
-        description: '每日新词 5–200，复习 10–500',
+        title: '每日学习目标',
+        description: '新词引入节奏：每日新词 5–200，复习触达 10–500（不控制卡片复习队列，详见「卡片复习」）',
         children: [
           if (compact)
             Column(
@@ -2120,14 +2119,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 Expanded(child: reviewField),
               ],
             ),
-          FSwitch(
-            label: const Text('自动播放发音（预留）'),
-            value: settings.autoPlayAudio,
-            onChange: (v) => _saveSettings(
-              settings.copyWith(autoPlayAudio: v),
-              showToast: false,
-            ),
-          ),
           _ActionRow(
             secondary: const [],
             primary: FButton(
@@ -2233,11 +2224,17 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          iconButton(FIcons.pencil, lx.textMuted, () =>
-              _editAiMnemonicPreset(preset: preset)),
+          iconButton(
+            FIcons.pencil,
+            lx.textMuted,
+            () => _editAiMnemonicPreset(preset: preset),
+          ),
           if (isCustom)
-            iconButton(FIcons.trash2, lx.danger, () =>
-                _deleteAiMnemonicPreset(context, preset)),
+            iconButton(
+              FIcons.trash2,
+              lx.danger,
+              () => _deleteAiMnemonicPreset(context, preset),
+            ),
         ],
       ),
     );
@@ -2248,8 +2245,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// blank name becomes 「自定义 N」; a blank prompt is rejected with a
   /// toast. The sheet's 优化提示词 button rewrites the draft with AI.
   Future<void> _editAiMnemonicPreset({AiMnemonicPromptPreset? preset}) async {
-    final isDefault =
-        preset?.id == kDefaultAiMnemonicPromptPreset.id;
+    final isDefault = preset?.id == kDefaultAiMnemonicPromptPreset.id;
     final nameCtrl = TextEditingController(text: preset?.name ?? '');
     final promptCtrl = TextEditingController(text: preset?.prompt ?? '');
     var optimizing = false;
@@ -2284,7 +2280,11 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(height: 8),
               Text(
                 '提示词替换现有的策略部分；JSON 输出格式固定不变。',
-                style: _ts(sheetContext, size: 13, color: LxColors.of(sheetContext).textMuted),
+                style: _ts(
+                  sheetContext,
+                  size: 13,
+                  color: LxColors.of(sheetContext).textMuted,
+                ),
               ),
               const SizedBox(height: 16),
               Row(
@@ -2294,8 +2294,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     FButton(
                       variant: FButtonVariant.ghost,
                       onPress: () {
-                        promptCtrl.text =
-                            kDefaultAiMnemonicPromptPreset.prompt;
+                        promptCtrl.text = kDefaultAiMnemonicPromptPreset.prompt;
                       },
                       child: const Text('恢复内置提示'),
                     ),
@@ -2324,14 +2323,14 @@ class _SettingsPageState extends State<SettingsPage> {
                               showFToast(
                                 context: sheetContext,
                                 title: const Text('AI 未配置'),
-                                description: const Text('在设置里填写 AI API Key 后可用'),
+                                description: const Text(
+                                  '在设置里填写 AI API Key 后可用',
+                                ),
                               );
                               return;
                             }
                             setSheet(() => optimizing = true);
-                            final optimized = await widget
-                                .controller
-                                .aiClient
+                            final optimized = await widget.controller.aiClient
                                 .optimizeMnemonicPrompt(
                                   settings: settings,
                                   draft: draft,
@@ -2407,9 +2406,7 @@ class _SettingsPageState extends State<SettingsPage> {
         await _saveSettings(
           current.copyWith(
             aiMnemonicDefaultPrompt:
-                prompt == kDefaultAiMnemonicPromptPreset.prompt
-                ? ''
-                : prompt,
+                prompt == kDefaultAiMnemonicPromptPreset.prompt ? '' : prompt,
           ),
           showToast: false,
         );
@@ -2481,8 +2478,7 @@ class _SettingsPageState extends State<SettingsPage> {
           for (final p in current.aiMnemonicCustomPrompts)
             if (p.id != preset.id) p,
         ],
-        aiMnemonicActivePromptId:
-            current.aiMnemonicActivePromptId == preset.id
+        aiMnemonicActivePromptId: current.aiMnemonicActivePromptId == preset.id
             ? kDefaultAiMnemonicPromptPreset.id
             : current.aiMnemonicActivePromptId,
       ),
@@ -2514,78 +2510,16 @@ class _SettingsPageState extends State<SettingsPage> {
     return [
       _FormCard(
         title: '音频',
-        description: '卡片复习与墨墨单词的朗读行为',
+        description: '卡片复习与墨墨单词的朗读行为；朗读声音（系统/离线）在「语音与本地数据」里设置',
         children: [
           FSwitch(
             label: const Text('自动播放音频'),
-            description: const Text(
-              '显示卡片和答案时自动朗读英文（卡片复习与墨墨单词，仅纯英文单词/词组）',
-            ),
+            description: const Text('显示卡片和答案时自动朗读英文（卡片复习与墨墨单词，仅纯英文单词/词组）'),
             value: settings.ttsAutoPlayReview,
             onChange: (v) => _saveSettings(
               settings.copyWith(ttsAutoPlayReview: v),
               showToast: false,
             ),
-          ),
-        ],
-      ),
-      _FormCard(
-        title: 'AI 自动生成',
-        description: '卡片复习与墨墨背词翻开背面时的自动生成行为（墨墨拼写题缺例句时也受「自动生成 AI 完善」控制）；生成后会自动同步到词典例句与卡片背面。'
-            '已有内容不重复生成，'
-            '手动编辑过的助记不会被自动覆盖。',
-        children: [
-          FSwitch(
-            label: const Text('自动生成 AI 完善'),
-            description: const Text('单词卡翻开背面时，自动补全词典缺失的类别（音标/释义/例句等）'),
-            value: settings.autoAiEnrich,
-            onChange: (v) => _saveSettings(
-              settings.copyWith(autoAiEnrich: v),
-              showToast: false,
-            ),
-          ),
-          FSwitch(
-            label: const Text('自动生成 AI 助记'),
-            description: const Text('单词/词组卡翻开背面时，自动生成一条助记'),
-            value: settings.autoAiMnemonic,
-            onChange: (v) => _saveSettings(
-              settings.copyWith(autoAiMnemonic: v),
-              showToast: false,
-            ),
-          ),
-        ],
-      ),
-      _FormCard(
-        title: 'AI 助记提示',
-        description: 'AI 助记按当前选中的提示预设生成（自动生成也一样）。'
-            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底；易混词由 AI 自行挑选，不限于词典收录的清单），提示词点铅笔可编辑（弹层里可恢复内置版本）；'
-            '自定义预设最多 $kMaxAiMnemonicCustomPrompts 个。'
-            '在复习页长按（桌面右键）AI 助记按钮可切换预设，点下方任意一项即可设为当前预设，'
-            '配置与切换都会同步到其他设备。',
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (index, preset) in settings.aiMnemonicPrompts.indexed) ...[
-                _mnemonicPresetRow(context, settings, preset),
-                if (index < settings.aiMnemonicPrompts.length - 1)
-                  const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 12),
-              FButton(
-                variant: FButtonVariant.outline,
-                prefix: const Icon(FIcons.plus, size: 15),
-                onPress:
-                    settings.aiMnemonicCustomPrompts.length >=
-                        kMaxAiMnemonicCustomPrompts
-                    ? null
-                    : () => _editAiMnemonicPreset(),
-                child: Text(
-                  '添加自定义提示（${settings.aiMnemonicCustomPrompts.length}/$kMaxAiMnemonicCustomPrompts）',
-                ),
-              ),
-            ],
           ),
         ],
       ),
@@ -2611,8 +2545,9 @@ class _SettingsPageState extends State<SettingsPage> {
               },
               gestureRecognizerFactory: (context) =>
                   _KindAwareReorderDragRecognizer()
-                    ..gestureSettings =
-                        MediaQuery.maybeGestureSettingsOf(context),
+                    ..gestureSettings = MediaQuery.maybeGestureSettingsOf(
+                      context,
+                    ),
             ),
             listView: ListView.builder(
               shrinkWrap: true,
@@ -2648,11 +2583,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           child: Text(
                             '${index + 1}',
-                            style: _ts(
-                              context,
-                              size: 12,
-                              color: lx.textMuted,
-                            ),
+                            style: _ts(context, size: 12, color: lx.textMuted),
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -2700,6 +2631,69 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
+      _FormCard(
+        title: 'AI 自动生成',
+        description:
+            '卡片复习与墨墨背词翻开背面时的自动生成行为（墨墨拼写题缺例句时也受「自动生成 AI 完善」控制）；生成后会自动同步到词典例句与卡片背面。'
+            '已有内容不重复生成，'
+            '手动编辑过的助记不会被自动覆盖。',
+        children: [
+          FSwitch(
+            label: const Text('自动生成 AI 完善'),
+            description: const Text('单词卡翻开背面时，自动补全词典缺失的类别（音标/释义/例句等）'),
+            value: settings.autoAiEnrich,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(autoAiEnrich: v),
+              showToast: false,
+            ),
+          ),
+          FSwitch(
+            label: const Text('自动生成 AI 助记'),
+            description: const Text('单词/词组卡翻开背面时，自动生成一条助记'),
+            value: settings.autoAiMnemonic,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(autoAiMnemonic: v),
+              showToast: false,
+            ),
+          ),
+        ],
+      ),
+      _FormCard(
+        title: 'AI 助记提示',
+        description:
+            'AI 助记按当前选中的提示预设生成（自动生成也一样）。'
+            '「默认」是内置策略（易混词组句优先，其次词根/场景，谐音兜底；易混词由 AI 自行挑选，不限于词典收录的清单），提示词点铅笔可编辑（弹层里可恢复内置版本）；'
+            '自定义预设最多 $kMaxAiMnemonicCustomPrompts 个。'
+            '在复习页长按（桌面右键）AI 助记按钮可切换预设，点下方任意一项即可设为当前预设，'
+            '配置与切换都会同步到其他设备。',
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (index, preset)
+                  in settings.aiMnemonicPrompts.indexed) ...[
+                _mnemonicPresetRow(context, settings, preset),
+                if (index < settings.aiMnemonicPrompts.length - 1)
+                  const SizedBox(height: 8),
+              ],
+              const SizedBox(height: 12),
+              FButton(
+                variant: FButtonVariant.outline,
+                prefix: const Icon(FIcons.plus, size: 15),
+                onPress:
+                    settings.aiMnemonicCustomPrompts.length >=
+                        kMaxAiMnemonicCustomPrompts
+                    ? null
+                    : () => _editAiMnemonicPreset(),
+                child: Text(
+                  '添加自定义提示（${settings.aiMnemonicCustomPrompts.length}/$kMaxAiMnemonicCustomPrompts）',
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     ];
   }
 
@@ -2727,8 +2721,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return [
       _FormCard(
-        title: '每日上限',
-        description: '每天最多学多少新卡、复习多少张旧卡',
+        title: '每日上限（复习队列）',
+        description: '卡片复习每天最多学多少新卡、复习多少张旧卡（FSRS 队列）；墨墨单词的每日节奏在「学习目标」里',
         children: [
           pair(
             FTextField(
@@ -2799,10 +2793,7 @@ class _SettingsPageState extends State<SettingsPage> {
             control: FTextFieldControl.managed(controller: _srsLearnAheadCtrl),
             label: _fieldLabel(context, '学习提前时间（分钟）'),
             hint: '0–1440',
-            description: _help(
-              context,
-              '没有其他卡片时，这么多分钟内到期的学习卡会提前显示，而不是显示「完成」',
-            ),
+            description: _help(context, '没有其他卡片时，这么多分钟内到期的学习卡会提前显示，而不是显示「完成」'),
             keyboardType: TextInputType.number,
           ),
           _ActionRow(
@@ -2812,47 +2803,6 @@ class _SettingsPageState extends State<SettingsPage> {
               mainAxisSize: MainAxisSize.min,
               onPress: _saveLearningSteps,
               child: const Text('保存学习步骤'),
-            ),
-          ),
-        ],
-      ),
-      _FormCard(
-        title: '遗忘',
-        description: '卡片多次遗忘时的处理，与 Anki 的「难记卡」相同',
-        children: [
-          FTextField(
-            control: FTextFieldControl.managed(controller: _srsLeechCtrl),
-            label: _fieldLabel(context, '难记阈值（次）'),
-            hint: '0 为关闭',
-            description: _help(
-              context,
-              '遗忘次数达到此值即为难记卡，之后每隔半个阈值再判定一次',
-            ),
-            keyboardType: TextInputType.number,
-          ),
-          _Labeled(
-            label: '难记卡处理',
-            child: LxSegmented<String>(
-              segments: const [
-                LxSegment('tag', '加「难记」标签'),
-                LxSegment('suspend', '暂停'),
-              ],
-              value: settings.srsLeechAction,
-              onChanged: (v) => _saveSettings(
-                settings.copyWith(srsLeechAction: v),
-                showToast: false,
-              ),
-              expand: compact,
-            ),
-          ),
-          _help(context, '暂停的卡片不再出现在复习中，可在卡片列表里恢复'),
-          _ActionRow(
-            secondary: const [],
-            primary: FButton(
-              size: FButtonSizeVariant.sm,
-              mainAxisSize: MainAxisSize.min,
-              onPress: _saveLeech,
-              child: const Text('保存遗忘设置'),
             ),
           ),
         ],
@@ -2913,6 +2863,44 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           _help(context, '决定先学哪些新卡'),
+        ],
+      ),
+      _FormCard(
+        title: '遗忘',
+        description: '卡片多次遗忘时的处理，与 Anki 的「难记卡」相同',
+        children: [
+          FTextField(
+            control: FTextFieldControl.managed(controller: _srsLeechCtrl),
+            label: _fieldLabel(context, '难记阈值（次）'),
+            hint: '0 为关闭',
+            description: _help(context, '遗忘次数达到此值即为难记卡，之后每隔半个阈值再判定一次'),
+            keyboardType: TextInputType.number,
+          ),
+          _Labeled(
+            label: '难记卡处理',
+            child: LxSegmented<String>(
+              segments: const [
+                LxSegment('tag', '加「难记」标签'),
+                LxSegment('suspend', '暂停'),
+              ],
+              value: settings.srsLeechAction,
+              onChanged: (v) => _saveSettings(
+                settings.copyWith(srsLeechAction: v),
+                showToast: false,
+              ),
+              expand: compact,
+            ),
+          ),
+          _help(context, '暂停的卡片不再出现在复习中，可在卡片列表里恢复'),
+          _ActionRow(
+            secondary: const [],
+            primary: FButton(
+              size: FButtonSizeVariant.sm,
+              mainAxisSize: MainAxisSize.min,
+              onPress: _saveLeech,
+              child: const Text('保存遗忘设置'),
+            ),
+          ),
         ],
       ),
       _FormCard(
@@ -3194,7 +3182,11 @@ class _SettingsPageState extends State<SettingsPage> {
                           width: 44,
                           child: Text(
                             weekdayLabels[i],
-                            style: _ts(context, size: 13, weight: FontWeight.w600),
+                            style: _ts(
+                              context,
+                              size: 13,
+                              weight: FontWeight.w600,
+                            ),
                           ),
                         ),
                         Expanded(
@@ -3215,10 +3207,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
               ],
             ),
-            _help(
-              context,
-              '减少约为正常的一半，最少尽量不安排复习；间隔 3 天以上的卡片会避开这些日子',
-            ),
+            _help(context, '减少约为正常的一半，最少尽量不安排复习；间隔 3 天以上的卡片会避开这些日子'),
           ],
         ),
       ],
@@ -3374,8 +3363,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
       _FormCard(
         title: '浏览器扩展',
-        description:
-            'Chrome / Edge 扩展设置（监听 127.0.0.1:38471，修改后数秒内自动同步到浏览器）',
+        description: 'Chrome / Edge 扩展设置（监听 127.0.0.1:38471，修改后数秒内自动同步到浏览器）',
         children: [
           FSwitch(
             label: const Text('YouTube 字幕点词'),
@@ -3684,9 +3672,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    info == null
-                        ? ''
-                        : '版本 ${info.version} (${info.build})',
+                    info == null ? '' : '版本 ${info.version} (${info.build})',
                     style: _ts(context, size: 13, color: lx.textMuted),
                   ),
                 ],
@@ -3706,7 +3692,10 @@ class _SettingsPageState extends State<SettingsPage> {
         },
         child: Row(
           children: [
-            Text('下载页面', style: _ts(context, size: 13.5, weight: FontWeight.w600)),
+            Text(
+              '下载页面',
+              style: _ts(context, size: 13.5, weight: FontWeight.w600),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -3714,9 +3703,11 @@ class _SettingsPageState extends State<SettingsPage> {
                 textAlign: TextAlign.end,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _ts(context, size: 12.5, color: lx.textMuted).copyWith(
-                  decoration: TextDecoration.underline,
-                ),
+                style: _ts(
+                  context,
+                  size: 12.5,
+                  color: lx.textMuted,
+                ).copyWith(decoration: TextDecoration.underline),
               ),
             ),
           ],
@@ -3729,7 +3720,10 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             Icon(FIcons.history, size: 16, color: lx.textSubtle),
             const SizedBox(width: 10),
-            Text('更新日志', style: _ts(context, size: 13.5, weight: FontWeight.w600)),
+            Text(
+              '更新日志',
+              style: _ts(context, size: 13.5, weight: FontWeight.w600),
+            ),
             const Spacer(),
             Icon(FIcons.chevronRight, size: 16, color: lx.textSubtle),
           ],
@@ -5002,10 +4996,7 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
           null;
       if (!mounted) return;
       if (fellBack) {
-        showFToast(
-          context: context,
-          title: const Text('无法使用离线语音，已改用系统语音'),
-        );
+        showFToast(context: context, title: const Text('无法使用离线语音，已改用系统语音'));
       }
     }
     final result = await tts.speak(_previewText, id: 'tts-preview');
@@ -5080,7 +5071,8 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
         ? null
         : models
               .where(
-                (m) => m.kind == settings.ttsEngine && manager.isInstalled(m.id),
+                (m) =>
+                    m.kind == settings.ttsEngine && manager.isInstalled(m.id),
               )
               .firstOrNull;
     final isOffline = selectedOffline != null;
@@ -5118,7 +5110,10 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
           children: [
             Text('语速', style: _ts(context, size: 14, weight: FontWeight.w600)),
             const Spacer(),
-            Text(speedLabel, style: _ts(context, size: 13, color: lx.textMuted)),
+            Text(
+              speedLabel,
+              style: _ts(context, size: 13, color: lx.textMuted),
+            ),
           ],
         ),
         FSlider(
@@ -5127,7 +5122,8 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
             stepPercentage: 0.1,
             onChange: (v) => setState(() => _speedDraft = _speedFrom(v.max)),
           ),
-          tooltipBuilder: (_, v) => Text('${_speedFrom(v).toStringAsFixed(1)}×'),
+          tooltipBuilder: (_, v) =>
+              Text('${_speedFrom(v).toStringAsFixed(1)}×'),
           onEnd: (v) => _save(settings.copyWith(ttsSpeed: _speedFrom(v.max))),
         ),
         if (isOffline) ...[
@@ -5190,7 +5186,10 @@ class _TtsSettingsCardState extends State<_TtsSettingsCard> {
             ],
           ),
           if (_engines.isNotEmpty || settings.ttsSystemEngine.isNotEmpty) ...[
-            Text('系统引擎', style: _ts(context, size: 14, weight: FontWeight.w600)),
+            Text(
+              '系统引擎',
+              style: _ts(context, size: 14, weight: FontWeight.w600),
+            ),
             _TtsSelectRow(
               value: _engineLabel(settings.ttsSystemEngine),
               onTap: () => showLxSheet<void>(

@@ -49,7 +49,7 @@ Future<AppController> _pump(WidgetTester tester, {required Size size}) async {
   await tester.pumpAndSettle();
   controller.setTab(LxTabs.settings);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('本地数据').first);
+  await tester.tap(find.text('语音与本地数据').first);
   await tester.pumpAndSettle();
   await _settle(tester);
   return controller;

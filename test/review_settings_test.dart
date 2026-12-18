@@ -107,7 +107,7 @@ void main() {
 
     expect(find.text('卡片复习'), findsOneWidget);
     await _tapText(tester, '卡片复习');
-    expect(find.text('每日上限'), findsOneWidget);
+    expect(find.text('每日上限（复习队列）'), findsOneWidget);
     expect(find.text('FSRS 算法'), findsOneWidget);
     expect(find.text('与 Anki 的关系'), findsOneWidget);
     expect(tester.takeException(), isNull);

@@ -66,7 +66,7 @@ void main() {
       await _openReviewSettings(tester, size);
 
       for (final title in const [
-        '每日上限',
+        '每日上限（复习队列）',
         '学习步骤',
         '遗忘',
         '显示顺序',

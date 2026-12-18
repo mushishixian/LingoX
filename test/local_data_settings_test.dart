@@ -97,7 +97,7 @@ Future<AppController> _pump(WidgetTester tester, {required Size size}) async {
 
 /// Opens the 本地数据 page (the desktop nav tile, or the phone menu row).
 Future<void> _openStorage(WidgetTester tester) async {
-  await tester.tap(find.text('本地数据').first);
+  await tester.tap(find.text('语音与本地数据').first);
   await tester.pumpAndSettle();
 }
 
@@ -129,7 +129,7 @@ void main() {
     await _openStorage(tester);
 
     expect(tester.takeException(), isNull);
-    expect(find.text('本地存储'), findsOneWidget);
+    expect(find.text('本地存储与音频'), findsOneWidget);
     expect(find.text(_dbPath), findsOneWidget);
     expect(
       find.textContaining('数据保存在本机的 SQLite 数据库中'),

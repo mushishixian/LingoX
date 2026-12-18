@@ -63,6 +63,21 @@ class _MissingBundle extends AssetBundle {
 class _FakeAiClient extends AiClient {
   int enrichCalls = 0;
   int mnemonicCalls = 0;
+  int supplementCalls = 0;
+
+  @override
+  Future<String?> askCardSupplement({
+    required AppSettings settings,
+    required StudyCard card,
+    required String question,
+    List<({String role, String content})> history = const [],
+    void Function(String partial)? onChunk,
+    AiCancelToken? cancel,
+  }) async {
+    supplementCalls++;
+    onChunk?.call('词根与助记补充说明');
+    return '词根与助记补充说明';
+  }
 
   @override
   Future<Map<String, dynamic>?> enrichWord({
@@ -1136,6 +1151,90 @@ void main() {
 
     expect(find.text('AI 补充解释'), findsOneWidget);
     expect(find.textContaining('词源补充说明'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'word sheet sparkles: adds AI 补充, shows it and syncs to the existing card',
+    (tester) async {
+      final repository = LocalFallbackRepository.inMemory();
+      await repository.init();
+      final seeded = await repository.addStudyCard(
+        source: 'maimemo',
+        sourceLabel: '墨墨背词',
+        category: WritingIssueCategory.vocabulary,
+        front: 'constable',
+        back: 'n. 治安官',
+      );
+      expect(seeded.tags, isNot(contains('AI补充')));
+      await _pumpPage(
+        tester,
+        items: [_item('constable', null, 0)],
+        repository: repository,
+      );
+
+      // Open the word detail from the list tab, then tap the sparkles
+      // header action (AI 补充）.
+      await _tapText(tester, '列表');
+      await _tapText(tester, 'constable');
+      expect(find.byIcon(FIcons.sparkles), findsOneWidget);
+      await tester.tap(find.byIcon(FIcons.sparkles));
+      await tester.pumpAndSettle();
+
+      await _tapText(tester, '词根与助记');
+      expect(find.text('全部加入卡片'), findsOneWidget);
+      await _tapText(tester, '全部加入卡片');
+
+      // Stored as its own supplement entry and shown in the open sheet.
+      final info = await repository.getAiWordInfo('constable');
+      expect(info?.supplements, ['词根与助记补充说明']);
+      expect(find.text('AI 补充解释'), findsOneWidget);
+      expect(find.textContaining('词根与助记补充说明'), findsWidgets);
+
+      // The existing study card gained the synced block and the tag.
+      final card = await repository.findStudyCardByFront('constable');
+      expect(card, isNotNull);
+      expect(
+        card!.back,
+        'n. 治安官\n\nAI 补充解释：\n- 词根与助记补充说明',
+      );
+      expect(card.tags, contains('AI补充'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('practice-created card carries stored supplements on its back', (
+    tester,
+  ) async {
+    final repository = LocalFallbackRepository.inMemory();
+    await repository.init();
+    await repository.saveAiWordInfo(
+      AiWordInfo(
+        word: 'abandon',
+        supplements: const ['词根联想：a 离开 + band 绑定'],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
+    await _pumpPage(
+      tester,
+      items: [_item('abandon', null, 0)],
+      repository: repository,
+    );
+
+    // Reveal + rating creates the 墨墨背词 card (dictionary missing in this
+    // harness, and no AI senses stored, so the back is the supplement block).
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    StudyCard? card;
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      card = await repository.findStudyCardByFront('abandon');
+      if (card != null && card.reviewLogs.isNotEmpty) break;
+    }
+    expect(card, isNotNull);
+    expect(card!.tags, contains('AI补充'));
+    expect(card.back, contains('AI 补充解释：'));
+    expect(card.back, contains('- 词根联想：a 离开 + band 绑定'));
     expect(tester.takeException(), isNull);
   });
 

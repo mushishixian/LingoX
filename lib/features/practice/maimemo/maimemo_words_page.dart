@@ -10,6 +10,7 @@ import 'package:lingox/core/dictionary/ai_enrich_existing.dart';
 import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
+import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/maimemo_session_record.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -25,6 +26,7 @@ import 'package:lingox/core/ui/selectable.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/ui/tokens.dart';
 import 'package:lingox/core/ui/word_hover_popup.dart';
+import 'package:lingox/features/cards/card_ai_supplement_sheet.dart';
 import 'package:lingox/features/cards/maimemo_mistakes.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/shared/practice_scaffold.dart';
@@ -1020,6 +1022,108 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _toastAi('助记已保存', '已云同步，其他设备也能看到');
   }
 
+  /// Temporary study-card context for the AI 补充 sheet: the sheet and
+  /// `askCardSupplement` only read front/back/category, so a word not yet
+  /// practised (no stored card) can still ask follow-ups and save its
+  /// explanation into [AiWordInfo.supplements] like card review.
+  StudyCard _supplementContextCard(MaiMemoWordEntry word, DictLookup? lookup) {
+    final back = lookup != null ? dictCardBack(lookup) : '';
+    return StudyCard(
+      id: 0,
+      source: 'maimemo',
+      sourceLabel: '墨墨',
+      category: WritingIssueCategory.vocabulary,
+      front: lookup?.entry.word ?? word.spelling,
+      back: back,
+      createdAt: '',
+      updatedAt: '',
+    );
+  }
+
+  Future<void> _openAiSupplement(
+    MaiMemoWordEntry word,
+    DictLookup? lookup, {
+    VoidCallback? onProgress,
+  }) async {
+    final added = await showCardAiSupplementSheet(
+      context,
+      controller: widget.controller,
+      card: _supplementContextCard(word, lookup),
+    );
+    if (!mounted || added == null || added.trim().isEmpty) return;
+    await _addSupplement(word, added);
+    onProgress?.call();
+  }
+
+  /// Appends AI补充 text to [word]'s stored [AiWordInfo.supplements] (one
+  /// entry per join), mirroring card review: saves the record, syncs the
+  /// block into the matching study card when one exists (and tags it
+  /// AI补充）, and refreshes this page so the detail shows it at once.
+  Future<void> _addSupplement(MaiMemoWordEntry word, String added) async {
+    final key = normalizeAiWordKey(word.spelling);
+    var existing = _aiInfoByWord[key];
+    if (existing == null) {
+      try {
+        existing = await widget.controller.repository.getAiWordInfo(
+          word.spelling,
+        );
+      } catch (_) {}
+      if (!mounted) return;
+    }
+    final text = normalizeAiSupplementText(added);
+    if (text.isEmpty) return;
+    final known = existing?.supplements ?? const <String>[];
+    if (known.contains(text)) {
+      _toastAi('已在补充解释中', '这段内容已经加入过了');
+      return;
+    }
+    final updated = AiWordInfo(
+      word: key,
+      enrich: existing?.enrich ?? const {},
+      mnemonics: existing?.mnemonics ?? const [],
+      mnemonicsManual: existing?.mnemonicsManual ?? false,
+      supplements: [...known, text],
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
+    try {
+      await widget.controller.repository.saveAiWordInfo(updated);
+    } catch (e) {
+      if (mounted) _toastAi('加入补充解释失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _aiInfoByWord[key] = updated);
+    try {
+      final card = await widget.controller.repository.findStudyCardByFront(
+        updated.word,
+      );
+      if (card != null) {
+        final newBack = appendAiInfoToCardBack(card.back, updated);
+        final tags = card.tags.contains(kAiSupplementTag)
+            ? card.tags
+            : [...card.tags, kAiSupplementTag];
+        if (newBack != card.back || tags.length != card.tags.length) {
+          await widget.controller.repository.updateStudyCard(
+            card.copyWith(back: newBack, tags: tags),
+          );
+        }
+      }
+    } catch (_) {
+      // The stored supplement saved (and shows in the AI 补充解释 block);
+      // only the synced card-back copy is stale.
+    }
+    widget.controller.notifyCardsChanged();
+    unawaited(
+      syncAiInfoAfterSave(
+        widget.controller.repository,
+        updated,
+        toDictionary: false,
+      ),
+    );
+    if (!mounted) return;
+    _toastAi('已加入 AI 补充解释', '已云同步，其他设备也能看到');
+  }
+
   /// Shown when the dictionary misses a word (review and word sheet): any
   /// stored AI info, plus the AI完善/AI助记 actions that can create it.
   Widget _dictMissPanel(
@@ -1621,6 +1725,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
   }
 
+  /// Stored AI supplements for [word] (normalized for the card-back block).
+  List<String> _supplementsFor(String word) => [
+    for (final s in _aiInfoFor(word)?.supplements ?? const <String>[])
+      if (s.trim().isNotEmpty) normalizeAiSupplementText(s),
+  ];
+
   /// Card draft built from the stored AI info for a dictionary-miss word
   /// (first AI sense as meaning, AI examples), or null when no AI senses
   /// are stored. Shared by manual add and practice recording.
@@ -1629,7 +1739,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     String sourceLabel = '墨墨错词',
     List<String> tags = const [kMaiMemoMistakeTag],
   }) {
-    final enrich = _aiInfoFor(word)?.enrich ?? const {};
+    final info = _aiInfoFor(word);
+    final enrich = info?.enrich ?? const {};
     if (enrich.isEmpty) return null;
     String? firstMeaning;
     final senses = enrich['senses'];
@@ -1655,13 +1766,35 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         }
       }
     }
-    return buildWordCardDraft(
+    final supplements = _supplementsFor(word);
+    final draftTags = supplements.isEmpty || tags.contains(kAiSupplementTag)
+        ? tags
+        : [...tags, kAiSupplementTag];
+    final base = buildWordCardDraft(
       front: word,
       fallbackMeaning: firstMeaning,
       examples: examples,
       source: 'maimemo',
       sourceLabel: sourceLabel,
-      tags: tags,
+      tags: draftTags,
+    );
+    if (supplements.isEmpty) return base;
+    final block = ['AI 补充解释：', for (final s in supplements) '- $s'].join('\n');
+    return WordCardDraft(
+      front: base.front,
+      back: base.back.trim().isEmpty ? block : '${base.back.trim()}\n\n$block',
+      source: base.source,
+      sourceLabel: base.sourceLabel,
+      typingAnswer: base.typingAnswer,
+      category: base.category,
+      kind: base.kind,
+      tags: base.tags,
+      originApp: base.originApp,
+      originTitle: base.originTitle,
+      originUrl: base.originUrl,
+      originContext: base.originContext,
+      originalText: base.originalText,
+      suggestionText: base.suggestionText,
     );
   }
 
@@ -1801,20 +1934,51 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       if (card == null) {
         final dict = _dict ?? await _ensureDict();
         final lookup = dict.lookup(word.spelling);
-        final draft = lookup != null
+        final supplements = _supplementsFor(word.spelling);
+        final baseDraft = lookup != null
             ? buildWordCardDraft(
                 front: lookup.entry.word,
                 dict: lookup,
                 source: 'maimemo',
                 sourceLabel: kMaiMemoPracticeSourceLabel,
-                tags: const [kMaiMemoPracticeTag],
+                tags: [
+                  kMaiMemoPracticeTag,
+                  if (supplements.isNotEmpty) kAiSupplementTag,
+                ],
               )
             : _aiInfoDraft(
                 word.spelling,
                 sourceLabel: kMaiMemoPracticeSourceLabel,
                 tags: const [kMaiMemoPracticeTag],
               );
-        if (draft == null) return null;
+        if (baseDraft == null) return null;
+        final WordCardDraft draft;
+        if (lookup == null || supplements.isEmpty) {
+          draft = baseDraft;
+        } else {
+          final block = [
+            'AI 补充解释：',
+            for (final s in supplements) '- $s',
+          ].join('\n');
+          draft = WordCardDraft(
+            front: baseDraft.front,
+            back: baseDraft.back.trim().isEmpty
+                ? block
+                : '${baseDraft.back.trim()}\n\n$block',
+            source: baseDraft.source,
+            sourceLabel: baseDraft.sourceLabel,
+            typingAnswer: baseDraft.typingAnswer,
+            category: baseDraft.category,
+            kind: baseDraft.kind,
+            tags: baseDraft.tags,
+            originApp: baseDraft.originApp,
+            originTitle: baseDraft.originTitle,
+            originUrl: baseDraft.originUrl,
+            originContext: baseDraft.originContext,
+            originalText: baseDraft.originalText,
+            suggestionText: baseDraft.suggestionText,
+          );
+        }
         await addWordCard(repo, draft);
         card = await repo.findStudyCardByFront(word.spelling);
         if (card == null) return null;
@@ -2921,13 +3085,28 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     }
     if (!mounted) return;
     var sheetOpen = true;
+    VoidCallback? refreshSheet;
     await showLxSheet<void>(
       context,
       title: word.spelling,
+      headerActions: [
+        LxIconAction(
+          icon: FIcons.sparkles,
+          tooltip: 'AI 补充',
+          onPress: () => _openAiSupplement(
+            word,
+            _dict?.lookup(word.spelling),
+            onProgress: () {
+              if (sheetOpen) refreshSheet?.call();
+            },
+          ),
+        ),
+      ],
       builder: (sheetContext) {
         var parking = false;
         return StatefulBuilder(
           builder: (ctx, setSheet) {
+            refreshSheet = () => setSheet(() {});
             final lookup = _dict?.lookup(word.spelling);
             return Column(
               mainAxisSize: MainAxisSize.min,

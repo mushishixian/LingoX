@@ -247,7 +247,7 @@ class _LocalDataSectionState extends State<_LocalDataSection> {
     }
 
     return _FormCard(
-      title: '本地存储',
+      title: '本地存储与音频',
       description: '数据保存在本机的 SQLite 数据库中；开启「云同步」后会与其他设备同步。',
       children: body,
     );

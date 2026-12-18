@@ -1000,6 +1000,7 @@ Future<T?> showLxSheet<T>(
   required String title,
   required WidgetBuilder builder,
   bool scrollable = true,
+  List<Widget> headerActions = const [],
 }) {
   final theme = FTheme.of(context);
   final scope = LxScope.of(context);
@@ -1025,6 +1026,7 @@ Future<T?> showLxSheet<T>(
           builder: builder,
           compact: true,
           scrollable: scrollable,
+          headerActions: headerActions,
         ),
       ),
     );
@@ -1041,6 +1043,7 @@ Future<T?> showLxSheet<T>(
             builder: builder,
             compact: false,
             scrollable: scrollable,
+            headerActions: headerActions,
           ),
         ),
       ),
@@ -1053,12 +1056,14 @@ class _LxSheetFrame extends StatelessWidget {
   final WidgetBuilder builder;
   final bool compact;
   final bool scrollable;
+  final List<Widget> headerActions;
 
   const _LxSheetFrame({
     required this.title,
     required this.builder,
     required this.compact,
     this.scrollable = true,
+    this.headerActions = const [],
   });
 
   @override
@@ -1113,6 +1118,7 @@ class _LxSheetFrame extends StatelessWidget {
                       ),
                     ),
                   ),
+                  for (final action in headerActions) action,
                   LxIconAction(
                     icon: FIcons.x,
                     tooltip: '关闭',

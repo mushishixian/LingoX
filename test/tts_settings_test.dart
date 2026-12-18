@@ -44,7 +44,7 @@ Future<void> _openLocalData(
   WidgetTester tester, {
   required bool desktop,
 }) async {
-  final finder = find.text('本地数据');
+  final finder = find.text('语音与本地数据');
   await tester.ensureVisible(desktop ? finder.last : finder.first);
   await tester.pumpAndSettle();
   await tester.tap(desktop ? finder.last : finder.first);
