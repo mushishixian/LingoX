@@ -60,6 +60,37 @@ bool isPureEnglishWord(String front) =>
 String? normalizeCardKind(String? kind, String front) =>
     kind == 'word' && !isPureEnglishWord(front) ? 'phrase' : kind;
 
+final RegExp _aiPhraseLike = RegExp(
+  r'^[^\n.!?;:,，。？！；：、…]{1,60}$',
+);
+
+bool _looksLikeAiPhrase(String term) {
+  final tokens = term.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).length;
+  return tokens >= 1 && tokens <= 5 && _aiPhraseLike.hasMatch(term);
+}
+
+/// The dictionary/AI storage term of a word or phrase card built from
+/// fields not yet saved to a [StudyCard] (e.g. the card editor). Pure
+/// English words use the plain front; phrase cards check the origin
+/// context first, then the front, stripping a `短语：` prefix. Returns null
+/// for other card kinds.
+String? aiTermForCardFields({
+  required String front,
+  required String kind,
+  String originContext = '',
+}) {
+  if (isPureEnglishWord(front)) return plainCardFront(front);
+  if (kind != 'phrase') return null;
+  for (final raw in [originContext, front]) {
+    var term = plainCardFront(raw).split('\n').first.trim();
+    for (final prefix in const ['短语：', '短语:']) {
+      if (term.startsWith(prefix)) term = term.substring(prefix.length).trim();
+    }
+    if (_looksLikeAiPhrase(term)) return term;
+  }
+  return null;
+}
+
 /// Examples explicitly marked in a card's back, as display strings
 /// (`en — zh` when a Chinese line follows). Two mark forms exist:
 /// the blockquote lines dictionary/AI capture cards are built with

@@ -87,6 +87,20 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
   String get _allAnswersMarkdown =>
       _turns.map((t) => t.answer.trim()).where((s) => s.isNotEmpty).join('\n\n');
 
+  /// The raw Markdown source for a rendered selection: the turn whose plain
+  /// text contains the selection, else every turn's Markdown.
+  String _markdownForSelection(String selection) {
+    final needle = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (needle.isNotEmpty) {
+      for (final turn in _turns.reversed) {
+        if (markdownToPlainText(turn.answer).contains(needle)) {
+          return turn.answer.trim();
+        }
+      }
+    }
+    return _allAnswersMarkdown;
+  }
+
   void _onSelectionChanged(String? raw) {
     final trimmed = (raw ?? '').trim();
     // Keep the last non-empty selection sticky so tapping the bottom action
@@ -322,6 +336,16 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
           _onSelectionChanged(content?.plainText),
       contextMenuBuilder: (context, selectableRegionState) {
         final items = <ContextMenuButtonItem>[
+          ContextMenuButtonItem(
+            label: '复制 Markdown',
+            onPressed: () {
+              selectableRegionState.hideToolbar();
+              copyMarkdownToClipboard(
+                context,
+                _markdownForSelection(_selectedText),
+              );
+            },
+          ),
           if (_selectedText.isNotEmpty)
             ContextMenuButtonItem(
               label: '加入卡片',
@@ -438,32 +462,60 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
               color: lx.text,
             ),
           ),
-          if (_turns.length > 1) ...[
-            const SizedBox(height: 8),
-            LxNoSelect(
-              child: Align(
-                alignment: Alignment.centerRight,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              LxNoSelect(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => _popWith(answer),
+                  onTap: () => copyMarkdownToClipboard(context, answer.trim()),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                      horizontal: 6,
                       vertical: 6,
                     ),
-                    child: Text(
-                      '加入本条全部',
-                      style: typo.sm.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: lx.accent,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(FIcons.copy, size: 13, color: lx.textMuted),
+                        const SizedBox(width: 4),
+                        Text(
+                          '复制 Markdown',
+                          style: typo.sm.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: lx.textMuted,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+              const Spacer(),
+              if (_turns.length > 1)
+                LxNoSelect(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => _popWith(answer),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '加入本条全部',
+                        style: typo.sm.copyWith(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: lx.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );

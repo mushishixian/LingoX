@@ -96,6 +96,10 @@ class DictEntryView extends StatelessWidget {
   /// opens the editor ([showMnemonicEditor]) and persists the result.
   final Future<void> Function(int index, String current)? onEditMnemonic;
 
+  /// Manual AI补充 editing: shows a pencil on each supplement; the caller
+  /// opens the editor ([showAiSupplementEditor]) and persists the result.
+  final Future<void> Function(int index, String current)? onEditSupplement;
+
   /// Block keys hidden from display (settings → 卡片设置 switches). Display
   /// only: hidden blocks are still generated and stored as usual.
   final List<String>? hiddenBlocks;
@@ -121,6 +125,7 @@ class DictEntryView extends StatelessWidget {
     this.selectable = true,
     this.showAiActions = true,
     this.onEditMnemonic,
+    this.onEditSupplement,
     this.hiddenBlocks,
     this.onAddWord,
     this.inCards,
@@ -204,6 +209,7 @@ class DictEntryView extends StatelessWidget {
             aiInfo!,
             entry: entry,
             onEditMnemonic: onEditMnemonic,
+            onEditSupplement: onEditSupplement,
             streamingMnemonic: aiBusyKinds.contains('mnemonic'),
           )
         : const <String, Widget>{};
@@ -712,6 +718,9 @@ class AiWordInfoSections extends StatelessWidget {
   /// Manual mnemonic editing affordance (see [DictEntryView.onEditMnemonic]).
   final Future<void> Function(int index, String current)? onEditMnemonic;
 
+  /// Manual AI补充 editing affordance (see [DictEntryView.onEditSupplement]).
+  final Future<void> Function(int index, String current)? onEditSupplement;
+
   /// Block keys hidden from display (see [DictEntryView.hiddenBlocks]).
   final List<String>? hiddenBlocks;
 
@@ -731,6 +740,7 @@ class AiWordInfoSections extends StatelessWidget {
     this.entry,
     this.order,
     this.onEditMnemonic,
+    this.onEditSupplement,
     this.hiddenBlocks,
     this.onAddWord,
     this.inCards,
@@ -744,6 +754,7 @@ class AiWordInfoSections extends StatelessWidget {
       info,
       entry: entry,
       onEditMnemonic: onEditMnemonic,
+      onEditSupplement: onEditSupplement,
       streamingMnemonic: aiBusyKinds.contains('mnemonic'),
     );
     final extraItems = buildAiWordInfoExtraItems(context, info, entry: entry);
@@ -804,6 +815,7 @@ Map<String, Widget> buildAiWordInfoBlocks(
   AiWordInfo info, {
   DictEntry? entry,
   Future<void> Function(int index, String current)? onEditMnemonic,
+  Future<void> Function(int index, String current)? onEditSupplement,
   bool streamingMnemonic = false,
 }) {
   final lx = LxColors.of(context);
@@ -1118,15 +1130,45 @@ Map<String, Widget> buildAiWordInfoBlocks(
           for (var i = 0; i < info.supplements.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
               decoration: BoxDecoration(
                 color: lx.surface.withValues(alpha: lx.isDark ? 0.45 : 0.78),
                 borderRadius: BorderRadius.circular(LxRadius.sm),
                 border: Border.all(color: lx.success.withValues(alpha: 0.25)),
               ),
-              child: LxMarkdown(
-                info.supplements[i],
-                style: t(14, lx.text, h: 1.55),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LxMarkdown(
+                    info.supplements[i],
+                    style: t(14, lx.text, h: 1.55),
+                  ),
+                  LxNoSelect(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        LxIconAction(
+                          icon: FIcons.copy,
+                          tooltip: '复制 Markdown',
+                          onPress: () => unawaited(
+                            copyMarkdownToClipboard(
+                              context,
+                              info.supplements[i],
+                            ),
+                          ),
+                        ),
+                        if (onEditSupplement != null)
+                          LxIconAction(
+                            icon: FIcons.pencil,
+                            tooltip: '编辑 AI 补充解释',
+                            onPress: () => unawaited(
+                              onEditSupplement(i, info.supplements[i]),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -1763,6 +1805,81 @@ Future<String?> showMnemonicEditor(BuildContext context, String initial) async {
     );
   } finally {
     controller.dispose();
+  }
+}
+
+/// Manual AI补充 editor: shows [initial] in a sheet/dialog and resolves with
+/// the saved Markdown text (possibly empty = delete), or null when cancelled.
+/// Callers persist the result and sync the card back.
+Future<String?> showAiSupplementEditor(
+  BuildContext context,
+  String initial,
+) {
+  return showLxSheet<String>(
+    context,
+    title: '编辑 AI 补充解释',
+    builder: (sheetContext) => _AiSupplementEditorBody(initial: initial),
+  );
+}
+
+/// Owns the text controller so it is disposed with the sheet route after
+/// the exit animation, not while the route still rebuilds.
+class _AiSupplementEditorBody extends StatefulWidget {
+  final String initial;
+
+  const _AiSupplementEditorBody({required this.initial});
+
+  @override
+  State<_AiSupplementEditorBody> createState() =>
+      _AiSupplementEditorBodyState();
+}
+
+class _AiSupplementEditorBodyState extends State<_AiSupplementEditorBody> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FTextField.multiline(
+          control: FTextFieldControl.managed(controller: _controller),
+          autofocus: true,
+          minLines: 4,
+          maxLines: 10,
+          hint: '使用 Markdown 编辑补充解释，留空可删除…',
+        ),
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            FButton(
+              variant: FButtonVariant.outline,
+              onPress: () => Navigator.of(context).pop(),
+              child: const Text('取消'),
+            ),
+            const SizedBox(width: 8),
+            FButton(
+              onPress: () => Navigator.of(context).pop(_controller.text),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
