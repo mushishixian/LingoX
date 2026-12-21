@@ -314,6 +314,51 @@ void main() {
     });
   });
 
+  group('markdownSourceForSelection', () {
+    test('keeps inline formatting around the selected text', () {
+      const source = '**affect** 是动词，表示“影响”。';
+      expect(markdownSourceForSelection(source, 'affect'), '**affect**');
+      expect(markdownSourceForSelection(source, '影响'), '影响');
+      expect(
+        markdownSourceForSelection(source, 'affect 是动词'),
+        '**affect** 是动词',
+      );
+    });
+
+    test('keeps list, heading and blockquote prefixes', () {
+      const source = '# 标题\n\n- 表示影响\n- 常见搭配 effect\n\n> 引用内容';
+      expect(markdownSourceForSelection(source, '表示影响'), '- 表示影响');
+      expect(
+        markdownSourceForSelection(source, '常见搭配 effect'),
+        '- 常见搭配 effect',
+      );
+      expect(markdownSourceForSelection(source, '标题'), '# 标题');
+      expect(markdownSourceForSelection(source, '引用内容'), '> 引用内容');
+    });
+
+    test('supports inline code, links and multi-block selections', () {
+      expect(
+        markdownSourceForSelection('see `code` now', 'code'),
+        '`code`',
+      );
+      expect(
+        markdownSourceForSelection('see [link](https://x.y) now', 'link'),
+        '[link](https://x.y)',
+      );
+      const source = '**take off** 起飞\n- a\n- b';
+      expect(
+        markdownSourceForSelection(source, 'a b'),
+        '- a\n- b',
+      );
+    });
+
+    test('returns null when the selection is not found', () {
+      expect(markdownSourceForSelection('hello world', 'missing'), isNull);
+      expect(markdownSourceForSelection('hello', '  '), isNull);
+      expect(markdownSourceForSelection('', 'x'), isNull);
+    });
+  });
+
   group('markdownToAnkiHtml', () {
     test('text is HTML-escaped', () {
       expect(markdownToAnkiHtml('a < b & c'), 'a &lt; b &amp; c');

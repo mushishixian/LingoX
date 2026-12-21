@@ -1,0 +1,2 @@
+# Shell scripts are run from WSL/Linux; keep them LF even with core.autocrlf.
+*.sh text eol=lf

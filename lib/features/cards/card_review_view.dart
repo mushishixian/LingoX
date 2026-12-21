@@ -33,8 +33,15 @@ import 'package:lingox/features/cards/card_ai_supplement_sheet.dart';
 /// Width of the centred reveal button on desktop (see _buildRevealButton).
 const _desktopRevealWidth = 240.0;
 
-/// Content column width, matching the 墨墨单词 review card.
+/// Content column width on compact/phone layouts.
 const _reviewMaxWidth = 560.0;
+
+/// Wider content column on desktop layouts, aligned with the 880px desktop
+/// pages (设置 / AI 查询 / 翻译).
+const _reviewMaxWidthDesktop = 880.0;
+
+double _reviewWidthFor(bool compact) =>
+    compact ? _reviewMaxWidth : _reviewMaxWidthDesktop;
 
 /// In-app spaced-repetition review session for the 卡片整理 page. Embedded
 /// under the page header; it has no header of its own.
@@ -1619,7 +1626,7 @@ class _CardReviewViewState extends State<CardReviewView>
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _reviewMaxWidth),
+            constraints: BoxConstraints(maxWidth: _reviewWidthFor(compact)),
             child: content,
           ),
         ),
@@ -1643,8 +1650,7 @@ class _CardReviewViewState extends State<CardReviewView>
   }
 
   /// Pinned bottom bar (all layouts): hairline top border, page background,
-  /// and the answer action centred within the same 720 max width as the
-  /// content.
+  /// and the answer action centred within the same max width as the content.
   Widget _buildActionBar(BuildContext context, Widget action) {
     final lx = LxColors.of(context);
     final compact = LxScope.of(context).compact;
@@ -1658,7 +1664,7 @@ class _CardReviewViewState extends State<CardReviewView>
         padding: EdgeInsets.fromLTRB(pad, 8, pad, 8),
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: _reviewMaxWidth),
+            constraints: BoxConstraints(maxWidth: _reviewWidthFor(compact)),
             child: SizedBox(width: double.infinity, child: action),
           ),
         ),

@@ -1442,15 +1442,23 @@ class LocalFallbackRepository implements LingoRepository {
     } else {
       _maimemoSessions.add(snapshot);
     }
-    // Device-local only: persist without notifying mutation (no sync arm).
+    final comp = _composite(SyncEntityType.maimemoSession, snapshot.source);
+    _entityUpdatedAt[comp] = _nowIso();
+    _tombstones.remove(comp);
     _saveAll();
+    _notifyMutation();
   }
 
   @override
   Future<void> deleteMaiMemoSession(String source) async {
     final before = _maimemoSessions.length;
     _maimemoSessions.removeWhere((s) => s.source == source);
-    if (_maimemoSessions.length != before) _saveAll();
+    if (_maimemoSessions.length == before) return;
+    final comp = _composite(SyncEntityType.maimemoSession, source);
+    _entityUpdatedAt.remove(comp);
+    _tombstones[comp] = _nowIso();
+    _saveAll();
+    _notifyMutation();
   }
 
   @override
@@ -2115,6 +2123,23 @@ class LocalFallbackRepository implements LingoRepository {
       );
     }
 
+    for (final s in _maimemoSessions) {
+      final comp = _composite(SyncEntityType.maimemoSession, s.source);
+      final ts = _entityUpdatedAt[comp] ??= s.updatedAt.isNotEmpty
+          ? s.updatedAt
+          : '1970-01-01T00:00:00.000Z';
+      items.add(
+        SyncItemRecord(
+          entityType: SyncEntityType.maimemoSession,
+          syncKey: s.source,
+          clientUpdatedAt: ts,
+          deleted: false,
+          payload: s.toJson(),
+          deviceId: devId,
+        ),
+      );
+    }
+
     for (final (type, rows, toJson)
         in <
           (
@@ -2214,6 +2239,17 @@ class LocalFallbackRepository implements LingoRepository {
           if (existingIdx != -1) {
             final existing = _words[existingIdx];
             localTs = existing.lastReviewedAt ?? '1970-01-01T00:00:00.000Z';
+          }
+        }
+        // Snapshots saved before they were synced have no entity timestamp;
+        // use their own updatedAt so an older remote copy cannot clobber a
+        // newer local round on the first sync after upgrading.
+        if (type == SyncEntityType.maimemoSession && localTs == null) {
+          for (final s in _maimemoSessions) {
+            if (s.source == item.syncKey && s.updatedAt.isNotEmpty) {
+              localTs = s.updatedAt;
+              break;
+            }
           }
         }
 
@@ -2471,6 +2507,24 @@ class LocalFallbackRepository implements LingoRepository {
             _entityUpdatedAt[comp] = item.clientUpdatedAt;
             _tombstones.remove(comp);
             pulled++;
+          case SyncEntityType.maimemoSession:
+            final source = (item.payload['source'] ?? item.syncKey)
+                .toString()
+                .trim();
+            if (source.isEmpty) continue;
+            final remote = MaiMemoSessionSnapshot.fromJson({
+              ...item.payload,
+              'source': source,
+            });
+            final idx = _maimemoSessions.indexWhere((s) => s.source == source);
+            if (idx != -1) {
+              _maimemoSessions[idx] = remote;
+            } else {
+              _maimemoSessions.add(remote);
+            }
+            _entityUpdatedAt[comp] = item.clientUpdatedAt;
+            _tombstones.remove(comp);
+            pulled++;
           case SyncEntityType.wordAiEnrich:
             final payload = {...item.payload};
             if ((payload['word']?.toString() ?? '').isEmpty) {
@@ -2658,6 +2712,11 @@ class LocalFallbackRepository implements LingoRepository {
     }
     if (type == SyncEntityType.maimemoParked) {
       return _maimemoParked.remove(syncKey);
+    }
+    if (type == SyncEntityType.maimemoSession) {
+      final before = _maimemoSessions.length;
+      _maimemoSessions.removeWhere((s) => s.source == syncKey);
+      return _maimemoSessions.length < before;
     }
     if (type == SyncEntityType.wordAiEnrich) {
       return _aiEnrich.remove(normalizeAiWordKey(syncKey)) != null;

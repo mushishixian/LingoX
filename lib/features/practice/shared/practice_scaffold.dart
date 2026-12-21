@@ -16,6 +16,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.body,
+    this.maxWidth = 720,
   });
 
   final String title;
@@ -27,6 +28,8 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
   final List<LxSegment<V>> segments;
   final V value;
   final ValueChanged<V> onChanged;
+  final double maxWidth;
+
   final Widget body;
 
   @override
@@ -52,7 +55,7 @@ class PracticeModuleScaffold<V> extends StatelessWidget {
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 720),
+              constraints: BoxConstraints(maxWidth: maxWidth),
               child: LxSegmented<V>(
                 expand: true,
                 value: value,

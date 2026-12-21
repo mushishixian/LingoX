@@ -255,6 +255,74 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('highlight copy and add keep Markdown formatting', (
+      tester,
+    ) async {
+      tester.view.physicalSize = _desktop;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _configuredController(
+        cards: [(front: 'abandon', back: 'vt. 放弃')],
+      );
+      addTearDown(controller.dispose);
+      final card = (await controller.repository.listStudyCards()).single;
+      final copied = _captureClipboard(tester);
+      String? popped;
+
+      const answer = '**affect** 是动词。\n\n- 表示影响\n- 常见搭配 effect';
+      final mock = MockClient((_) async => _jsonChatResponse(answer));
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          _wrapApp(
+            controller,
+            _desktop,
+            Builder(
+              builder: (ctx) => FButton(
+                onPress: () async {
+                  popped = await showCardAiSupplementSheet(
+                    ctx,
+                    controller: controller,
+                    card: card,
+                  );
+                },
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('补充地道例句'));
+        await tester.pumpAndSettle();
+
+        final selectionArea = tester.widget<SelectionArea>(
+          find.byType(SelectionArea),
+        );
+        selectionArea.onSelectionChanged?.call(
+          const SelectedContent(plainText: '表示影响'),
+        );
+        await tester.pumpAndSettle();
+
+        // Ctrl/Cmd+C through the SelectableRegion action override copies the
+        // Markdown source instead of the rendered plain text.
+        Actions.maybeInvoke<CopySelectionTextIntent>(
+          tester.element(find.textContaining('affect 是动词')),
+          CopySelectionTextIntent.copy,
+        );
+        await tester.pumpAndSettle();
+        expect(copied, ['- 表示影响']);
+
+        await tester.tap(find.text('加入划选内容'));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      expect(popped, '- 表示影响');
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('copy Markdown copies the raw Markdown reply', (
       tester,
     ) async {

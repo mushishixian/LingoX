@@ -16,6 +16,11 @@ abstract final class SyncEntityType {
   /// spelling fallback key), payload {'vocId': syncKey}.
   static const maimemoParked = 'maimemo_parked';
 
+  /// One in-round MaiMemo practice snapshot (queue order, ratings, finished
+  /// words, practice mode); syncKey = source ('today' or 'sticking'),
+  /// payload = the snapshot JSON.
+  static const maimemoSession = 'maimemo_session';
+
   /// Legacy combined AI word info entity (pulled/migrated only; new saves
   /// are written as the three per-kind entities below).
   static const wordAiInfo = 'word_ai_info';
@@ -42,6 +47,7 @@ abstract final class SyncEntityType {
     grammarProgress,
     maimemoSticking,
     maimemoParked,
+    maimemoSession,
     wordAiEnrich,
     wordAiMnemonic,
     wordAiSupplement,

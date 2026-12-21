@@ -100,6 +100,183 @@ String markdownToPlainText(String data) {
   }
 }
 
+/// Maps a rendered plain-text [selection] from [data] back to the Markdown
+/// source that produced it.
+///
+/// Surrounding inline markup (`**bold**`, `*em*`, `` `code` ``, `~~del~~`),
+/// links and line prefixes (`- `, `1. `, `> `, `# `) are kept when the
+/// selection covers the corresponding visible text, so copying or adding a
+/// selected passage keeps its Markdown formatting. Returns null when the
+/// selection cannot be located in [data].
+String? markdownSourceForSelection(String data, String selection) {
+  final needle = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (needle.isEmpty) return null;
+  try {
+    final source = data.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final nodes = _prepare(source, encodeHtml: false, keepCheckboxes: false);
+    final chars = <String>[];
+    final offsets = <int>[];
+    var cursor = 0;
+
+    void addText(String text, int? baseOffset) {
+      for (var i = 0; i < text.length; i++) {
+        final ch = text[i];
+        chars.add(ch == '\n' ? ' ' : ch);
+        offsets.add(baseOffset == null ? -1 : baseOffset + i);
+      }
+    }
+
+    void walk(md.Node node) {
+      if (node is md.Text) {
+        final text = node.text;
+        if (text.isEmpty) return;
+        final at = source.indexOf(text, cursor);
+        if (at >= 0) {
+          addText(text, at);
+          cursor = at + text.length;
+        } else {
+          // Synthetic text (image alt / checkbox) or decoded entities cannot
+          // anchor a source range, but still take part in matching.
+          addText(text, null);
+        }
+        return;
+      }
+      if (node is! md.Element) {
+        addText(node.textContent, null);
+        return;
+      }
+      if (node.tag == 'br') {
+        chars.add(' ');
+        offsets.add(-1);
+        return;
+      }
+      final children = node.children;
+      if (children == null) return;
+      final inline = _inlineTags.contains(node.tag);
+      if (!inline) {
+        chars.add(' ');
+        offsets.add(-1);
+      }
+      for (final child in children) {
+        walk(child);
+      }
+      if (!inline) {
+        chars.add(' ');
+        offsets.add(-1);
+      }
+    }
+
+    for (final node in nodes) {
+      walk(node);
+    }
+
+    // Collapse whitespace the same way markdownToPlainText does, keeping the
+    // source offset for each visible character.
+    final plainBuffer = StringBuffer();
+    final plainOffsets = <int>[];
+    var pendingSpace = false;
+    for (var i = 0; i < chars.length; i++) {
+      final ch = chars[i];
+      if (ch.trim().isEmpty) {
+        pendingSpace = plainBuffer.length > 0;
+        continue;
+      }
+      if (pendingSpace) {
+        plainBuffer.write(' ');
+        plainOffsets.add(-1);
+        pendingSpace = false;
+      }
+      plainBuffer.write(ch);
+      plainOffsets.add(offsets[i]);
+    }
+    final plain = plainBuffer.toString();
+
+    var at = plain.indexOf(needle);
+    var lookupOffsets = plainOffsets;
+    var lookupNeedle = needle;
+    if (at < 0) {
+      // Selection across block widgets may have no separating space.
+      final compact = StringBuffer();
+      final compactOffsets = <int>[];
+      for (var i = 0; i < plain.length; i++) {
+        if (plain[i] == ' ') continue;
+        compact.write(plain[i]);
+        compactOffsets.add(plainOffsets[i]);
+      }
+      at = compact.toString().indexOf(needle.replaceAll(' ', ''));
+      lookupOffsets = compactOffsets;
+      lookupNeedle = needle.replaceAll(' ', '');
+    }
+    if (at < 0) return null;
+    final startOffset = lookupOffsets[at];
+    final endOffset = lookupOffsets[at + lookupNeedle.length - 1];
+    if (startOffset < 0 || endOffset < 0 || endOffset < startOffset) {
+      return null;
+    }
+    return _expandMarkdownSelection(source, startOffset, endOffset);
+  } catch (_) {
+    return null;
+  }
+}
+
+String _expandMarkdownSelection(String source, int start, int end) {
+  var from = start;
+  var to = end + 1;
+  if (to > source.length) to = source.length;
+
+  // Inline wrappers touching the selection boundaries: **bold**, *em*,
+  // `code`, ~~del~~. Left and right runs are handled independently so a
+  // selection that starts at the first character of a formatted span and
+  // continues past it still keeps the opening markers (and vice versa).
+  bool isInlineMarker(String ch) =>
+      ch == '*' || ch == '_' || ch == '~' || ch == '`';
+  if (from > 0 && isInlineMarker(source[from - 1])) {
+    final marker = source[from - 1];
+    var left = from;
+    while (left > 0 && source[left - 1] == marker) {
+      left--;
+    }
+    from = left;
+  }
+  if (to < source.length && isInlineMarker(source[to])) {
+    final marker = source[to];
+    var right = to;
+    while (right < source.length && source[right] == marker) {
+      right++;
+    }
+    to = right;
+  }
+
+  // Link label: [label](url), including when the selection starts/ends at a
+  // label boundary and continues outside the link.
+  if (from > 0 &&
+      source[from - 1] == '[' &&
+      source.indexOf('](', from) >= 0) {
+    from -= 1;
+  }
+  if (to < source.length &&
+      source[to] == ']' &&
+      to + 1 < source.length &&
+      source[to + 1] == '(') {
+    final close = source.indexOf(')', to + 2);
+    if (close >= 0) to = close + 1;
+  }
+
+  // Keep the block prefix when the selection starts at the first visible
+  // character of a list item, heading, or blockquote line.
+  final lineStart = from == 0 ? 0 : source.lastIndexOf('\n', from - 1) + 1;
+  if (lineStart <= from) {
+    final prefix = source.substring(lineStart, from);
+    if (RegExp(
+      r'^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)?$',
+    ).hasMatch(prefix)) {
+      from = lineStart;
+    }
+  }
+
+  return source.substring(from, to).trim();
+}
+
 /// Markdown converted to HTML for Anki note fields.
 ///
 /// Text is HTML-escaped, single newlines become `<br>`, and a lone paragraph

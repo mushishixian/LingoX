@@ -1,7 +1,13 @@
+import 'dart:async';
+
 // SelectionArea and AdaptiveTextSelectionToolbar only exist in material.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart'
-    show AdaptiveTextSelectionToolbar, ContextMenuButtonItem, SelectionArea;
+    show
+        AdaptiveTextSelectionToolbar,
+        ContextMenuButtonItem,
+        ContextMenuButtonKind,
+        SelectionArea;
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/core/models/models.dart';
@@ -87,15 +93,19 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
   String get _allAnswersMarkdown =>
       _turns.map((t) => t.answer.trim()).where((s) => s.isNotEmpty).join('\n\n');
 
-  /// The raw Markdown source for a rendered selection: the turn whose plain
-  /// text contains the selection, else every turn's Markdown.
+  /// The raw Markdown source for a rendered selection: the selected passage
+  /// with its Markdown markers preserved (inline formatting, list/heading
+  /// prefixes), else every turn's Markdown.
   String _markdownForSelection(String selection) {
     final needle = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (needle.isNotEmpty) {
-      for (final turn in _turns.reversed) {
-        if (markdownToPlainText(turn.answer).contains(needle)) {
-          return turn.answer.trim();
-        }
+      final answers = <String>[
+        if (_loading && _streamingText.trim().isNotEmpty) _streamingText,
+        for (final turn in _turns.reversed) turn.answer,
+      ];
+      for (final answer in answers) {
+        final mapped = markdownSourceForSelection(answer, needle);
+        if (mapped != null && mapped.trim().isNotEmpty) return mapped;
       }
     }
     return _allAnswersMarkdown;
@@ -115,8 +125,9 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
   }
 
   void _enterEditMode() {
-    final seed =
-        _selectedText.isNotEmpty ? _selectedText : _allAnswersMarkdown;
+    final seed = _selectedText.isNotEmpty
+        ? _markdownForSelection(_selectedText)
+        : _allAnswersMarkdown;
     if (seed.isEmpty) return;
     setState(() {
       _editCtrl.text = seed;
@@ -262,7 +273,7 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
           Flexible(
             child: SingleChildScrollView(
               controller: _scrollCtrl,
-              child: _editing ? _buildEditBox() : _buildTurnsList(lx, typo),
+              child: _editing ? _buildEditBox() : _buildTurnsList(context, lx, typo),
             ),
           ),
         ],
@@ -330,40 +341,62 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
     );
   }
 
-  Widget _buildTurnsList(LxColors lx, FTypography typo) {
-    return SelectionArea(
-      onSelectionChanged: (content) =>
-          _onSelectionChanged(content?.plainText),
-      contextMenuBuilder: (context, selectableRegionState) {
-        final items = <ContextMenuButtonItem>[
-          ContextMenuButtonItem(
-            label: '复制 Markdown',
-            onPressed: () {
-              selectableRegionState.hideToolbar();
+  Widget _buildTurnsList(BuildContext context, LxColors lx, FTypography typo) {
+    return Actions(
+      actions: <Type, Action<Intent>>{
+        CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
+          onInvoke: (intent) {
+            if (_selectedText.trim().isEmpty) return null;
+            unawaited(
               copyMarkdownToClipboard(
                 context,
                 _markdownForSelection(_selectedText),
-              );
-            },
-          ),
-          if (_selectedText.isNotEmpty)
+              ),
+            );
+            return null;
+          },
+        ),
+      },
+      child: SelectionArea(
+        onSelectionChanged: (content) =>
+            _onSelectionChanged(content?.plainText),
+        contextMenuBuilder: (menuContext, selectableRegionState) {
+          // Replace the default plain-text copy item so every copy path
+          // preserves the Markdown source.
+          final defaultItems = selectableRegionState.contextMenuButtonItems
+              .where((item) => item.kind != ContextMenuButtonKind.copy)
+              .toList();
+          final items = <ContextMenuButtonItem>[
             ContextMenuButtonItem(
-              label: '加入卡片',
+              label: '复制 Markdown',
               onPressed: () {
                 selectableRegionState.hideToolbar();
-                _popWith(_selectedText);
+                unawaited(
+                  copyMarkdownToClipboard(
+                    context,
+                    _markdownForSelection(_selectedText),
+                  ),
+                );
               },
             ),
-          ...selectableRegionState.contextMenuButtonItems,
-        ];
-        return AdaptiveTextSelectionToolbar.buttonItems(
-          anchors: selectableRegionState.contextMenuAnchors,
-          buttonItems: items,
-        );
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+            if (_selectedText.isNotEmpty)
+              ContextMenuButtonItem(
+                label: '加入卡片',
+                onPressed: () {
+                  selectableRegionState.hideToolbar();
+                  _popWith(_markdownForSelection(_selectedText));
+                },
+              ),
+            ...defaultItems,
+          ];
+          return AdaptiveTextSelectionToolbar.buttonItems(
+            anchors: selectableRegionState.contextMenuAnchors,
+            buttonItems: items,
+          );
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           for (var i = 0; i < _turns.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
             LxNoSelect(
@@ -414,6 +447,7 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
             ),
           ],
         ],
+        ),
       ),
     );
   }
@@ -634,7 +668,9 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
                     SizedBox(
                       height: 48,
                       child: FButton(
-                        onPress: () => _popWith(_selectedText),
+                        onPress: () => _popWith(
+                          _markdownForSelection(_selectedText),
+                        ),
                         child: const Text('加入划选内容'),
                       ),
                     ),
@@ -674,7 +710,9 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
                       child: SizedBox(
                         height: 40,
                         child: FButton(
-                          onPress: () => _popWith(_selectedText),
+                          onPress: () => _popWith(
+                            _markdownForSelection(_selectedText),
+                          ),
                           child: const Text('加入划选内容'),
                         ),
                       ),

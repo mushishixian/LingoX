@@ -1,8 +1,8 @@
-/// Persisted MaiMemo practice session (device-local; not cloud-synced):
-/// the in-round queue and ratings, so an unfinished round can resume
-/// after an app restart. The word list itself always comes fresh from
-/// 墨墨； a snapshot is only resumed when its word set still matches the
-/// freshly pulled list (and, for today's list, the same study day).
+/// Persisted MaiMemo practice session (cloud-synced): the in-round queue and
+/// ratings, so an unfinished round can resume after an app restart on any
+/// device. The word list itself always comes fresh from 墨墨; a snapshot is
+/// only resumed when its word set still matches the freshly pulled list (and,
+/// for today's list, the same study day).
 class MaiMemoSessionSnapshot {
   const MaiMemoSessionSnapshot({
     required this.source,

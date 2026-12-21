@@ -33,6 +33,15 @@ import 'package:lingox/core/ui/rating_button.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_session.dart';
 import 'package:lingox/features/practice/maimemo/maimemo_words_page.dart';
 
+/// In-memory repository whose [reloadFromStorage] keeps state, so a test can
+/// bump `AppController.dataVersion` like a sync pull without a SQLite file.
+class _ReloadableRepository extends LocalFallbackRepository {
+  _ReloadableRepository() : super.inMemory();
+
+  @override
+  Future<void> reloadFromStorage() async {}
+}
+
 /// Records what the page asks the engine to say.
 class _SpeechTts extends TtsService {
   final List<String> spoken = [];
@@ -498,6 +507,57 @@ void main() {
     await tester.pump();
     await _pumpPage(tester, items: items, repository: repository);
     expect(find.textContaining('已完成 1 / 3'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('synced snapshot applied while mounted restores progress', (
+    tester,
+  ) async {
+    final repository = _ReloadableRepository();
+    final items = [
+      _item('alpha', null, 0, isFinished: false),
+      _item('beta', null, 1, isFinished: false),
+    ];
+    late AppController controller;
+    await _pumpPage(
+      tester,
+      items: items,
+      repository: repository,
+      onController: (c) => controller = c,
+    );
+    expect(find.textContaining('已完成 0 / 2'), findsOneWidget);
+
+    await _tapText(tester, '显示释义');
+    await _tapRating(tester, '认识');
+    expect(find.textContaining('已完成 1 / 2'), findsOneWidget);
+    final local = await repository.getMaiMemoSession('today');
+    expect(local, isNotNull);
+
+    // Another device finished both words: a newer snapshot for the same
+    // day/list arrives via cloud sync.
+    await repository.saveMaiMemoSession(
+      MaiMemoSessionSnapshot(
+        source: 'today',
+        dayKey: local!.dayKey,
+        queueKeys: const [],
+        latestRatings: const {
+          'voc-alpha': 'FAMILIAR',
+          'voc-beta': 'FAMILIAR',
+        },
+        finishedKeys: const ['voc-alpha', 'voc-beta'],
+        total: 2,
+        practiceMode: 'recall',
+        updatedAt: DateTime.now()
+            .toUtc()
+            .add(const Duration(seconds: 5))
+            .toIso8601String(),
+      ),
+    );
+    // Simulate sync applying remote data and bumping dataVersion.
+    await controller.reloadFromStorage();
+    await tester.pumpAndSettle();
+
+    expect(find.text('本轮完成'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

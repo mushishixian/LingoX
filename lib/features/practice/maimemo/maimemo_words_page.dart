@@ -34,6 +34,12 @@ import 'package:lingox/features/practice/shared/practice_scaffold.dart';
 /// Which 墨墨 word list a [MaiMemoWordsPage] shows.
 enum MaiMemoWordSource { today, sticking }
 
+/// Desktop content width for the review/list body and segmented tabs; compact
+/// layouts keep their narrower columns (the screen is already narrower).
+const _maimemoDesktopMaxWidth = 880.0;
+const _maimemoCompactReviewMaxWidth = 560.0;
+const _maimemoCompactListMaxWidth = 720.0;
+
 /// The 墨墨单词 / 墨墨顽固词 page: a 复习 flashcard tab and a 列表 tab over one
 /// word list. A round starts as 认记 （看词想义） by default; only after it
 /// finishes can the two spelling modes （听写 / 中到英， blanked example +
@@ -157,6 +163,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
   String _seenSettings = '';
+
+  /// `updatedAt` of the stored session snapshot this page's round matches; a
+  /// cloud-pulled snapshot with a different stamp replaces the round.
+  String _sessionUpdatedAt = '';
 
   /// Sticking keys (vocIds + a spelling key) for the 墨墨顽固词 badge on
   /// today's words; the sticking source needs no lookup (always true).
@@ -360,16 +370,43 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (!mounted) return;
     final c = widget.controller;
     final settingsKey = jsonEncode(c.settings.toJson());
-    final cardsChanged =
-        c.cardsVersion != _seenCardsVersion ||
-        c.dataVersion != _seenDataVersion;
+    final dataChanged = c.dataVersion != _seenDataVersion;
+    final cardsChanged = c.cardsVersion != _seenCardsVersion || dataChanged;
     final settingsChanged = settingsKey != _seenSettings;
     if (!cardsChanged && !settingsChanged) return;
     _seenCardsVersion = c.cardsVersion;
     _seenDataVersion = c.dataVersion;
     _seenSettings = settingsKey;
     if (cardsChanged) unawaited(_refreshAiInfo());
+    if (dataChanged) unawaited(_applySyncedSession());
     if (settingsChanged) setState(() {});
+  }
+
+  /// Applies a newer cloud-synced session snapshot (progress rated on another
+  /// device) without re-fetching today's word list from 墨墨.
+  Future<void> _applySyncedSession() async {
+    if (!mounted || _loading || _refreshing || _words.isEmpty) return;
+    try {
+      final saved = await widget.controller.repository.getMaiMemoSession(
+        _isToday ? 'today' : 'sticking',
+      );
+      if (!mounted || saved == null || saved.updatedAt == _sessionUpdatedAt) {
+        return;
+      }
+      final restored = _restorableSession(_visibleWords, saved);
+      if (restored == null) return;
+      setState(() {
+        _session = restored;
+        _undoStack.clear();
+        _afterSpelling = null;
+        _mode = MaiMemoPracticeMode.fromCode(
+          saved.practiceMode,
+          dictation: saved.dictation,
+        );
+        _sessionUpdatedAt = saved.updatedAt;
+        _resetCardTransient();
+      });
+    } catch (_) {}
   }
 
   Future<void> _refreshAiInfo() async {
@@ -1498,6 +1535,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   savedSession!.practiceMode,
                   dictation: savedSession.dictation,
                 );
+          _sessionUpdatedAt = snapshot == null
+              ? ''
+              : (savedSession?.updatedAt ?? '');
           if (previous == null || current != restored.current?.parkKey) {
             _resetCardTransient();
           }
@@ -1627,6 +1667,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _undoStack.clear();
     _afterSpelling = null;
     _session = MaiMemoReviewSession(words);
+    _sessionUpdatedAt = '';
     _resetCardTransient();
     if (clearSaved) {
       unawaited(
@@ -1859,11 +1900,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     widget.controller.settings.srsDayStartHour,
   ).start.toIso8601String();
 
-  /// Persists the current in-round session (device-local) so an unfinished
-  /// round resumes after an app restart.
+  /// Persists the current in-round session (cloud-synced) so an unfinished
+  /// round resumes after an app restart or on another device.
   void _saveSessionSnapshot() {
     final session = _session;
     if (session == null) return;
+    final stamp = DateTime.now().toUtc().toIso8601String();
     final snapshot = MaiMemoSessionSnapshot(
       source: _isToday ? 'today' : 'sticking',
       dayKey: _loadedDay,
@@ -1877,8 +1919,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       total: session.total,
       dictation: _isSpelling,
       practiceMode: _mode.code,
-      updatedAt: DateTime.now().toUtc().toIso8601String(),
+      updatedAt: stamp,
     );
+    _sessionUpdatedAt = stamp;
     unawaited(
       widget.controller.repository.saveMaiMemoSession(snapshot).catchError((
         Object e,
@@ -2420,6 +2463,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       segments: const [LxSegment(0, '复习'), LxSegment(1, '列表')],
       value: _tab,
       onChanged: (v) => setState(() => _tab = v),
+      maxWidth: compact
+          ? _maimemoCompactListMaxWidth
+          : _maimemoDesktopMaxWidth,
       body: _buildBody(context),
     );
   }
@@ -2547,7 +2593,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
+          constraints: BoxConstraints(
+            maxWidth: compact
+                ? _maimemoCompactReviewMaxWidth
+                : _maimemoDesktopMaxWidth,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2975,7 +3025,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
               child: Align(
                 alignment: Alignment.topCenter,
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
+                  constraints: BoxConstraints(
+                    maxWidth: compact
+                        ? _maimemoCompactReviewMaxWidth
+                        : _maimemoDesktopMaxWidth,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -3113,7 +3167,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     return Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720),
+        constraints: BoxConstraints(
+          maxWidth: compact
+              ? _maimemoCompactListMaxWidth
+              : _maimemoDesktopMaxWidth,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
