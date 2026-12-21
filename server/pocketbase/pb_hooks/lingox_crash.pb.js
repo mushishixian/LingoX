@@ -5,10 +5,20 @@
 // Public create-only route (no public read/list: the crash_reports collection
 // rules are null, so reports are only visible in the PocketBase dashboard).
 // Reports are deduplicated by reportId so client retries are idempotent.
+// Requires the app-embedded X-Lingox-Crash-Key header (level-1 abuse
+// deterrent; the key is also in lib/core/crash/crash_reporter.dart).
 routerAdd(
   "POST",
   "/api/lingox/crash",
   (e) => {
+    // Keep the constant inside the handler: PocketBase's JSVM pool does not
+    // expose file-level consts to handlers at request time.
+    const crashReportKey = "494539e2991a9c79d72f84df644aa687";
+    const provided = (e.request.header.get("X-Lingox-Crash-Key") || "").trim();
+    if (!provided || provided !== crashReportKey) {
+      throw new UnauthorizedError("Missing or invalid crash report key");
+    }
+
     const str = (value, max) => {
       if (value === null || value === undefined) return "";
       let s = "" + value;

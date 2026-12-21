@@ -100,6 +100,10 @@ void main() {
       await reporter.uploadPending();
       expect(requests, hasLength(1));
       expect(requests.single.url.toString(), contains('/api/lingox/crash'));
+      expect(
+        requests.single.headers[kCrashReportKeyHeader],
+        kCrashReportKey,
+      );
       final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
       expect(body['source'], 'dart');
       expect(body['fatal'], isTrue);

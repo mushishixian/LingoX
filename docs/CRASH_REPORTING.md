@@ -12,7 +12,7 @@
 - **面包屑**：内存环形缓冲 40 条（同时节流写入 `crashes/breadcrumbs.json` 供原生崩溃复制）。HTTP 请求通过 `CrashBreadcrumbClient` 只记录 `METHOD host/path -> status (ms)`，**不记录** query、请求头、请求体、响应体；另记录 `app started`、划词弹层打开等少量生命周期事件。
 - **脱敏**：上报前统一替换 `AppSettings` 中的 AI API Key（含所有 profile）、墨墨 Token、PocketBase Token/邮箱、AnkiConnect Key，并正则清洗 `Bearer ...`、`sk-...`、JWT、`api_key/token/password/secret/authorization = ...`。字段长度有上限，超大报告会降级裁剪。
 - **开关**：`AppSettings.crashReportingEnabled`（设备本地、不同步，默认开启），UI 在 **设置 → 通用外观 → 崩溃日志上报**。关闭后不再捕获/上传，并清空本地待上报队列和面包屑快照。
-- **服务端**：PocketBase 自定义路由 `POST /api/lingox/crash`，写入管理员可见的 `crash_reports` 集合（集合 API 规则均为空，不提供公开读取）。请求体上限 256 KB，服务端再次截断字段。
+- **服务端**：PocketBase 自定义路由 `POST /api/lingox/crash`，写入管理员可见的 `crash_reports` 集合（集合 API 规则均为空，不提供公开读取）。请求体上限 256 KB，服务端再次截断字段。上报要求请求头 `X-Lingox-Crash-Key`（客户端内嵌固定 Key，与 hook 中常量一致；属于第一层防滥用，不是真正保密，缺失/错误返回 401）。
 
 ## 服务端文件与部署
 

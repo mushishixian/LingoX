@@ -15,6 +15,12 @@ import 'crash_store.dart';
 const String kCrashReportEndpoint =
     'https://pb.mushishixian.space/api/lingox/crash';
 
+/// Fixed app-embedded key checked by the PocketBase hook. It is a level-1
+/// abuse deterrent (public endpoint, not a real secret: it can be extracted
+/// from the binary), paired with body limits and admin-only reads.
+const String kCrashReportKeyHeader = 'X-Lingox-Crash-Key';
+const String kCrashReportKey = '494539e2991a9c79d72f84df644aa687';
+
 const int kCrashReportMaxBreadcrumbs = 40;
 const int kCrashReportMaxFieldChars = 8 * 1024;
 const int kCrashReportMaxStackChars = 32 * 1024;
@@ -504,6 +510,7 @@ class CrashReporter {
             headers: {
               'Content-Type': 'application/json; charset=utf-8',
               'Accept': 'application/json',
+              kCrashReportKeyHeader: kCrashReportKey,
               'User-Agent': 'LingoX/$version ($build)',
             },
             body: body,
