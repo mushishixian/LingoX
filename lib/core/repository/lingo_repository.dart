@@ -127,6 +127,14 @@ abstract class LingoRepository {
     String? updatedAt,
   });
 
+  /// Saves AI补充 entries for [word], replacing the previous AI补充 data.
+  /// An empty list clears the record (tombstoned for sync).
+  Future<void> saveAiSupplements(
+    String word,
+    List<String> supplements, {
+    String? updatedAt,
+  });
+
   /// The last-saved timestamp of one AI kind for [word] ('' when absent).
   Future<String> aiKindUpdatedAt(String word, AiInfoKind kind);
 
@@ -1334,13 +1342,20 @@ class LocalFallbackRepository implements LingoRepository {
     String word,
     String supplement, {
     String? updatedAt,
+  }) => saveAiSupplements(word, [supplement], updatedAt: updatedAt);
+
+  @override
+  Future<void> saveAiSupplements(
+    String word,
+    List<String> supplements, {
+    String? updatedAt,
   }) async {
     final key = normalizeAiWordKey(word);
     if (key.isEmpty) return;
     final ts = (updatedAt != null && updatedAt.isNotEmpty)
         ? updatedAt
         : _nowIso();
-    _storeAiSupplement(key, [supplement], ts);
+    _storeAiSupplement(key, supplements, ts);
     _saveAll();
     _notifyMutation();
   }

@@ -123,6 +123,17 @@ void main() {
     expect(normalizeAiSupplementText('  第一行\n\n第二行  '), '第一行\n第二行');
   });
 
+  test('parseAiSupplementBlock reads the synced block', () {
+    const back = 'vt. 放弃\n\nAI 补充解释：\n- **第一行**\n续行\n- 第二条';
+    final parsed = parseAiSupplementBlock(back);
+    expect(parsed.found, isTrue);
+    expect(parsed.items, ['**第一行**\n续行', '第二条']);
+    expect(parseAiSupplementBlock('vt. 放弃').found, isFalse);
+    final empty = parseAiSupplementBlock('vt. 放弃\n\nAI 补充解释：');
+    expect(empty.found, isTrue);
+    expect(empty.items, isEmpty);
+  });
+
   test('dictionary sync is write-once per word', () async {
     final dir = Directory.systemTemp.createTempSync('ai_info_sync_test');
     addTearDown(() => dir.deleteSync(recursive: true));

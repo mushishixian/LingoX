@@ -168,6 +168,51 @@ String appendAiInfoToCardBack(String back, AiWordInfo info) {
 String normalizeAiSupplementText(String text) =>
     text.trim().replaceAll(RegExp(r'\n\s*\n'), '\n').trim();
 
+/// Parses the `AI 补充解释：` / `- …` block out of a card back. `found` is
+/// true when such a block exists (even if empty), so callers can tell an
+/// edited/removed block from a back that never had one.
+({bool found, List<String> items}) parseAiSupplementBlock(String back) {
+  final source = back.trim();
+  if (source.isEmpty) return (found: false, items: const []);
+  final items = <String>[];
+  var found = false;
+  for (final rawBlock in source.split(RegExp(r'\n\s*\n'))) {
+    final block = rawBlock.trim();
+    if (block.isEmpty) continue;
+    final lines = block.split('\n');
+    final header = lines.first.trim();
+    if (!_isSupplementBlock(header)) continue;
+    found = true;
+    final inline = header
+        .replaceFirst(RegExp(r'^AI 补充解释[:：]\s*'), '')
+        .trim();
+    final buffer = StringBuffer(inline);
+    var hasCurrent = inline.isNotEmpty;
+    void flush() {
+      if (!hasCurrent) return;
+      final text = normalizeAiSupplementText(buffer.toString());
+      if (text.isNotEmpty) items.add(text);
+    }
+
+    for (final line in lines.skip(1)) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+        flush();
+        buffer
+          ..clear()
+          ..write(trimmed.substring(2).trim());
+        hasCurrent = true;
+      } else if (trimmed.isNotEmpty) {
+        if (hasCurrent) buffer.write('\n');
+        buffer.write(trimmed);
+        hasCurrent = true;
+      }
+    }
+    flush();
+  }
+  return (found: found, items: items);
+}
+
 bool _isMnemonicsBlock(String block) =>
     block.startsWith('助记：') || block.startsWith('助记:');
 

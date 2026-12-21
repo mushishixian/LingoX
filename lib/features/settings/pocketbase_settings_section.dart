@@ -160,6 +160,7 @@ class _PocketBaseSettingsSectionState
     final settings = widget.controller.settings;
     final loggedIn = widget.controller.isPbLoggedIn;
     final syncing = widget.controller.isSyncing;
+    final progress = widget.controller.syncProgress;
     final lastReport = widget.controller.lastSyncReport;
     final lastError = widget.controller.lastSyncError;
     final compact = LxScope.of(context).compact;
@@ -356,7 +357,7 @@ class _PocketBaseSettingsSectionState
                       size: FCircularProgressSizeVariant.sm,
                     )
                   : const Icon(FIcons.refreshCw, size: 15),
-              child: Text(syncing ? '同步中...' : '立即同步'),
+              child: Text(syncing ? (progress?.label ?? '同步中...') : '立即同步'),
             ),
           ),
         ],

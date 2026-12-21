@@ -43,6 +43,15 @@ abstract final class AutoSyncIntervals {
 
   /// How long app exit waits for a pending local change to be pushed.
   static const exitFlushTimeout = Duration(seconds: 2);
+
+  /// If a running sync makes no progress for this long (e.g. mobile OS froze
+  /// the process or dropped a socket), resuming the app or tapping sync aborts
+  /// it and starts fresh instead of staying stuck on "同步中".
+  static const staleSyncTimeout = Duration(seconds: 25);
+
+  /// Foreground stall watchdog: guarantees `_isSyncing` can never stay stuck
+  /// forever even if an OS socket stalls without triggering HTTP timeouts.
+  static const stallWatchdog = Duration(seconds: 30);
 }
 
 class AppController extends ChangeNotifier {
@@ -63,8 +72,12 @@ class AppController extends ChangeNotifier {
   bool _phonePreview = false;
 
   bool _isSyncing = false;
+  PocketBaseSyncProgress? _syncProgress;
   String? _lastSyncError;
   PocketBaseSyncReport? _lastSyncReport;
+  int _syncGeneration = 0;
+  DateTime? _syncLastProgressAt;
+  Timer? _syncWatchdog;
   int _dataVersion = 0;
   int _cardsVersion = 0;
 
@@ -155,6 +168,7 @@ class AppController extends ChangeNotifier {
   bool get phonePreview => _phonePreview;
 
   bool get isSyncing => _isSyncing;
+  PocketBaseSyncProgress? get syncProgress => _syncProgress;
   String? get lastSyncError => _lastSyncError;
   PocketBaseSyncReport? get lastSyncReport => _lastSyncReport;
   int get dataVersion => _dataVersion;
@@ -304,15 +318,64 @@ class AppController extends ChangeNotifier {
     });
   }
 
+  bool get _isSyncStale {
+    if (!_isSyncing) return false;
+    final last = _syncLastProgressAt;
+    return last != null &&
+        _clock().difference(last) >= AutoSyncIntervals.staleSyncTimeout;
+  }
+
+  void _resetSyncWatchdog(int generation) {
+    _syncWatchdog?.cancel();
+    _syncWatchdog = Timer(AutoSyncIntervals.stallWatchdog, () {
+      if (_disposed || !_isSyncing || _syncGeneration != generation) return;
+      _abortStuckSync(
+        errorMessage: '同步超时，请检查网络后重试',
+        recordLastSync: true,
+      );
+      _armPeriodicSync();
+      notifyListeners();
+    });
+  }
+
+  void _abortStuckSync({String? errorMessage, bool recordLastSync = false}) {
+    _syncGeneration++;
+    _syncWatchdog?.cancel();
+    _syncWatchdog = null;
+    _isSyncing = false;
+    _syncProgress = null;
+    _syncLastProgressAt = null;
+    _syncQueuedWhileRunning = false;
+    if (recordLastSync) {
+      _lastSyncAt = _clock();
+    }
+    if (errorMessage != null) {
+      _lastSyncError = errorMessage;
+    }
+    pbClient.resetConnection();
+  }
+
   void _onForeground({required bool syncIfStale}) {
     if (_disposed) return;
+    final returningFromBackground = !_foreground;
     _foreground = true;
     // A sync already running (e.g. the one initialize() fired on launch)
     // covers this resume: syncNow queues one follow-up when it finishes,
     // and re-arming here would leave the 60 s timer as the next pull.
+    // However, if that sync has made no progress for too long (common after
+    // mobile background/sleep), abort it and drop dead sockets so the UI does
+    // not remain stuck on "同步中".
     if (_isSyncing) {
-      _syncQueuedWhileRunning = true;
-      return;
+      if (syncIfStale && _isSyncStale) {
+        _abortStuckSync();
+      } else {
+        if (syncIfStale) {
+          _syncQueuedWhileRunning = true;
+        }
+        return;
+      }
+    } else if (returningFromBackground) {
+      pbClient.resetConnection();
     }
     final last = _lastSyncAt;
     final stale =
@@ -445,12 +508,20 @@ class AppController extends ChangeNotifier {
     }
 
     if (_isSyncing) {
-      _syncQueuedWhileRunning = true;
-      return const PocketBaseSyncReport(ok: true, message: '同步正在进行中');
+      if (!silent && _isSyncStale) {
+        _abortStuckSync();
+      } else {
+        _syncQueuedWhileRunning = true;
+        return const PocketBaseSyncReport(ok: true, message: '同步正在进行中');
+      }
     }
 
     _autoSyncTimer?.cancel();
+    final gen = ++_syncGeneration;
     _isSyncing = true;
+    _syncProgress = const PocketBaseSyncProgress(stage: '连接中');
+    _syncLastProgressAt = _clock();
+    _resetSyncWatchdog(gen);
     if (!silent) {
       _lastSyncError = null;
     }
@@ -458,8 +529,19 @@ class AppController extends ChangeNotifier {
 
     late final PocketBaseSyncReport report;
     try {
-      report = await pbSync.sync(_settings, fullResync: fullResync);
-      if (_disposed) return report;
+      report = await pbSync.sync(
+        _settings,
+        fullResync: fullResync,
+        isCancelled: () => _disposed || _syncGeneration != gen,
+        onProgress: (progress) {
+          if (_disposed || _syncGeneration != gen) return;
+          _syncProgress = progress;
+          _syncLastProgressAt = _clock();
+          _resetSyncWatchdog(gen);
+          notifyListeners();
+        },
+      );
+      if (_disposed || _syncGeneration != gen) return report;
 
       if (report.authExpired) {
         _settings = await repository.updateSettings(
@@ -481,15 +563,24 @@ class AppController extends ChangeNotifier {
       _lastSyncReport = report;
       _lastSyncError = report.ok ? null : report.message;
     } finally {
-      _isSyncing = false;
-      _lastSyncAt = _clock();
-      if (!_disposed) {
-        _armPeriodicSync();
-        notifyListeners();
+      if (_syncGeneration == gen) {
+        _syncWatchdog?.cancel();
+        _syncWatchdog = null;
+        _isSyncing = false;
+        _syncProgress = null;
+        _syncLastProgressAt = null;
+        _lastSyncAt = _clock();
+        if (!_disposed) {
+          _armPeriodicSync();
+          notifyListeners();
+        }
       }
     }
 
-    if (_syncQueuedWhileRunning && !_disposed && isPbLoggedIn) {
+    if (_syncGeneration == gen &&
+        _syncQueuedWhileRunning &&
+        !_disposed &&
+        isPbLoggedIn) {
       _syncQueuedWhileRunning = false;
       unawaited(syncNow(silent: true));
     }
@@ -548,7 +639,14 @@ class AppController extends ChangeNotifier {
     _autoSyncTimer?.cancel();
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = null;
+    _syncWatchdog?.cancel();
+    _syncWatchdog = null;
+    _syncGeneration++;
+    _isSyncing = false;
+    _syncProgress = null;
+    _syncLastProgressAt = null;
     _syncQueuedWhileRunning = false;
+    pbClient.resetConnection();
     await repository.resetSyncState();
     _settings = await repository.updateSettings(
       _settings.copyWith(pbToken: '', pbUserId: '', pbLastSyncAt: ''),
@@ -563,6 +661,8 @@ class AppController extends ChangeNotifier {
     _disposed = true;
     _autoSyncTimer?.cancel();
     _periodicSyncTimer?.cancel();
+    _syncWatchdog?.cancel();
+    pbClient.close();
     repository.onLocalMutation = null;
     _lifecycle?.dispose();
     capture.dispose();

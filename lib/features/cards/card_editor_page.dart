@@ -1,10 +1,13 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/dictionary/ai_info_sync.dart';
 import 'package:lingox/core/dictionary/dict_entry_view.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -498,6 +501,13 @@ class _CardEditorPageState extends State<_CardEditorPage> {
           ),
         );
       }
+      await _syncAiSupplement(
+        front: front,
+        kind: _shownKind,
+        originContext: origin,
+        initialBack: _card?.back ?? '',
+        savedBack: saved.back,
+      );
       widget.controller.notifyCardsChanged();
       if (!mounted) return;
       showFToast(context: context, title: const Text('已保存'));
@@ -517,6 +527,41 @@ class _CardEditorPageState extends State<_CardEditorPage> {
         title: const Text('保存失败'),
         description: Text('$error'),
       );
+    }
+  }
+
+  /// Keeps a word/phrase card's stored AI补充 record in sync with edits to
+  /// the `AI 补充解释：` block in the back field. Only a changed block is
+  /// written (including removal), so editing other back text never touches
+  /// the AI record and review shows the edited supplement.
+  Future<void> _syncAiSupplement({
+    required String front,
+    required String kind,
+    required String originContext,
+    required String initialBack,
+    required String savedBack,
+  }) async {
+    final term = aiTermForCardFields(
+      front: front,
+      kind: kind,
+      originContext: originContext,
+    );
+    if (term == null) return;
+    final before = parseAiSupplementBlock(initialBack);
+    final after = parseAiSupplementBlock(savedBack);
+    if (before.found == after.found && listEquals(before.items, after.items)) {
+      return;
+    }
+    final key = normalizeAiWordKey(term);
+    if (key.isEmpty) return;
+    try {
+      await widget.controller.repository.saveAiSupplements(
+        key,
+        after.items,
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      );
+    } catch (e) {
+      debugPrint('[cards] AI supplement sync failed: $e');
     }
   }
 

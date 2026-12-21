@@ -630,13 +630,14 @@ class _ResponsiveShellState extends State<ResponsiveShell> {
   Widget _buildSyncStatusIcon(BuildContext context, LxColors lx) {
     final loggedIn = controller.isPbLoggedIn;
     final syncing = controller.isSyncing;
+    final progress = controller.syncProgress;
     final hasError = controller.lastSyncError != null &&
         controller.lastSyncError!.isNotEmpty;
     final Color statusColor;
     final String tooltip;
     if (syncing) {
       statusColor = lx.accent;
-      tooltip = '云同步中...';
+      tooltip = progress != null ? '云同步：${progress.label}' : '云同步中...';
     } else if (hasError) {
       statusColor = lx.danger;
       tooltip = '云同步异常';

@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show SelectionArea;
 import 'package:flutter/rendering.dart';
@@ -96,6 +97,26 @@ http.Response _jsonChatResponse(String content) => http.Response(
   200,
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
+
+List<String> _captureClipboard(WidgetTester tester) {
+  final copied = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    ),
+  );
+  return copied;
+}
 
 void main() {
   group('CardAiSupplementSheet', () {
@@ -232,6 +253,55 @@ void main() {
       expect(popped, isNotNull);
       expect(popped!.trim(), isNotEmpty);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('copy Markdown copies the raw Markdown reply', (
+      tester,
+    ) async {
+      tester.view.physicalSize = _desktop;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _configuredController(
+        cards: [(front: 'affect', back: 'v. 影响')],
+      );
+      addTearDown(controller.dispose);
+      final card = (await controller.repository.listStudyCards()).single;
+      final copied = _captureClipboard(tester);
+
+      const answer = '**affect** 是动词。\n\n- 表示影响\n- 常见搭配 effect';
+      final mock = MockClient((req) async => _jsonChatResponse(answer));
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          _wrapApp(
+            controller,
+            _desktop,
+            Builder(
+              builder: (ctx) => FButton(
+                onPress: () => showCardAiSupplementSheet(
+                  ctx,
+                  controller: controller,
+                  card: card,
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('补充地道例句'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('复制 Markdown'), findsOneWidget);
+        await tester.tap(find.text('复制 Markdown'));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      expect(copied, [answer]);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('phone: edit-before-add pre-fills reply and returns edited text', (
@@ -494,6 +564,64 @@ void main() {
       final order = resolveWordDetailOrder(const ['supplements', 'senses']);
       expect(order, containsAll(kDefaultWordDetailOrder));
       expect(order.indexOf('supplements'), lessThan(order.indexOf('senses')));
+    });
+
+    testWidgets('word card: edit supplement in review updates record and back', (
+      tester,
+    ) async {
+      tester.view.physicalSize = _desktop;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _configuredController(
+        cards: [
+          (front: 'abandon', back: 'vt. 放弃\n\nAI 补充解释：\n- 旧补充'),
+        ],
+      );
+      addTearDown(controller.dispose);
+      await controller.repository.saveAiWordInfo(
+        AiWordInfo(
+          word: 'abandon',
+          supplements: const ['旧补充'],
+          updatedAt: DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+
+      await tester.pumpWidget(
+        _wrapApp(
+          controller,
+          _desktop,
+          CardReviewView(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('显示答案'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('旧补充'), findsOneWidget);
+      final editButton = find.byWidgetPredicate(
+        (w) => w is LxIconAction && w.tooltip == '编辑 AI 补充解释',
+      );
+      await tester.ensureVisible(editButton);
+      await tester.pumpAndSettle();
+      await tester.tap(editButton);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(EditableText).last,
+        '**新补充**\n第二行',
+      );
+      await tester.pump();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final info = await controller.repository.getAiWordInfo('abandon');
+      expect(info?.supplements, ['**新补充**\n第二行']);
+      final updated = (await controller.repository.listStudyCards()).single;
+      expect(updated.back, 'vt. 放弃\n\nAI 补充解释：\n- **新补充**\n第二行');
+      expect(find.textContaining('新补充'), findsOneWidget);
+      expect(find.textContaining('旧补充'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('non-word card: appends AI explanation to the back', (

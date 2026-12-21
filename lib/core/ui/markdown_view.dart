@@ -1,9 +1,22 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'tokens.dart';
 import 'word_hover_popup.dart';
+
+/// Copies [markdown]'s source text to the clipboard (not just the rendered
+/// plain text) and shows a confirmation toast when a toaster is available.
+Future<void> copyMarkdownToClipboard(
+  BuildContext context,
+  String markdown,
+) async {
+  await Clipboard.setData(ClipboardData(text: markdown));
+  if (!context.mounted) return;
+  if (context.findAncestorStateOfType<FToasterState>() == null) return;
+  showFToast(context: context, title: const Text('已复制 Markdown'));
+}
 
 /// Renders card Markdown (front/back of a StudyCard) with the design system.
 ///

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:lingox/core/models/sync_models.dart';
+import 'package:lingox/core/services/pb_http_client.dart';
 
 class PocketBaseException implements Exception {
   final String message;
@@ -32,10 +34,28 @@ class PocketBaseClient {
   static const _timeout = Duration(seconds: 15);
   static const _syncCollection = 'sync_items';
 
-  final http.Client _http;
+  final bool _ownsHttp;
+  http.Client _http;
 
   PocketBaseClient({http.Client? httpClient})
-    : _http = httpClient ?? http.Client();
+    : _ownsHttp = httpClient == null,
+      _http = httpClient ?? createPbHttpClient();
+
+  /// Drops the underlying HTTP connection pool and opens a fresh client.
+  /// Called after timeouts or when resuming from mobile background so zombie
+  /// keep-alive TCP sockets are aborted immediately instead of stalling the
+  /// next sync.
+  void resetConnection() {
+    if (!_ownsHttp) return;
+    final previous = _http;
+    _http = createPbHttpClient();
+    previous.close();
+  }
+
+  void close() {
+    if (!_ownsHttp) return;
+    _http.close();
+  }
 
   /// Expiry (`exp`) of a PocketBase JWT auth token, or null when [token] is
   /// not a JWT carrying an `exp` claim (e.g. test doubles).
@@ -91,17 +111,21 @@ class PocketBaseClient {
     };
 
     late final http.Response resp;
+    final client = _http;
     try {
       final encoded = body != null ? jsonEncode(body) : null;
       resp = await switch (method) {
-        'GET' => _http.get(uri, headers: headers).timeout(_timeout),
+        'GET' => client.get(uri, headers: headers).timeout(_timeout),
         'POST' =>
-          _http.post(uri, headers: headers, body: encoded).timeout(_timeout),
+          client.post(uri, headers: headers, body: encoded).timeout(_timeout),
         'PATCH' =>
-          _http.patch(uri, headers: headers, body: encoded).timeout(_timeout),
-        'DELETE' => _http.delete(uri, headers: headers).timeout(_timeout),
+          client.patch(uri, headers: headers, body: encoded).timeout(_timeout),
+        'DELETE' => client.delete(uri, headers: headers).timeout(_timeout),
         _ => throw ArgumentError('Unsupported HTTP method: $method'),
       };
+    } on TimeoutException {
+      resetConnection();
+      throw const PocketBaseException('网络请求超时，请检查网络连接');
     } catch (e) {
       throw PocketBaseException('网络请求失败：$e');
     }
@@ -212,10 +236,13 @@ class PocketBaseClient {
     String baseUrl,
     String token, {
     String? updatedAfter,
+    bool Function()? isCancelled,
+    void Function(int page, int totalPages)? onPage,
   }) async {
     final results = <SyncItemRecord>[];
     var page = 1;
     while (true) {
+      if (isCancelled?.call() ?? false) break;
       final query = <String, String>{
         'page': page.toString(),
         'perPage': '200',
@@ -241,6 +268,7 @@ class PocketBaseClient {
         }
       }
       final totalPages = (data['totalPages'] as num?)?.toInt() ?? 1;
+      onPage?.call(page, totalPages);
       if (page >= totalPages || rawItems.isEmpty) break;
       page++;
     }

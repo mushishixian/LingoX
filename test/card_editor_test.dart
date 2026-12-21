@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/ui/speak_button.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
@@ -186,6 +187,44 @@ void main() {
     expect(saved.srs!.lapses, 1);
     expect(saved.srs!.stability, 5);
     expect(saved.srs!.due, schedule.due);
+  });
+
+  testWidgets('editing the AI 补充解释 block syncs the stored supplement', (
+    tester,
+  ) async {
+    final env = await _pump(tester);
+    final repo = env.controller.repository;
+    await repo.saveAiWordInfo(
+      AiWordInfo(
+        word: 'abandon',
+        supplements: const ['旧补充'],
+        updatedAt: DateTime.now().toUtc().toIso8601String(),
+      ),
+    );
+    await repo.addStudyCard(
+      source: 'manual',
+      sourceLabel: '手动创建',
+      category: WritingIssueCategory.vocabulary,
+      front: 'abandon',
+      back: 'vt. 放弃\n\nAI 补充解释：\n- 旧补充',
+      tags: const ['LingoX', 'AI补充'],
+    );
+    final stored = (await repo.listStudyCards()).single;
+
+    _open(env.context, env.controller, existing: stored);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      _field(_back),
+      'vt. 放弃\n\nAI 补充解释：\n- **新补充**\n第二行',
+    );
+    await tester.pump();
+    await _tapSave(tester);
+
+    final info = await repo.getAiWordInfo('abandon');
+    expect(info?.supplements, ['**新补充**\n第二行']);
+    final card = (await repo.listStudyCards()).single;
+    expect(card.back, 'vt. 放弃\n\nAI 补充解释：\n- **新补充**\n第二行');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('advanced section is collapsed until expanded', (tester) async {

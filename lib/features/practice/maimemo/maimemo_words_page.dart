@@ -1124,6 +1124,80 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     _toastAi('助记已保存', '已云同步，其他设备也能看到');
   }
 
+  /// Manual AI补充 edit from the pencil on a supplement block line: saves
+  /// through the repository (synced), syncs the matching study card's back,
+  /// and refreshes this page. Empty text deletes the entry.
+  Future<void> _editSupplement(String word, int index, String current) async {
+    final info = _aiInfoFor(word);
+    if (info == null || index < 0 || index >= info.supplements.length) return;
+    final saved = await showAiSupplementEditor(context, current);
+    if (saved == null || !mounted) return;
+    final text = normalizeAiSupplementText(saved);
+    final next = [...info.supplements];
+    if (text.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = text;
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: info.mnemonics,
+      mnemonicsManual: info.mnemonicsManual,
+      supplements: next,
+      updatedAt: now,
+      enrichAttemptedAt: info.enrichAttemptedAt,
+      mnemonicAttemptedAt: info.mnemonicAttemptedAt,
+    );
+    try {
+      await widget.controller.repository.saveAiSupplements(
+        info.word,
+        next,
+        updatedAt: now,
+      );
+    } catch (e) {
+      if (mounted) _toastAi('补充解释保存失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    final latest = _aiInfoByWord[info.word];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            mnemonics: latest.mnemonics,
+            mnemonicsManual: latest.mnemonicsManual,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+            mnemonicAttemptedAt: latest.mnemonicAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[info.word] = merged);
+    try {
+      final lookup = _dict?.lookup(word);
+      final card = await findStudyCardForAiWord(
+        widget.controller.repository,
+        merged,
+        lemma: lookup?.entry.word,
+      );
+      if (card != null) {
+        final newBack = appendAiInfoToCardBack(card.back, merged);
+        if (newBack != card.back) {
+          await widget.controller.repository.updateStudyCard(
+            card.copyWith(back: newBack),
+          );
+        }
+      }
+    } catch (_) {
+      // The stored supplement saved (and shows in the AI 补充解释 block);
+      // only the synced card-back copy is stale.
+    }
+    widget.controller.notifyCardsChanged();
+    _toastAi(
+      text.isEmpty ? '已删除补充解释' : '补充解释已保存',
+      '已云同步，其他设备也能看到',
+    );
+  }
+
   /// Temporary study-card context for the AI 补充 sheet: the sheet and
   /// `askCardSupplement` only read front/back/category, so a word not yet
   /// practised (no stored card) can still ask follow-ups and save its
@@ -1284,6 +1358,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
             hiddenBlocks: widget.controller.settings.wordDetailHiddenBlocks,
             aiBusyKinds: _busyKindsFor(spelling),
             onEditMnemonic: (i, t) => _editMnemonic(spelling, i, t),
+            onEditSupplement: (i, t) => _editSupplement(spelling, i, t),
             onAddWord: (w) => addWordFromPopup(
               context,
               widget.controller,
@@ -2867,6 +2942,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                       onAiMnemonic: () => _runAiMnemonic(word.spelling, lookup),
                       onEditMnemonic: (i, t) =>
                           _editMnemonic(word.spelling, i, t),
+                      onEditSupplement: (i, t) =>
+                          _editSupplement(word.spelling, i, t),
                       onAddWord: (w) => addWordFromPopup(
                         context,
                         widget.controller,
@@ -3271,6 +3348,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         widget.controller.settings.wordDetailHiddenBlocks,
                     onEditMnemonic: (i, t) async {
                       await _editMnemonic(word.spelling, i, t);
+                      if (sheetOpen) setSheet(() {});
+                    },
+                    onEditSupplement: (i, t) async {
+                      await _editSupplement(word.spelling, i, t);
                       if (sheetOpen) setSheet(() {});
                     },
                     onAiEnrich: () => _runAiEnrich(

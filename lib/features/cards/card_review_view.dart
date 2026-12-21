@@ -731,6 +731,80 @@ class _CardReviewViewState extends State<CardReviewView>
     showFToast(context: context, title: const Text('已加入 AI 补充解释'));
   }
 
+  /// Manual edit of the stored AI补充 (pencil on a supplement block line):
+  /// saves through the repository (synced) and replaces the card-back block
+  /// so review and card editors stay in sync. Empty text deletes the entry.
+  Future<void> _editSupplement(
+    StudyCard card,
+    String term,
+    int index,
+    String current,
+  ) async {
+    final key = normalizeAiWordKey(term);
+    final info = _aiInfoByWord[key];
+    if (info == null || index < 0 || index >= info.supplements.length) return;
+    final saved = await showAiSupplementEditor(context, current);
+    if (saved == null || !mounted) return;
+    final text = normalizeAiSupplementText(saved);
+    final next = [...info.supplements];
+    if (text.isEmpty) {
+      next.removeAt(index);
+    } else {
+      next[index] = text;
+    }
+    final now = DateTime.now().toUtc().toIso8601String();
+    final updated = AiWordInfo(
+      word: info.word,
+      enrich: info.enrich,
+      mnemonics: info.mnemonics,
+      mnemonicsManual: info.mnemonicsManual,
+      supplements: next,
+      updatedAt: now,
+      enrichAttemptedAt: info.enrichAttemptedAt,
+      mnemonicAttemptedAt: info.mnemonicAttemptedAt,
+    );
+    try {
+      await _controller.repository.saveAiSupplements(
+        info.word,
+        next,
+        updatedAt: now,
+      );
+    } catch (e) {
+      if (mounted) _toastAiCard('补充解释保存失败', '$e');
+      return;
+    }
+    if (!mounted) return;
+    final latest = _aiInfoByWord[key];
+    final merged = latest == null
+        ? updated
+        : updated.copyWith(
+            enrich: latest.enrich,
+            mnemonics: latest.mnemonics,
+            mnemonicsManual: latest.mnemonicsManual,
+            enrichAttemptedAt: latest.enrichAttemptedAt,
+            mnemonicAttemptedAt: latest.mnemonicAttemptedAt,
+          );
+    setState(() => _aiInfoByWord[key] = merged);
+    try {
+      final target = _current?.id == card.id ? _current! : card;
+      final newBack = appendAiInfoToCardBack(target.back, merged);
+      if (newBack != target.back) {
+        final savedCard = await _controller.repository.updateStudyCard(
+          target.copyWith(back: newBack),
+        );
+        if (mounted) setState(() => _replaceCard(target.id, savedCard));
+      }
+    } catch (_) {
+      // The stored supplement already saved (and shows in the AI 补充解释
+      // block); only the synced back copy is stale.
+    }
+    _controller.notifyCardsChanged();
+    _toastAiCard(
+      text.isEmpty ? '已删除补充解释' : '补充解释已保存',
+      '已云同步，其他设备也能看到',
+    );
+  }
+
   // --- AI完善 / AI助记： same AiWordInfo record as the 墨墨 page. Pure
   // word cards get both actions; phrase cards get 助记 only. ---
 
@@ -1349,6 +1423,7 @@ class _CardReviewViewState extends State<CardReviewView>
             hiddenBlocks: _settings.wordDetailHiddenBlocks,
             aiBusyKinds: _aiBusyKindsFor(term),
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+            onEditSupplement: (i, t) => _editSupplement(card, term, i, t),
             onAddWord: _addWordFromReview,
             inCards: _wordInCards,
           ),
@@ -2013,6 +2088,7 @@ class _CardReviewViewState extends State<CardReviewView>
           onAiEnrich: () => _runAiEnrich(card, term),
           onAiMnemonic: () => _runAiMnemonic(card, term),
           onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+          onEditSupplement: (i, t) => _editSupplement(card, term, i, t),
           onAddWord: _addWordFromReview,
           inCards: _wordInCards,
         ),
@@ -2037,6 +2113,7 @@ class _CardReviewViewState extends State<CardReviewView>
             hiddenBlocks: settings.wordDetailHiddenBlocks,
             aiBusyKinds: _aiBusyKindsFor(term),
             onEditMnemonic: (i, t) => _editMnemonic(term, i, t),
+            onEditSupplement: (i, t) => _editSupplement(card, term, i, t),
             onAddWord: _addWordFromReview,
             inCards: _wordInCards,
           ),
