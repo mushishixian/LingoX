@@ -717,7 +717,7 @@ void main() {
         '> She abandoned him.\n> 她抛弃了他。';
 
     testWidgets(
-      'on: all examples show under the front before reveal, en only',
+      'on: examples show in English before reveal and translation after',
       (tester) async {
         final controller = await _controllerWith([
           {'front': 'abandon', 'back': examplesBack},
@@ -738,6 +738,12 @@ void main() {
         expect(highlighted, isNotEmpty);
         final lx = LxColors.of(tester.element(find.text('abandoned').first));
         expect(highlighted.first.style?.color, lx.accent);
+
+        // After the answer appears the Chinese translations join the same
+        // example lines.
+        await _reveal(tester);
+        expect(find.textContaining('我放弃了计划'), findsWidgets);
+        expect(find.textContaining('她抛弃了他'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
     );

@@ -1326,18 +1326,23 @@ class _CardReviewViewState extends State<CardReviewView>
     return added == WordCardAddResult.added ? '已加入卡片' : '卡片已存在';
   }
 
-  /// English-only example lines for under the front (no Chinese). Shown
-  /// while looking at the question when the "show examples" setting is on
-  /// for word/phrase cards.
-  List<String> _reviewExamples(StudyCard card, AppSettings settings) {
+  /// Bilingual example lines for under the front (English only while looking
+  /// at the question; the Chinese translation joins the same line after the
+  /// answer is revealed) when the "show examples" setting is on for
+  /// word/phrase cards.
+  List<({String en, String zh})> _reviewExamples(
+    StudyCard card,
+    AppSettings settings,
+  ) {
     if (!settings.reviewShowExamples) return const [];
     final kind = card.effectiveKind;
     if (kind != 'word' && kind != 'phrase') return const [];
-    final out = <String>[];
+    final out = <({String en, String zh})>[];
     for (final raw in markedCardExamples(card.back)) {
       final cut = raw.indexOf(' — ');
       final en = (cut >= 0 ? raw.substring(0, cut) : raw).trim();
-      if (en.isNotEmpty) out.add(en);
+      final zh = (cut >= 0 ? raw.substring(cut + 3) : '').trim();
+      if (en.isNotEmpty) out.add((en: en, zh: zh));
     }
     return out;
   }
@@ -1899,7 +1904,9 @@ class _CardReviewViewState extends State<CardReviewView>
                         const SizedBox(height: 6),
                         for (final ex in frontExamples)
                           hoverEnglishText(
-                            ex,
+                            _revealed && ex.zh.isNotEmpty
+                                ? '${ex.en} — ${ex.zh}'
+                                : ex.en,
                             frontExampleStyle,
                             onAddWord: _addWordFromReview,
                             inCards: _wordInCards,

@@ -599,29 +599,36 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     return null;
   }
 
-  /// All English example lines for [word] (dictionary + stored AI, deduped),
+  /// Bilingual example lines for [word] (dictionary + stored AI, deduped),
   /// shown under the front while looking at the question in recall mode
-  /// when the shared show-examples setting is on. Spelling modes are
-  /// excluded: their blanked clue already serves as the example there.
-  List<String> _frontExamples(String word, DictLookup? lookup) {
+  /// when the shared show-examples setting is on (English only before the
+  /// answer; the Chinese translation joins the same line after reveal).
+  /// Spelling modes are excluded: their blanked clue already serves as the
+  /// example there.
+  List<({String en, String zh})> _frontExamples(
+    String word,
+    DictLookup? lookup,
+  ) {
     if (!widget.controller.settings.reviewShowExamples) return const [];
-    final out = <String>[];
+    final out = <({String en, String zh})>[];
     final seen = <String>{};
-    void add(String en) {
+    void add(String en, String zh) {
       final text = en.trim();
-      if (text.isNotEmpty && seen.add(text)) out.add(text);
+      if (text.isNotEmpty && seen.add(text)) {
+        out.add((en: text, zh: zh.trim()));
+      }
     }
 
     for (final e in lookup?.entry.extras?.examples ?? const <DictExample>[]) {
-      add(e.en);
+      add(e.en, e.zh);
     }
     final phrasal = lookup?.entry.extras?.phrasalExample ?? '';
-    if (phrasal.isNotEmpty) add(phrasal);
+    if (phrasal.isNotEmpty) add(phrasal, '');
     final aiExamples = _aiInfoForSpelling(word, lookup)?.enrich['examples'];
     if (aiExamples is List) {
       for (final e in aiExamples) {
         if (e is Map && (e['en']?.toString().trim().isNotEmpty ?? false)) {
-          add(e['en'].toString());
+          add(e['en'].toString(), e['zh']?.toString() ?? '');
         }
       }
     }
@@ -2768,11 +2775,13 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           !_spellChecked &&
           (_mode == MaiMemoPracticeMode.dictation || zhMeaning.isEmpty);
       // Recall mode only: under the front while looking at the question,
-      // every stored example (English only), left-aligned, with the word
-      // (and its inflected forms) highlighted inside each sentence.
+      // every stored example (English only until the answer is shown; the
+      // Chinese translation joins the same line after reveal), left-aligned,
+      // with the word (and its inflected forms) highlighted inside each
+      // sentence.
       final frontLookup = _isSpelling ? null : _dict?.lookup(word.spelling);
       final frontExamples = _isSpelling
-          ? const <String>[]
+          ? const <({String en, String zh})>[]
           : _frontExamples(word.spelling, frontLookup);
       final frontHighlightWords = exampleHighlightWords(word.spelling, [
         if (frontLookup != null) frontLookup.entry.word,
@@ -2886,7 +2895,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                         const SizedBox(height: 6),
                         for (final ex in frontExamples)
                           hoverEnglishText(
-                            ex,
+                            answered && ex.zh.isNotEmpty
+                                ? '${ex.en} — ${ex.zh}'
+                                : ex.en,
                             frontExampleStyle,
                             onAddWord: (w) => addWordFromPopup(
                               context,

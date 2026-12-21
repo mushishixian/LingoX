@@ -1372,7 +1372,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('front examples show (en only) when the setting is on', (
+  testWidgets('front examples show en before reveal and zh after', (
     tester,
   ) async {
     final repository = LocalFallbackRepository.inMemory();
@@ -1404,6 +1404,10 @@ void main() {
         .where((w) => w.style?.fontWeight == FontWeight.w700)
         .toList();
     expect(highlighted, isNotEmpty);
+
+    // After the answer appears the Chinese translation joins the same line.
+    await _tapText(tester, '显示释义');
+    expect(find.textContaining('她穿着旗袍'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

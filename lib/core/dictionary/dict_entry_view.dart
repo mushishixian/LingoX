@@ -1130,22 +1130,28 @@ Map<String, Widget> buildAiWordInfoBlocks(
           for (var i = 0; i < info.supplements.length; i++) ...[
             if (i > 0) const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
+              padding: const EdgeInsets.fromLTRB(10, 8, 6, 10),
               decoration: BoxDecoration(
                 color: lx.surface.withValues(alpha: lx.isDark ? 0.45 : 0.78),
                 borderRadius: BorderRadius.circular(LxRadius.sm),
                 border: Border.all(color: lx.success.withValues(alpha: 0.25)),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  LxMarkdown(
-                    info.supplements[i],
-                    style: t(14, lx.text, h: 1.55),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 2, bottom: 2),
+                      child: LxMarkdown(
+                        info.supplements[i],
+                        style: t(14, lx.text, h: 1.55),
+                      ),
+                    ),
                   ),
+                  const SizedBox(width: 4),
                   LxNoSelect(
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         LxIconAction(
                           icon: FIcons.copy,
