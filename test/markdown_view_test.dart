@@ -352,6 +352,19 @@ void main() {
       );
     });
 
+    test('ignores rendered list markers in the selection', () {
+      const source = '- 表示影响\n- 常见搭配 effect\n\n1. 第一项\n2. 第二项';
+      expect(markdownSourceForSelection(source, '• 表示影响'), '- 表示影响');
+      expect(
+        markdownSourceForSelection(source, '• 表示影响\n• 常见搭配 effect'),
+        '- 表示影响\n- 常见搭配 effect',
+      );
+      expect(
+        markdownSourceForSelection(source, '1. 第一项\n2. 第二项'),
+        '1. 第一项\n2. 第二项',
+      );
+    });
+
     test('returns null when the selection is not found', () {
       expect(markdownSourceForSelection('hello world', 'missing'), isNull);
       expect(markdownSourceForSelection('hello', '  '), isNull);

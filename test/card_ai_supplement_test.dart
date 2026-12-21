@@ -301,7 +301,7 @@ void main() {
           find.byType(SelectionArea),
         );
         selectionArea.onSelectionChanged?.call(
-          const SelectedContent(plainText: '表示影响'),
+          const SelectedContent(plainText: '• 表示影响'),
         );
         await tester.pumpAndSettle();
 
@@ -319,6 +319,65 @@ void main() {
       }, () => mock);
 
       expect(popped, '- 表示影响');
+      expect(tester.takeException(), isNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('highlight add never falls back to the whole reply', (
+      tester,
+    ) async {
+      tester.view.physicalSize = _desktop;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+
+      final controller = await _configuredController(
+        cards: [(front: 'abandon', back: 'vt. 放弃')],
+      );
+      addTearDown(controller.dispose);
+      final card = (await controller.repository.listStudyCards()).single;
+      String? popped;
+
+      const answer = '**affect** 是动词。\n\n- 表示影响\n- 常见搭配 effect';
+      final mock = MockClient((_) async => _jsonChatResponse(answer));
+
+      await http.runWithClient(() async {
+        await tester.pumpWidget(
+          _wrapApp(
+            controller,
+            _desktop,
+            Builder(
+              builder: (ctx) => FButton(
+                onPress: () async {
+                  popped = await showCardAiSupplementSheet(
+                    ctx,
+                    controller: controller,
+                    card: card,
+                  );
+                },
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('打开'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('补充地道例句'));
+        await tester.pumpAndSettle();
+
+        final selectionArea = tester.widget<SelectionArea>(
+          find.byType(SelectionArea),
+        );
+        selectionArea.onSelectionChanged?.call(
+          const SelectedContent(plainText: '未匹配到源码的选中文本'),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('加入划选内容'));
+        await tester.pumpAndSettle();
+      }, () => mock);
+
+      expect(popped, '未匹配到源码的选中文本');
+      expect(popped, isNot(contains('affect')));
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(seconds: 5));
     });

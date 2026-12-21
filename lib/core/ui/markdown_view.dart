@@ -109,8 +109,8 @@ String markdownToPlainText(String data) {
 /// selected passage keeps its Markdown formatting. Returns null when the
 /// selection cannot be located in [data].
 String? markdownSourceForSelection(String data, String selection) {
-  final needle = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (needle.isEmpty) return null;
+  final needles = _selectionNeedles(selection);
+  if (needles.isEmpty) return null;
   try {
     final source = data.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
     final nodes = _prepare(source, encodeHtml: false, keepCheckboxes: false);
@@ -191,25 +191,51 @@ String? markdownSourceForSelection(String data, String selection) {
     }
     final plain = plainBuffer.toString();
 
-    var at = plain.indexOf(needle);
-    var lookupOffsets = plainOffsets;
-    var lookupNeedle = needle;
-    if (at < 0) {
-      // Selection across block widgets may have no separating space.
-      final compact = StringBuffer();
-      final compactOffsets = <int>[];
-      for (var i = 0; i < plain.length; i++) {
-        if (plain[i] == ' ') continue;
-        compact.write(plain[i]);
-        compactOffsets.add(plainOffsets[i]);
-      }
-      at = compact.toString().indexOf(needle.replaceAll(' ', ''));
-      lookupOffsets = compactOffsets;
-      lookupNeedle = needle.replaceAll(' ', '');
+    // Selection across block widgets may have no separating space.
+    final compactBuffer = StringBuffer();
+    final compactOffsets = <int>[];
+    for (var i = 0; i < plain.length; i++) {
+      if (plain[i] == ' ') continue;
+      compactBuffer.write(plain[i]);
+      compactOffsets.add(plainOffsets[i]);
     }
-    if (at < 0) return null;
-    final startOffset = lookupOffsets[at];
-    final endOffset = lookupOffsets[at + lookupNeedle.length - 1];
+    final compact = compactBuffer.toString();
+
+    String? matchedNeedle;
+    var matchedOffsets = plainOffsets;
+    var matchedAt = -1;
+    for (final needle in needles) {
+      var at = plain.indexOf(needle);
+      if (at >= 0) {
+        matchedNeedle = needle;
+        matchedOffsets = plainOffsets;
+        matchedAt = at;
+        break;
+      }
+      final compactNeedle = needle.replaceAll(' ', '');
+      if (compactNeedle.isEmpty) continue;
+      at = compact.indexOf(compactNeedle);
+      if (at >= 0) {
+        matchedNeedle = compactNeedle;
+        matchedOffsets = compactOffsets;
+        matchedAt = at;
+        break;
+      }
+    }
+    if (matchedAt < 0 || matchedNeedle == null) return null;
+    var first = matchedAt;
+    var last = matchedAt + matchedNeedle.length - 1;
+    // Synthetic characters (list markers, images, checkboxes, layout
+    // separators) have no source offset; anchor on the first/last real one.
+    while (first <= last && matchedOffsets[first] < 0) {
+      first++;
+    }
+    while (last >= first && matchedOffsets[last] < 0) {
+      last--;
+    }
+    if (first > last) return null;
+    final startOffset = matchedOffsets[first];
+    final endOffset = matchedOffsets[last];
     if (startOffset < 0 || endOffset < 0 || endOffset < startOffset) {
       return null;
     }
@@ -217,6 +243,42 @@ String? markdownSourceForSelection(String data, String selection) {
   } catch (_) {
     return null;
   }
+}
+
+/// Whitespace-normalized selection candidates: the selection as-is, then
+/// variants without the list markers the renderer shows in separate text
+/// widgets (`•`/`◦`/`▪` or `1.`), which are not part of the AST item text.
+List<String> _selectionNeedles(String selection) {
+  String collapse(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final exact = collapse(selection);
+  if (exact.isEmpty) return const [];
+
+  final lines = selection
+      .replaceAll('\r\n', '\n')
+      .replaceAll('\r', '\n')
+      .split('\n');
+  final withoutLineMarkers = <String>[];
+  for (final raw in lines) {
+    final line = raw
+        .trim()
+        .replaceFirst(RegExp(r'^(?:[•◦▪]|\d+[.)])\s*'), '')
+        .trim();
+    if (line.isNotEmpty) withoutLineMarkers.add(line);
+  }
+  final lineCandidate = collapse(withoutLineMarkers.join(' '));
+
+  // When SelectionArea joins rows without a newline, strip markers inline.
+  final inlineCandidate = collapse(
+    selection
+        .replaceAll(RegExp(r'[•◦▪]'), ' ')
+        .replaceAll(RegExp(r'(?:^|\s)\d+[.)]\s*'), ' '),
+  );
+
+  return <String>{
+    exact,
+    if (lineCandidate.isNotEmpty) lineCandidate,
+    if (inlineCandidate.isNotEmpty) inlineCandidate,
+  }.toList();
 }
 
 String _expandMarkdownSelection(String source, int start, int end) {

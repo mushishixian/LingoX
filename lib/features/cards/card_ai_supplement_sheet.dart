@@ -95,20 +95,20 @@ class _CardAiSupplementSheetState extends State<CardAiSupplementSheet> {
 
   /// The raw Markdown source for a rendered selection: the selected passage
   /// with its Markdown markers preserved (inline formatting, list/heading
-  /// prefixes), else every turn's Markdown.
+  /// prefixes). Falls back to the selected text itself — never the whole
+  /// reply — when the selection cannot be anchored to the Markdown source.
   String _markdownForSelection(String selection) {
-    final needle = selection.replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (needle.isNotEmpty) {
-      final answers = <String>[
-        if (_loading && _streamingText.trim().isNotEmpty) _streamingText,
-        for (final turn in _turns.reversed) turn.answer,
-      ];
-      for (final answer in answers) {
-        final mapped = markdownSourceForSelection(answer, needle);
-        if (mapped != null && mapped.trim().isNotEmpty) return mapped;
-      }
+    final trimmed = selection.trim();
+    if (trimmed.isEmpty) return _allAnswersMarkdown;
+    final answers = <String>[
+      if (_loading && _streamingText.trim().isNotEmpty) _streamingText,
+      for (final turn in _turns.reversed) turn.answer,
+    ];
+    for (final answer in answers) {
+      final mapped = markdownSourceForSelection(answer, trimmed);
+      if (mapped != null && mapped.trim().isNotEmpty) return mapped;
     }
-    return _allAnswersMarkdown;
+    return trimmed;
   }
 
   void _onSelectionChanged(String? raw) {
