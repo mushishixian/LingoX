@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:lingox/core/models/models.dart';
 
 class MaiMemoTestResult {
@@ -90,14 +91,19 @@ class MaiMemoClient {
     final uri = Uri.parse('${resolveBaseUrl(settings)}$path');
     final headers = _headers(token);
     late final http.Response res;
-    if (method == 'GET') {
-      res = await http
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 15));
-    } else {
-      res = await http
-          .post(uri, headers: headers, body: jsonEncode(body ?? {}))
-          .timeout(const Duration(seconds: 15));
+    final client = CrashBreadcrumbClient(http.Client());
+    try {
+      if (method == 'GET') {
+        res = await client
+            .get(uri, headers: headers)
+            .timeout(const Duration(seconds: 15));
+      } else {
+        res = await client
+            .post(uri, headers: headers, body: jsonEncode(body ?? {}))
+            .timeout(const Duration(seconds: 15));
+      }
+    } finally {
+      client.close();
     }
 
     final Map<String, dynamic> decoded;

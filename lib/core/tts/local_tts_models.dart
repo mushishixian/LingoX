@@ -6,6 +6,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:path/path.dart' as p;
 
 import 'local_tts_catalog.dart';
@@ -64,7 +65,7 @@ class LocalTtsModelManager extends ChangeNotifier {
     String? platformKey,
   }) : _catalog = catalog,
        _rootDir = rootDir,
-       _client = client ?? http.Client(),
+       _client = client ?? CrashBreadcrumbClient(http.Client()),
        _ownsClient = client == null,
        _platformKey = platformKey ?? localTtsPlatformKey();
 

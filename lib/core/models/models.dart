@@ -1141,6 +1141,10 @@ final String grammarQuizKind;
   final bool autoCheckUpdates;
   /// Device-local: ISO time of the last automatic update check; '' = never.
   final String lastUpdateCheck;
+  /// Device-local: upload scrubbed crash reports (Dart/Flutter and native)
+  /// with recent breadcrumbs to the self-hosted endpoint. Default on; not
+  /// synced between devices.
+  final bool crashReportingEnabled;
   /// Synced: word-detail block order (keys from kWordDetailBlocks in
   /// lib/core/dictionary/word_detail_blocks.dart); empty = default order.
   /// 设置 → 卡片设置 rearranges it; resolveWordDetailOrder sanitizes it.
@@ -1268,6 +1272,7 @@ this.grammarQuizKind = 'auto',
     this.aiMnemonicDefaultPrompt = '',
     this.autoCheckUpdates = true,
     this.lastUpdateCheck = '',
+    this.crashReportingEnabled = true,
     this.wordDetailOrder = const <String>[],
     this.wordDetailHiddenBlocks = const <String>[],
   });
@@ -1439,6 +1444,7 @@ String? grammarQuizKind,
     String? aiMnemonicDefaultPrompt,
     bool? autoCheckUpdates,
     String? lastUpdateCheck,
+    bool? crashReportingEnabled,
     List<String>? wordDetailOrder,
     List<String>? wordDetailHiddenBlocks,
   }) => AppSettings(
@@ -1556,6 +1562,8 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
         aiMnemonicDefaultPrompt ?? this.aiMnemonicDefaultPrompt,
     autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     lastUpdateCheck: lastUpdateCheck ?? this.lastUpdateCheck,
+    crashReportingEnabled:
+        crashReportingEnabled ?? this.crashReportingEnabled,
     wordDetailOrder: wordDetailOrder ?? this.wordDetailOrder,
     wordDetailHiddenBlocks:
         wordDetailHiddenBlocks ?? this.wordDetailHiddenBlocks,
@@ -1601,6 +1609,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
     'aiMnemonicDefaultPrompt': aiMnemonicDefaultPrompt,
     'autoCheckUpdates': autoCheckUpdates,
     'lastUpdateCheck': lastUpdateCheck,
+    'crashReportingEnabled': crashReportingEnabled,
     'wordDetailOrder': wordDetailOrder,
     'wordDetailHiddenBlocks': wordDetailHiddenBlocks,
     'captureEnabled': captureEnabled,
@@ -1840,6 +1849,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       pbLastSyncAt: pbLastSyncAt,
       autoCheckUpdates: autoCheckUpdates,
       lastUpdateCheck: lastUpdateCheck,
+      crashReportingEnabled: crashReportingEnabled,
     );
   }
 
@@ -1897,6 +1907,7 @@ grammarQuizKind: grammarQuizKind ?? this.grammarQuizKind,
       autoAiMnemonic: m['autoAiMnemonic'] as bool? ?? false,
       autoCheckUpdates: m['autoCheckUpdates'] as bool? ?? true,
       lastUpdateCheck: m['lastUpdateCheck'] as String? ?? '',
+      crashReportingEnabled: m['crashReportingEnabled'] as bool? ?? true,
       captureEnabled: m['captureEnabled'] as bool? ?? true,
       captureHotkey: m['captureHotkey'] as String? ?? 'Alt+Q',
       captureClipboardHotkey: m['captureClipboardHotkey'] as String? ?? 'Alt+Shift+Q',

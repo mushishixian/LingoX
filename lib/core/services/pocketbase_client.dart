@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:lingox/core/models/sync_models.dart';
 import 'package:lingox/core/services/pb_http_client.dart';
 
@@ -39,7 +40,7 @@ class PocketBaseClient {
 
   PocketBaseClient({http.Client? httpClient})
     : _ownsHttp = httpClient == null,
-      _http = httpClient ?? createPbHttpClient();
+      _http = httpClient ?? CrashBreadcrumbClient(createPbHttpClient());
 
   /// Drops the underlying HTTP connection pool and opens a fresh client.
   /// Called after timeouts or when resuming from mobile background so zombie
@@ -48,7 +49,7 @@ class PocketBaseClient {
   void resetConnection() {
     if (!_ownsHttp) return;
     final previous = _http;
-    _http = createPbHttpClient();
+    _http = CrashBreadcrumbClient(createPbHttpClient());
     previous.close();
   }
 

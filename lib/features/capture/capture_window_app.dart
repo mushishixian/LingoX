@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/crash/crash_data_dir.dart';
+import 'package:lingox/core/crash/crash_reporter.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
@@ -28,7 +30,15 @@ import 'package:lingox/features/capture/capture_popup.dart';
 /// It is a separate engine and isolate: it must never touch the repository or
 /// write the kv store. Settings arrive as JSON with every show.
 Future<void> runCaptureWindowApp() async {
+  final crash = CrashReporter.instance;
+  crash.installErrorHandlers();
   WidgetsFlutterBinding.ensureInitialized();
+  unawaited(
+    crash.configure(
+      enabled: true,
+      dataDirectory: crashDataDirectory(),
+    ),
+  );
   // Load the dictionary in the background so the first lookup is instant.
   unawaited(OfflineDictionary.instance());
   runApp(
@@ -149,6 +159,11 @@ class _CaptureWindowAppState extends State<CaptureWindowApp> {
   void _onShow(CapturePopupShow show) {
     if (!mounted) return;
     final settings = _parseSettings(show.settingsJson);
+    CrashReporter.instance.updateConfig(
+      enabled: settings.crashReportingEnabled,
+      secrets: crashSecretsFromSettings(settings),
+    );
+    CrashReporter.instance.addBreadcrumb('capture', 'popup shown');
     TtsService.instance.configure(settings);
     setState(() {
       _settings = settings;

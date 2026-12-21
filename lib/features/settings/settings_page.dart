@@ -2080,6 +2080,20 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ],
         ),
+      _FormCard(
+        title: '崩溃日志上报',
+        description: '崩溃时自动将错误堆栈、版本和最近操作日志脱敏后上报，不包含聊天内容、密钥和账号信息',
+        children: [
+          FSwitch(
+            label: const Text('自动上报崩溃日志'),
+            value: settings.crashReportingEnabled,
+            onChange: (v) => _saveSettings(
+              settings.copyWith(crashReportingEnabled: v),
+              showToast: false,
+            ),
+          ),
+        ],
+      ),
     ];
   }
 

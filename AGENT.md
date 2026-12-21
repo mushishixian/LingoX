@@ -92,6 +92,7 @@
   - `open.maimemo.com` does **not** expose any endpoint to modify word familiarity or submit review ratings; only `add_words` and `advance_study` can mutate study state.
   - Respect rate limits: 20 req/10s, 40 req/60s.
   - **Security**: Never commit real MaiMemo tokens, AI API keys, or PocketBase passwords/tokens into the repository. For single-user PocketBase deployments, lock the `users` collection `Create rule` in the admin UI (`/_/`) after account setup to disable public registration.
+- **Crash reporting** (`lib/core/crash/`, `server/pocketbase/`, native `CrashLogging.kt` / `android/app/src/main/cpp/crash_handler.cpp` / `windows/runner/crash_handler.cpp`): Dart/Flutter/native crashes land in `<dataDirectory>/crashes/` and upload on startup (retry on failure, idempotent by `reportId`) to `POST https://pb.mushishixian.space/api/lingox/crash` → admin-only PocketBase `crash_reports` collection. Reports are scrubbed of AI/MaiMemo/PocketBase/Anki secrets; breadcrumbs (max 40) only hold sanitized HTTP method+host+path+status and a few lifecycle events — never bodies, headers, chat content or query strings. `AppSettings.crashReportingEnabled` is device-local (default true, 设置 → 通用外观 → 崩溃日志上报); turning it off clears queued reports. See [docs/CRASH_REPORTING.md](docs/CRASH_REPORTING.md) for architecture, deployment and symbolization notes.
 
 ---
 

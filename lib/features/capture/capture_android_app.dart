@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:forui/forui.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/crash/crash_data_dir.dart';
+import 'package:lingox/core/crash/crash_reporter.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
@@ -30,11 +32,19 @@ import 'package:lingox/features/capture/capture_popup.dart';
 /// SQLite allows next to the main app's writes), and saves cards to the
 /// capture inbox.
 Future<void> runCaptureApp() async {
+  final crash = CrashReporter.instance;
+  crash.installErrorHandlers();
   WidgetsFlutterBinding.ensureInitialized();
   // Load the dictionary in the background so the first lookup is instant.
   unawaited(OfflineDictionary.instance());
   await initLocalStorage();
   final settings = await _readSettings();
+  await crash.configure(
+    enabled: settings.crashReportingEnabled,
+    dataDirectory: crashDataDirectory(),
+    secrets: crashSecretsFromSettings(settings),
+  );
+  crash.addBreadcrumb('capture', 'android capture sheet opened');
   TtsService.instance.configure(settings);
 
   const channel = MethodChannel('lingox/capture_android');

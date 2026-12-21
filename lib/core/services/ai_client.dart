@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 export 'package:lingox/core/services/ai_stream.dart'
     show AiCancelToken, AiStreamUpdate, AiUpdateCallback;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:lingox/core/dictionary/offline_dictionary.dart';
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/models.dart';
@@ -397,8 +398,9 @@ class AiClient {
     final uri = Uri.parse('$baseUrl/chat/completions');
 
     if (emitter == null || !emitter.enabled) {
+      final client = CrashBreadcrumbClient(http.Client());
       try {
-        final res = await http
+        final res = await client
             .post(uri, headers: headers, body: jsonEncode(body))
             .timeout(timeout);
 
@@ -409,6 +411,8 @@ class AiClient {
         }
       } catch (_) {
         return null;
+      } finally {
+        client.close();
       }
       return null;
     }
@@ -443,7 +447,7 @@ class AiClient {
     required void Function(String accumulated) onChunk,
     AiCancelToken? cancel,
   }) async {
-    final client = http.Client();
+    final client = CrashBreadcrumbClient(http.Client());
     Future<String?> run() async {
       try {
         final request = http.Request('POST', uri)

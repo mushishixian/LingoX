@@ -5,6 +5,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
 
@@ -124,7 +125,7 @@ class UpdateService extends ChangeNotifier {
     UpdateFiles files = const UpdateFiles(),
     Future<String> Function()? bundledChangelog,
     this.timeout = const Duration(seconds: 15),
-  }) : _client = client ?? http.Client(),
+  }) : _client = client ?? CrashBreadcrumbClient(http.Client()),
        _ownsClient = client == null,
        _publicKeyBase64 = publicKeyBase64,
        _baseUri = Uri.parse(baseUrl),

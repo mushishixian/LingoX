@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:lingox/core/crash/crash_http_client.dart';
 import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/services/anki_lingox_model.dart';
 
@@ -33,7 +34,7 @@ class AnkiModelInfo {
 /// Minimal HTTP client for the AnkiConnect add-on (API version 6).
 class AnkiConnectClient {
   AnkiConnectClient({http.Client? httpClient})
-    : _http = httpClient ?? http.Client();
+    : _http = httpClient ?? CrashBreadcrumbClient(http.Client());
 
   static const int apiVersion = 6;
   static const Duration _normalTimeout = Duration(seconds: 8);

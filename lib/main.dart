@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lingox/app/app.dart';
+import 'package:lingox/core/crash/crash_data_dir.dart';
+import 'package:lingox/core/crash/crash_reporter.dart';
+import 'package:lingox/core/models/models.dart';
 import 'package:lingox/core/repository/lingo_repository.dart';
 import 'package:lingox/core/services/tts_service.dart';
 import 'package:lingox/core/state/app_controller.dart';
@@ -12,47 +15,91 @@ import 'package:lingox/features/capture/capture_android_app.dart';
 import 'package:lingox/features/capture/capture_window_app.dart';
 
 Future<void> main() async {
-  LxBinding.ensureInitialized();
-  await initLocalStorage();
+  await runZonedGuarded<Future<void>>(
+    () async {
+      final crash = CrashReporter.instance;
+      crash.installErrorHandlers();
+      LxBinding.ensureInitialized();
+      await initLocalStorage();
 
-  // Swap with RustBridgeRepository() after running `flutter_rust_bridge_codegen generate`.
-  final opened = openLocalStorage();
-  final repository = LocalFallbackRepository(store: opened.store);
-  final controller = AppController(repository: repository)
-    ..storageWarning = opened.warning;
-  await controller.initialize();
+      // Swap with RustBridgeRepository() after running `flutter_rust_bridge_codegen generate`.
+      final opened = openLocalStorage();
+      final repository = LocalFallbackRepository(store: opened.store);
+      final controller = AppController(repository: repository)
+        ..storageWarning = opened.warning;
+      await controller.initialize();
 
-  void applySmoothScroll() => LxSmoothScroll.enabled =
-      controller.settings.smoothScroll &&
-      lxSmoothScrollSupported(defaultTargetPlatform);
-  applySmoothScroll();
-  controller.addListener(applySmoothScroll);
+      await crash.configure(
+        enabled: controller.settings.crashReportingEnabled,
+        dataDirectory: crashDataDirectory(),
+        secrets: crashSecretsFromSettings(controller.settings),
+      );
+      var crashSettingsKey = _crashSettingsKey(controller.settings);
+      void applyCrashSettings() {
+        final settings = controller.settings;
+        final key = _crashSettingsKey(settings);
+        if (key == crashSettingsKey) return;
+        crashSettingsKey = key;
+        crash.updateConfig(
+          enabled: settings.crashReportingEnabled,
+          secrets: crashSecretsFromSettings(settings),
+        );
+      }
 
-  // Engine and voices last warmed; a change of any of them re-warms the offline voice.
-  var ttsKey = (
-    controller.settings.ttsEngine,
-    controller.settings.ttsKokoroVoice,
-    controller.settings.ttsKittenVoice,
+      controller.addListener(applyCrashSettings);
+      crash.addBreadcrumb('lifecycle', 'app started');
+
+      void applySmoothScroll() => LxSmoothScroll.enabled =
+          controller.settings.smoothScroll &&
+          lxSmoothScrollSupported(defaultTargetPlatform);
+      applySmoothScroll();
+      controller.addListener(applySmoothScroll);
+
+      // Engine and voices last warmed; a change of any of them re-warms the offline voice.
+      var ttsKey = (
+        controller.settings.ttsEngine,
+        controller.settings.ttsKokoroVoice,
+        controller.settings.ttsKittenVoice,
+      );
+      void applyTts() {
+        TtsService.instance.configure(controller.settings);
+        final s = controller.settings;
+        final key = (s.ttsEngine, s.ttsKokoroVoice, s.ttsKittenVoice);
+        if (key == ttsKey) return;
+        ttsKey = key;
+        unawaited(TtsService.instance.warmUp());
+      }
+
+      applyTts();
+      controller.addListener(applyTts);
+      // Loads the offline voice a few seconds after launch, off the startup path.
+      Timer(
+        const Duration(seconds: 3),
+        () => TtsService.instance.warmUp(),
+      );
+
+      // Startup update check: 5 s after launch, silent, at most every 12 h.
+      Timer(
+        const Duration(seconds: 5),
+        () => controller.checkForUpdatesOnStartup(),
+      );
+
+      runApp(LingoXApp(controller: controller));
+    },
+    (error, stack) {
+      CrashReporter.instance.captureUncaught(
+        error,
+        stack,
+        source: 'zone',
+        fatal: true,
+      );
+    },
   );
-  void applyTts() {
-    TtsService.instance.configure(controller.settings);
-    final s = controller.settings;
-    final key = (s.ttsEngine, s.ttsKokoroVoice, s.ttsKittenVoice);
-    if (key == ttsKey) return;
-    ttsKey = key;
-    unawaited(TtsService.instance.warmUp());
-  }
-
-  applyTts();
-  controller.addListener(applyTts);
-  // Loads the offline voice a few seconds after launch, off the startup path.
-  Timer(const Duration(seconds: 3), () => TtsService.instance.warmUp());
-
-  // Startup update check: 5 s after launch, silent, at most every 12 h.
-  Timer(const Duration(seconds: 5), () => controller.checkForUpdatesOnStartup());
-
-  runApp(LingoXApp(controller: controller));
 }
+
+String _crashSettingsKey(AppSettings settings) =>
+    '${settings.crashReportingEnabled}|'
+    '${crashSecretsFromSettings(settings).join('\u0000')}';
 
 /// Entry point of CaptureActivity's engine (Android 划词翻译 sheet). It is a
 /// separate Flutter engine, so it does not run main() and does not touch the
