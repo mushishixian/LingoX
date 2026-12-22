@@ -43,6 +43,7 @@ KEEP_PER_TYPE=3                                            # newest N of each ar
 DIST="$ROOT/dist"
 MIRROR_WSL="${MIRROR_WSL:-/mnt/c/Data/LingoX}"             # Windows mirror (same as dev_windows.sh)
 MIRROR_WIN='C:\Data\LingoX'
+WIN_FLUTTER_ROOT="${WIN_FLUTTER_ROOT:-/mnt/c/Data/flutter}" # Windows host Flutter SDK
 ISCC_WSL="/mnt/c/Data/tools/InnoSetup6/ISCC.exe"
 ISCC_WIN='C:\Data\tools\InnoSetup6\ISCC.exe'
 INSTALLER_SCRIPT='windows\installer\lingox.iss'
@@ -546,6 +547,13 @@ fi
 if [[ $SKIP_WINDOWS == 0 ]]; then
   [[ -x "$ISCC_WSL" || -f "$ISCC_WSL" ]] || die "Inno Setup compiler not found: $ISCC_WSL"
   [[ -d "$MIRROR_WSL" ]] || die "Windows mirror not found: $MIRROR_WSL (run tools/dev_windows.sh sync once)"
+  # Flutter 3.50.x ships ANGLE a8d74ca3, which crashes the Windows app in
+  # rx::StateManager11 when the main window and the warm capture-popup engine
+  # render together (flutter/flutter#197347). The fixed ANGLE is 41c0f6c4+
+  # (Flutter beta 3.52+ / main; stable fix expected in 3.51+ early 2027).
+  if grep -q 'a8d74ca3e5e9e4ffa241330ceedcbe302443e472' "$WIN_FLUTTER_ROOT/DEPS" 2>/dev/null; then
+    die "Windows Flutter SDK at $WIN_FLUTTER_ROOT still pins unfixed ANGLE a8d74ca3 (Flutter 3.50.x); use beta 3.52+ or main"
+  fi
 fi
 [[ $SKIP_ANDROID == 1 && $SKIP_WINDOWS == 1 ]] && die "both platforms skipped, nothing to release"
 check_page_files

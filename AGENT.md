@@ -29,6 +29,7 @@
     cd /d C:\Data\LingoX && C:\Data\flutter\bin\flutter.bat pub get && C:\Data\flutter\bin\flutter.bat run -d windows
     ```
   - **Recommended one-command flow:** `tools/dev_windows.sh start|stop|attach|reload|restart|sync`. `start` mirrors the tree, runs `flutter run -d windows` in tmux session `lingox`, and a `sync` window watches WSL edits (hot reload for `lib/`/`assets/`, full relaunch for `pubspec.yaml`/`windows/`). Use `attach` to view it; the flutter log is at `/tmp/lingox_flutter_win.log`.
+- **Windows Flutter SDK (`C:\Data\flutter`) stays on Flutter beta 3.52+ / main** (ANGLE `41c0f6c4+`), because Flutter 3.50.x ships ANGLE `a8d74ca3`, which crashes the app with `0xC0000005` in `rx::StateManager11` when the main window and the warm capture-popup engine render together (`flutter/flutter#197347`; fixed on main, stable 3.51+ expected early 2027). `tools/release.sh` rejects a Windows SDK that still pins the bad ANGLE. Do not switch the Windows SDK back to stable 3.50.x.
 - The flutter_tts Windows plugin needs nuget.exe on PATH at build time: it lives in C:\Data\tools (tools/dev_windows.sh adds it to PATH; add it for release builds too: `set PATH=C:\Data\tools;%PATH%`).
 - **Optional Web Preview** (fallback only):
   - `flutter run -d web-server --web-hostname 0.0.0.0 --web-port 18080`

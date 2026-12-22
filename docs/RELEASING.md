@@ -168,6 +168,7 @@ All keys live in `~/.lingox-keys/` on the WSL developer machine (mode 700/600). 
 - Tools on the Windows host (installed per-user, no admin):
   - `C:\Data\tools\InnoSetup6\ISCC.exe` — installer compiler.
   - `C:\Data\tools\nuget.exe` — required on `PATH` when building Windows at all (the `flutter_tts` plugin fetches CppWinRT through NuGet). `tools/dev_windows.sh` and `tools/release.sh` add `C:\Data\tools` to `PATH`.
+- **Windows Flutter SDK**: `C:\Data\flutter` must carry the fixed ANGLE (`41c0f6c4+`; currently Flutter beta 3.52.x / main). Flutter 3.50.x ships ANGLE `a8d74ca3`, which crashes the Windows app in `rx::StateManager11` with the two-engine capture popup (`flutter/flutter#197347`); `tools/release.sh` refuses that pin in preflight. See AGENT.md §2.
 - The release build reuses the mirror `C:\Data\LingoX` and its `build\windows\x64` tree; the running dev app (`tools/dev_windows.sh`) normally doesn't block it. If the build fails with a locked file, stop the dev app (`tools/dev_windows.sh stop`) and retry.
 - Installer UI is English only (the installed Inno Setup has no ChineseSimplified `.isl`); silent updates show only a progress window.
 
