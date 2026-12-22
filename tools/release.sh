@@ -691,7 +691,10 @@ run_windows_build() {
   # Rust first (cargo build in rust/), then Flutter (its CMake copies
   # lingox_core.dll next to lingox.exe), then verify the DLL is in the
   # Release output before Inno Setup packages the whole directory.
-  local win_cmd="set PATH=C:\\Data\\tools;%USERPROFILE%\.cargo\bin;%PATH% && cd /d C:\\Data\\LingoX\\rust && cargo build --release --locked && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && if not exist build\\windows\\x64\\runner\\Release\\lingox_core.dll (echo ERROR: lingox_core.dll missing from Release output & exit /b 3) && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
+  # NB: no `if exist ... &&` in this chain — cmd.exe parses `if` over the
+  # rest of the line, which would swallow the ISCC step. `dir <file> >nul`
+  # fails the chain when the DLL is missing, which is what we want.
+  local win_cmd="set PATH=C:\\Data\\tools;%USERPROFILE%\.cargo\bin;%PATH% && cd /d C:\\Data\\LingoX\\rust && cargo build --release --locked && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && dir build\\windows\\x64\\runner\\Release\\lingox_core.dll >nul && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
   log "building Windows release + installer in $MIRROR_WIN (log: dist/win-build.log)"
   local WIN_RC=0
   if [[ "${WIN_MONITOR:-1}" == 1 ]]; then
