@@ -24,3 +24,12 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# Copy the Rust core library next to the executable when built; without it
+# the Dart SQLite store is used instead.
+set(LINGOX_RUST_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/target/release/liblingox_core.so")
+if(EXISTS "${LINGOX_RUST_LIB}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${LINGOX_RUST_LIB}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/liblingox_core.so")
+endif()

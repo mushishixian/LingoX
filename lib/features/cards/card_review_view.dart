@@ -222,6 +222,17 @@ class _CardReviewViewState extends State<CardReviewView>
     for (final text in texts) {
       if (text != null) TtsService.instance.prefetch(text);
     }
+    // Warm the dictionary cache (Rust-backed when ready) so revealing the
+    // card's detail does not re-lookup on the reveal frame.
+    final dict = _dict;
+    if (dict != null) {
+      final term = _pureWordTerm(card) ?? _phraseTerm(card);
+      if (term != null) unawaited(dict.lookupAsync(term));
+      if (next != null) {
+        final nextTerm = _pureWordTerm(next) ?? _phraseTerm(next);
+        if (nextTerm != null) unawaited(dict.lookupAsync(nextTerm));
+      }
+    }
     unawaited(_maybeAutoGenerateAi(card));
     if (next != null) unawaited(_maybeAutoGenerateAi(next));
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:forui/forui.dart';
+import 'package:lingox/core/ui/components.dart';
 import 'package:lingox/core/ui/tokens.dart';
 
 /// Semantic tone of a [LxRatingButton], shared by the card-review FSRS
@@ -34,40 +35,43 @@ class LxRatingButton extends StatelessWidget {
       LxRatingTone.good => (lx.success, lx.successSoft),
       LxRatingTone.easy => (lx.accent, lx.accentSoft),
     };
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPress,
-        child: Container(
-          height: 56,
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(LxRadius.md),
-          ),
-          alignment: Alignment.center,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
+    return LxPressable(
+      onTap: onPress,
+      builder: (context, pressed, hovered) => AnimatedContainer(
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.easeOut,
+        height: 56,
+        decoration: BoxDecoration(
+          // Hover deepens the tint a little, pressed much more.
+          color: pressed
+              ? Color.lerp(bg, fg, 0.35) ?? bg
+              : hovered
+              ? Color.lerp(bg, fg, 0.15) ?? bg
+              : bg,
+          borderRadius: BorderRadius.circular(LxRadius.md),
+        ),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              label,
+              style: typography.sm.copyWith(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: fg,
+              ),
+            ),
+            if (sublabel != null)
               Text(
-                label,
-                style: typography.sm.copyWith(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
+                sublabel!,
+                style: typography.xs.copyWith(
+                  fontSize: 12,
+                  color: lx.textMuted,
                 ),
               ),
-              if (sublabel != null)
-                Text(
-                  sublabel!,
-                  style: typography.xs.copyWith(
-                    fontSize: 12,
-                    color: lx.textMuted,
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );

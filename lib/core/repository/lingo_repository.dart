@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:lingox/core/models/ai_word_info.dart';
 import 'package:lingox/core/models/card_kind.dart';
 import 'package:lingox/core/models/maimemo_session_record.dart';
@@ -13,8 +15,10 @@ import 'package:lingox/core/storage/local_store.dart';
 /// Abstract storage repository backed by Rust + SQLite in production.
 /// Two card fronts are the same card when their keys match: case, surrounding
 /// spaces and repeated whitespace are ignored.
+final _frontWhitespace = RegExp(r'\s+');
+
 String studyCardFrontKey(String front) =>
-    front.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+    front.trim().replaceAll(_frontWhitespace, ' ').toLowerCase();
 
 /// Thrown by [LingoRepository.addStudyCard] when a card with the same front
 /// already exists.
@@ -30,6 +34,11 @@ class DuplicateStudyCardException implements Exception {
 
 abstract class LingoRepository {
   Future<void> init();
+
+  /// Waits until every queued save has reached the store. Synchronous
+  /// stores are already durable; async stores (Rust) resolve when their
+  /// write queue drains. Called when the app backgrounds/exits.
+  Future<void> flushSaves();
 
   // Chat
   Future<ChatSession> createChatSession(
@@ -439,6 +448,58 @@ class LocalFallbackRepository implements LingoRepository {
     final store = _store;
     if (store == null) return;
     store.saveSnapshot(_snapshot());
+  }
+
+  @override
+  Future<void> flushSaves() => _store?.flushSaves() ?? Future.value();
+
+  /// Persists only [rows] of [collection] (plus sync-meta deltas) via the
+  /// store's incremental path — answering a question must not re-serialize
+  /// the whole library on the UI thread. Falls back to a full save when the
+  /// backend has no incremental write (or it fails).
+  void _saveRowsIncremental(
+    String collection,
+    List<Map<String, dynamic>> rows, {
+    Map<String, String> entityKeys = const {},
+    Map<String, String> entityUpdatedAt = const {},
+    Set<String> tombstoneRemovals = const {},
+  }) {
+    final store = _store;
+    if (store == null) return;
+    final ok = _trySaveRowsIncremental(
+      collection,
+      rows,
+      entityKeys: entityKeys,
+      entityUpdatedAt: entityUpdatedAt,
+      tombstoneRemovals: tombstoneRemovals,
+    );
+    if (!ok) _saveAll();
+  }
+
+  /// Like [_saveRowsIncremental] but reports whether the incremental write
+  /// happened, so multi-collection saves can fall back once instead of per
+  /// collection.
+  bool _trySaveRowsIncremental(
+    String collection,
+    List<Map<String, dynamic>> rows, {
+    Map<String, String> entityKeys = const {},
+    Map<String, String> entityUpdatedAt = const {},
+    Set<String> tombstoneRemovals = const {},
+  }) {
+    final store = _store;
+    if (store == null) return false;
+    try {
+      return store.writeRowsIncremental(
+        collection: collection,
+        rows: rows,
+        entityKeys: entityKeys,
+        entityUpdatedAt: entityUpdatedAt,
+        tombstoneRemovals: tombstoneRemovals,
+      );
+    } catch (e) {
+      debugPrint('[storage] incremental save failed, full save instead: $e');
+      return false;
+    }
   }
 
   /// Re-reads all state from the store, e.g. after an import replaced it.
@@ -1380,9 +1441,21 @@ class LocalFallbackRepository implements LingoRepository {
     final key = normalizeAiWordKey(word);
     if (key.isEmpty || (!enrich && !mnemonic)) return;
     final ts = (at ?? DateTime.now().toUtc()).toIso8601String();
+    var saved = true;
     if (enrich) {
       final prev = _aiEnrich[key];
       _storeAiEnrich(key, prev?.enrich ?? const {}, ts, attemptedAt: ts);
+      final info = _aiEnrich[key];
+      final comp = _composite(SyncEntityType.wordAiEnrich, key);
+      saved =
+          info != null &&
+          _trySaveRowsIncremental(
+            LocalCollection.wordAiEnrich,
+            [info.toEnrichJson()],
+            entityUpdatedAt: {comp: ts},
+            tombstoneRemovals: {comp},
+          ) &&
+          saved;
     }
     if (mnemonic) {
       final prev = _aiMnemonic[key];
@@ -1393,8 +1466,19 @@ class LocalFallbackRepository implements LingoRepository {
         ts,
         attemptedAt: ts,
       );
+      final info = _aiMnemonic[key];
+      final comp = _composite(SyncEntityType.wordAiMnemonic, key);
+      saved =
+          info != null &&
+          _trySaveRowsIncremental(
+            LocalCollection.wordAiMnemonic,
+            [info.toMnemonicJson()],
+            entityUpdatedAt: {comp: ts},
+            tombstoneRemovals: {comp},
+          ) &&
+          saved;
     }
-    _saveAll();
+    if (!saved) _saveAll();
     _notifyMutation();
   }
 
@@ -1445,7 +1529,12 @@ class LocalFallbackRepository implements LingoRepository {
     final comp = _composite(SyncEntityType.maimemoSession, snapshot.source);
     _entityUpdatedAt[comp] = _nowIso();
     _tombstones.remove(comp);
-    _saveAll();
+    _saveRowsIncremental(
+      LocalCollection.maimemoSessions,
+      [snapshot.toJson()],
+      entityUpdatedAt: {comp: _entityUpdatedAt[comp]!},
+      tombstoneRemovals: {comp},
+    );
     _notifyMutation();
   }
 
@@ -1783,6 +1872,7 @@ class LocalFallbackRepository implements LingoRepository {
   ) => _saveProgress(
     _confusableProgress,
     SyncEntityType.confusableProgress,
+    LocalCollection.confusableProgress,
     progress,
   );
 
@@ -1792,7 +1882,12 @@ class LocalFallbackRepository implements LingoRepository {
 
   @override
   Future<PracticeProgress> savePhraseProgress(PracticeProgress progress) =>
-      _saveProgress(_phraseProgress, SyncEntityType.phraseProgress, progress);
+      _saveProgress(
+        _phraseProgress,
+        SyncEntityType.phraseProgress,
+        LocalCollection.phraseProgress,
+        progress,
+      );
 
   @override
   Future<List<PracticeProgress>> listIrregularProgress() async =>
@@ -1803,6 +1898,7 @@ class LocalFallbackRepository implements LingoRepository {
       _saveProgress(
         _irregularProgress,
         SyncEntityType.irregularProgress,
+        LocalCollection.irregularProgress,
         progress,
       );
 
@@ -1812,13 +1908,19 @@ class LocalFallbackRepository implements LingoRepository {
 
   @override
   Future<PracticeProgress> saveGrammarProgress(PracticeProgress progress) =>
-      _saveProgress(_grammarProgress, SyncEntityType.grammarProgress, progress);
+      _saveProgress(
+        _grammarProgress,
+        SyncEntityType.grammarProgress,
+        LocalCollection.grammarProgress,
+        progress,
+      );
 
   /// Stores [progress] in [rows] (one row per item id), stamps it and queues
   /// it for sync under [entityType].
   Future<PracticeProgress> _saveProgress(
     List<PracticeProgress> rows,
     String entityType,
+    String collection,
     PracticeProgress progress,
   ) async {
     final now = _nowIso();
@@ -1832,7 +1934,12 @@ class LocalFallbackRepository implements LingoRepository {
     final comp = _composite(entityType, saved.itemId);
     _entityUpdatedAt[comp] = now;
     _tombstones.remove(comp);
-    _saveAll();
+    _saveRowsIncremental(
+      collection,
+      [saved.toJson()],
+      entityUpdatedAt: {comp: now},
+      tombstoneRemovals: {comp},
+    );
     _notifyMutation();
     return saved;
   }
@@ -1854,8 +1961,14 @@ class LocalFallbackRepository implements LingoRepository {
       cardId,
       fallback: _newSyncKey('sc'),
     );
-    _entityUpdatedAt[_composite(SyncEntityType.studyCard, key)] = _nowIso();
-    _saveAll();
+    final comp = _composite(SyncEntityType.studyCard, key);
+    _entityUpdatedAt[comp] = _nowIso();
+    _saveRowsIncremental(
+      LocalCollection.cards,
+      [updated.toJson()],
+      entityKeys: {'${SyncEntityType.studyCard}:$cardId': key},
+      entityUpdatedAt: {comp: _entityUpdatedAt[comp]!},
+    );
     _notifyMutation();
     return updated;
   }

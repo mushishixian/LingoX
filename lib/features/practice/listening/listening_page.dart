@@ -1293,23 +1293,30 @@ class _ListeningPageState extends State<ListeningPage> {
                   borderColor = lx.danger;
                 }
               }
-              return GestureDetector(
+              return LxPressable(
                 onTap: _revealed
                     ? null
                     : () {
                         setState(() => _selectedChoice = i);
                         _reveal(haptic: true);
                       },
-                child: Container(
+                builder: (context, pressed, hovered) => AnimatedContainer(
+                  duration: const Duration(milliseconds: 100),
+                  curve: Curves.easeOut,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    color: bgColor,
+                    // Hover tints a little, pressed (before reveal) more.
+                    color: pressed
+                        ? Color.lerp(bgColor, lx.accent, 0.25) ?? bgColor
+                        : hovered
+                        ? Color.lerp(bgColor, lx.accent, 0.12) ?? bgColor
+                        : bgColor,
                     borderRadius: BorderRadius.circular(LxRadius.md),
                     border: Border.all(
-                      color: borderColor,
+                      color: pressed || hovered ? lx.accent : borderColor,
                       width: _revealed && (isCorrect || isChosen) ? 1.5 : 1,
                     ),
                   ),

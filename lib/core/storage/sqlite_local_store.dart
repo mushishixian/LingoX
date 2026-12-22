@@ -386,6 +386,90 @@ class SqliteLocalStore extends LocalStore {
   }
 
   @override
+  bool writeRowsIncremental({
+    required String collection,
+    required List<Map<String, dynamic>> rows,
+    Map<String, String> entityKeys = const {},
+    Map<String, String> entityUpdatedAt = const {},
+    Set<String> tombstoneRemovals = const {},
+  }) {
+    final spec = _rowTables[collection];
+    if (spec == null) return false;
+    final caches = _caches ?? _readCaches();
+    final rowsCache = caches.rows.putIfAbsent(collection, () => {});
+    var maxPos = -1;
+    for (final state in rowsCache.values) {
+      if (state.pos > maxPos) maxPos = state.pos;
+    }
+    final ops = <_Op>[];
+    // Cache updates are applied only after the transaction commits, so a
+    // failed write leaves the caches describing what is actually stored.
+    final pendingRows = <String, _RowState>{};
+    for (final row in rows) {
+      final id = '${row['id']}';
+      final json = jsonEncode(row);
+      final old = pendingRows[id] ?? rowsCache[id];
+      if (old != null && old.json == json) continue;
+      final pos = old?.pos ?? ++maxPos;
+      ops.add(
+        _Op(
+          spec.upsertSql,
+          _rowParams(spec, id, pos, row, json),
+          '$collection:$id',
+        ),
+      );
+      pendingRows[id] = _RowState(pos, json);
+    }
+    final pendingMaps = <String, Map<String, String>>{};
+    void planMap(String table, Map<String, String> entries) {
+      final spec2 = _mapTables[table]!;
+      final before = caches.maps[table] ?? const {};
+      final pending = pendingMaps.putIfAbsent(table, () => {});
+      for (final e in entries.entries) {
+        if ((pending[e.key] ?? before[e.key]) != e.value) {
+          ops.add(
+            _Op(
+              spec2.upsertSql,
+              spec2.params(e.key, e.value),
+              '$table:${e.key}',
+            ),
+          );
+          pending[e.key] = e.value;
+        }
+      }
+    }
+
+    planMap('entity_keys', entityKeys);
+    planMap('sync_entities', entityUpdatedAt);
+    final tombSpec = _mapTables['tombstones']!;
+    final pendingTombstones = <String, String>{};
+    for (final k in tombstoneRemovals) {
+      final before =
+          pendingMaps['tombstones'] ?? caches.maps['tombstones'] ?? const {};
+      if (before.containsKey(k) && !pendingTombstones.containsKey(k)) {
+        ops.add(_Op(tombSpec.deleteSql, [k], 'tombstones:$k'));
+        pendingTombstones[k] = '';
+      }
+    }
+    if (ops.isNotEmpty) {
+      _transaction(() => _run(ops));
+    }
+    rowsCache.addAll(pendingRows);
+    pendingMaps.forEach((table, entries) {
+      caches.maps.putIfAbsent(table, () => {}).addAll(entries);
+    });
+    if (pendingTombstones.isNotEmpty) {
+      final tombCache = caches.maps.putIfAbsent('tombstones', () => {});
+      for (final k in pendingTombstones.keys) {
+        tombCache.remove(k);
+      }
+    }
+    _caches = caches;
+    lastWrites = [for (final op in ops) op.label];
+    return true;
+  }
+
+  @override
   void close() {
     for (final s in _statements.values) {
       s.close();

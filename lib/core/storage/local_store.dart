@@ -21,6 +21,7 @@ abstract final class LocalCollection {
   static const grammarProgress = 'grammar_progress';
   static const maimemoSticking = 'maimemo_sticking';
   static const maimemoParked = 'maimemo_parked';
+
   /// Legacy combined AI word info collection (migrated on load into the
   /// three per-kind collections below).
   static const wordAiInfo = 'word_ai_info';
@@ -130,12 +131,34 @@ abstract class LocalStore {
     }
   }
 
+  /// Persists only [rows] of [collection] (upserts keyed by `id`) plus the
+  /// given sync-meta entries, without diffing a full snapshot — the fast
+  /// path for one-row writes on the answer path. [tombstoneRemovals] drop
+  /// those keys from the tombstones map. Returns false when the backend
+  /// does not support incremental writes; callers then fall back to
+  /// [saveSnapshot].
+  bool writeRowsIncremental({
+    required String collection,
+    required List<Map<String, dynamic>> rows,
+    Map<String, String> entityKeys = const {},
+    Map<String, String> entityUpdatedAt = const {},
+    Set<String> tombstoneRemovals = const {},
+  }) => false;
+
+  /// Resolves once every queued save has landed. Synchronous stores are
+  /// always durable and keep the default no-op.
+  Future<void> flushSaves() async {}
+
   void close() {}
 }
 
 /// Result of opening the app's local data.
 class LocalStorageOpen {
-  const LocalStorageOpen({required this.store, this.warning, this.migratedRows});
+  const LocalStorageOpen({
+    required this.store,
+    this.warning,
+    this.migratedRows,
+  });
 
   final LocalStore store;
 

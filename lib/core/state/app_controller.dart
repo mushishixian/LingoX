@@ -394,6 +394,7 @@ class AppController extends ChangeNotifier {
     _foreground = false;
     _periodicSyncTimer?.cancel();
     _periodicSyncTimer = null;
+    unawaited(repository.flushSaves());
     unawaited(_flushPendingAutoSync());
   }
 
@@ -411,6 +412,11 @@ class AppController extends ChangeNotifier {
   /// Desktop close: pushes a pending change, but never blocks exit for longer
   /// than [AutoSyncIntervals.exitFlushTimeout].
   Future<AppExitResponse> _onExitRequested() async {
+    // Queued (async-store) saves must land before the process goes away.
+    await repository.flushSaves().timeout(
+      AutoSyncIntervals.exitFlushTimeout,
+      onTimeout: () {},
+    );
     final sync = _flushPendingAutoSync();
     if (sync != null) {
       await sync.timeout(

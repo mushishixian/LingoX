@@ -49,3 +49,13 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# Copy the Rust core library next to the executable when it has been built
+# (tools/dev_windows.sh and release builds run `cargo build --release` in
+# rust/ first). Without it the Dart store is used instead.
+set(LINGOX_RUST_LIB "${CMAKE_CURRENT_SOURCE_DIR}/../../rust/target/release/lingox_core.dll")
+if(EXISTS "${LINGOX_RUST_LIB}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${LINGOX_RUST_LIB}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/lingox_core.dll")
+endif()

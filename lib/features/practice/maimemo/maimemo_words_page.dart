@@ -110,6 +110,19 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
 
   bool get _canUndo => _undoStack.isNotEmpty && !_undoing;
 
+  /// Like [_enqueuePractice], but the action starts only after the current
+  /// frame has painted, so a tap never waits on recording work: the advance
+  /// is drawn first, the (serialized) write follows right after.
+  Future<T> _enqueuePracticeAfterFrame<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _enqueuePractice(
+        action,
+      ).then(completer.complete, onError: completer.completeError);
+    });
+    return completer.future;
+  }
+
   /// Serializes FSRS card writes and undos so rapid rate + undo never race.
   Future<T> _enqueuePractice<T>(Future<T> Function() action) {
     final completer = Completer<T>();
@@ -156,6 +169,26 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   String? _autoPlayedKey;
   OfflineDictionary? _dict;
   bool _dictFailed = false;
+
+  /// Lookup results per spelling for the loaded dictionary instance:
+  /// building the review (and revealing) looked the same word up several
+  /// times per frame, each time re-assembling its entry and extras.
+  final Map<String, DictLookup?> _lookupCache = {};
+  OfflineDictionary? _lookupCacheDict;
+
+  DictLookup? _dictLookup(String spelling) {
+    final dict = _dict;
+    if (dict == null) return null;
+    if (!identical(dict, _lookupCacheDict)) {
+      _lookupCache.clear();
+      _lookupCacheDict = dict;
+    }
+    if (_lookupCache.containsKey(spelling)) return _lookupCache[spelling];
+    if (_lookupCache.length >= 2048) _lookupCache.clear();
+    final result = dict.lookup(spelling);
+    _lookupCache[spelling] = result;
+    return result;
+  }
 
   /// Stored AI info (AI完善 + AI助记） by normalized word, loaded with the
   /// page and kept in sync with the repository after each generation.
@@ -690,7 +723,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     if (!_isSpelling || !mounted) return;
     if (_session?.current?.parkKey != word.parkKey) return;
     if (_dict == null && !_dictFailed) return;
-    final lookup = _dict?.lookup(word.spelling);
+    final lookup = _dictLookup(word.spelling);
     final needsExample = _spellingExample(word.spelling, lookup) == null;
     final needsMeaning =
         _mode == MaiMemoPracticeMode.zhToEn &&
@@ -774,7 +807,9 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         } catch (_) {
           // No dictionary: lookups miss and AI works from hints alone.
         }
-        return _dict?.lookup(word.spelling);
+        final dict = _dict;
+        if (dict == null) return null;
+        return dict.lookupAsync(word.spelling);
       }();
     }
 
@@ -826,6 +861,15 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   void _prefetchNextAi() {
     final queue = _session?.queue ?? const <MaiMemoWordEntry>[];
     if (queue.isEmpty) return;
+    // Warm the dictionary cache for the words about to be asked/revealed
+    // (Rust-backed when ready, so the reveal frame does not re-lookup).
+    final dict = _dict;
+    if (dict != null) {
+      unawaited(dict.lookupAsync(queue[0].spelling));
+      if (queue.length >= 2) {
+        unawaited(dict.lookupAsync(queue[1].spelling));
+      }
+    }
     unawaited(_maybeAutoGenerateAi(queue[0]));
     if (queue.length >= 2) {
       unawaited(_maybeAutoGenerateAi(queue[1]));
@@ -1280,7 +1324,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// block into the matching study card when one exists (and tags it
   /// AI补充）, and refreshes this page so the detail shows it at once.
   Future<void> _addSupplement(MaiMemoWordEntry word, String added) async {
-    final lookup = _dict?.lookup(word.spelling);
+    final lookup = _dictLookup(word.spelling);
     final key = normalizeAiWordKey(lookup?.entry.word ?? word.spelling);
     var existing = _aiInfoByWord[key];
     if (existing == null) {
@@ -2042,9 +2086,14 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     );
     _spellFocusPending = false;
     setState(() => _revealed = true);
+    // AI generation/prefetch warms up after the reveal frame paints, so
+    // showing the answer never waits on their synchronous lookup/setup.
     final current = _session?.current;
-    if (current != null) unawaited(_maybeAutoGenerateAi(current));
-    _prefetchNextAi();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (current != null) unawaited(_maybeAutoGenerateAi(current));
+      _prefetchNextAi();
+    });
   }
 
   /// The card-review rating a 墨墨 grade maps to (shared FSRS state and
@@ -2088,8 +2137,10 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       }
       _resetCardTransient();
     });
-    _prefetchNextAi();
-    final recordFuture = _enqueuePractice(
+    // Recording, prefetch and the session snapshot run after the advance
+    // frame paints (see [_enqueuePracticeAfterFrame]): the tap itself only
+    // pays for the setState above.
+    final recordFuture = _enqueuePracticeAfterFrame(
       () => _recordPractice(rated, rating, repeats: repeats),
     );
     unawaited(recordFuture);
@@ -2102,7 +2153,11 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       ),
     );
     if (_undoStack.length > _maxUndo) _undoStack.removeAt(0);
-    _saveSessionSnapshot();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _prefetchNextAi();
+      _saveSessionSnapshot();
+    });
   }
 
   /// Reverts the last rating (session queue + shared card FSRS) and returns to
@@ -2590,7 +2645,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final generating =
         _isSpelling &&
         !_spellChecked &&
-        _spellingGenerating(word, _dict?.lookup(word.spelling));
+        _spellingGenerating(word, _dictLookup(word.spelling));
     return Container(
       decoration: BoxDecoration(
         color: lx.canvas,
@@ -2743,12 +2798,12 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     } else {
       final answered = _isSpelling ? _spellChecked : _revealed;
       _scheduleAutoPlay(word, answered: answered);
-      final lookup = answered ? _dict?.lookup(word.spelling) : null;
+      final lookup = answered ? _dictLookup(word.spelling) : null;
       // Spelling pre-check state: the clue lookup, the 中到英 prompt, and the
       // AI pre-generation gate (例句缺失时先 AI 完善再出题）. The ensure call is
       // scheduled post-frame — it is a no-op while the clue exists.
       final spellLookup = _isSpelling && !_spellChecked
-          ? _dict?.lookup(word.spelling)
+          ? _dictLookup(word.spelling)
           : null;
       final generating =
           _isSpelling &&
@@ -2779,7 +2834,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
       // Chinese translation joins the same line after reveal), left-aligned,
       // with the word (and its inflected forms) highlighted inside each
       // sentence.
-      final frontLookup = _isSpelling ? null : _dict?.lookup(word.spelling);
+      final frontLookup = _isSpelling ? null : _dictLookup(word.spelling);
       final frontExamples = _isSpelling
           ? const <({String en, String zh})>[]
           : _frontExamples(word.spelling, frontLookup);
@@ -3262,7 +3317,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
                   itemCount: visible.length,
                   itemBuilder: (context, i) {
                     final word = visible[i];
-                    final lookup = _dict?.lookup(word.spelling);
+                    final lookup = _dictLookup(word.spelling);
                     final senses = lookup == null
                         ? ''
                         : dictSensesText(lookup.entry, max: 2);
@@ -3370,7 +3425,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
           tooltip: 'AI 补充',
           onPress: () => _openAiSupplement(
             word,
-            _dict?.lookup(word.spelling),
+            _dictLookup(word.spelling),
             onProgress: () {
               if (sheetOpen) refreshSheet?.call();
             },
@@ -3382,7 +3437,7 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
             refreshSheet = () => setSheet(() {});
-            final lookup = _dict?.lookup(word.spelling);
+            final lookup = _dictLookup(word.spelling);
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,

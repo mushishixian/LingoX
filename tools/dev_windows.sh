@@ -38,6 +38,19 @@ do_sync() {
     "${SRC%/}/" "${DST%/}/"
 }
 
+# Builds the Rust core DLL on the Windows host (cargo + MSVC there); the
+# runner CMake copies it next to lingox.exe. Without cargo (or on failure)
+# the app falls back to the Dart SQLite store. Incremental after the first
+# build, so stopping at every start is cheap.
+build_rust_windows() {
+  log "building rust core (cargo build --release)..."
+  if cmd.exe /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && cd /d ${DST_WIN}\\rust && cargo build --release" >"$LOG.rust" 2>&1; then
+    log "rust core built"
+  else
+    log "WARNING: rust build failed (see $LOG.rust); app will use the Dart store"
+  fi
+}
+
 # Files under the watched paths that are newer than STAMP (one per line).
 changed_files() {
   (
@@ -316,6 +329,7 @@ cmd_start() {
   rm -rf "$PREV" && mkdir -p "$PREV"
   log "initial sync $SRC -> $DST"
   do_sync
+  build_rust_windows
 
   : > "$LOG"
 

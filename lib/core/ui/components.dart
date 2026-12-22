@@ -340,6 +340,67 @@ class _LxCardState extends State<LxCard> {
   }
 }
 
+/// Press and hover feedback for a tappable button: while the pointer is
+/// down the child scales down slightly and [builder] receives
+/// `pressed = true` so the button can deepen its colour; a hovering
+/// pointer (mouse only) sets `hovered = true` for a milder tint. With
+/// reduced motion there is no scale, but the colours still change. A
+/// null [onTap] never presses or hovers.
+class LxPressable extends StatefulWidget {
+  const LxPressable({super.key, required this.onTap, required this.builder});
+
+  final VoidCallback? onTap;
+  final Widget Function(BuildContext context, bool pressed, bool hovered)
+  builder;
+
+  @override
+  State<LxPressable> createState() => _LxPressableState();
+}
+
+class _LxPressableState extends State<LxPressable> {
+  bool _pressed = false;
+  bool _hovered = false;
+
+  void _setPressed(bool value) {
+    if (mounted && _pressed != value) setState(() => _pressed = value);
+  }
+
+  void _setHovered(bool value) {
+    if (mounted && _hovered != value) setState(() => _hovered = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final enabled = widget.onTap != null;
+    return MouseRegion(
+      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: enabled ? (_) => _setHovered(true) : null,
+      onExit: enabled
+          ? (_) {
+              _setHovered(false);
+              _setPressed(false);
+            }
+          : null,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: enabled ? (_) => _setPressed(true) : null,
+        onTapUp: enabled ? (_) => _setPressed(false) : null,
+        onTapCancel: enabled ? () => _setPressed(false) : null,
+        child: AnimatedScale(
+          scale: _pressed && !reduceMotion ? 0.93 : 1,
+          duration: reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 80),
+          curve: Curves.easeOut,
+          child: widget.builder(context, _pressed, _hovered),
+        ),
+      ),
+    );
+  }
+}
+
 /// Small uppercase-free section heading (13 px, muted).
 class LxSectionTitle extends StatelessWidget {
   final String text;

@@ -324,21 +324,27 @@ class PracticeOptionTile extends StatelessWidget {
       button: true,
       enabled: onTap != null,
       label: text,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: LxPressable(
         onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
+        builder: (context, pressed, hovered) => AnimatedContainer(
+          duration: const Duration(milliseconds: 100),
+          curve: Curves.easeOut,
           constraints: BoxConstraints(minHeight: compact ? 42 : 40),
           padding: EdgeInsets.symmetric(
             horizontal: compact ? 12 : 14,
             vertical: 8,
           ),
           decoration: BoxDecoration(
-            color: bg,
+            // Hover tints a little, pressed (idle only, answered tiles
+            // have no onTap) tints more; both light the border.
+            color: pressed
+                ? Color.lerp(bg, lx.accent, 0.25) ?? bg
+                : hovered
+                ? Color.lerp(bg, lx.accent, 0.12) ?? bg
+                : bg,
             borderRadius: BorderRadius.circular(LxRadius.md),
             border: Border.all(
-              color: border,
+              color: pressed || hovered ? lx.accent : border,
               width: state == PracticeOptionState.idle ? 1 : 1.5,
             ),
           ),

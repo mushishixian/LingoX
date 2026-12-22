@@ -169,7 +169,10 @@ class _CardsPageState extends State<CardsPage> {
     if (v != _lastDataVersion || cv != _lastCardsVersion) {
       _lastDataVersion = v;
       _lastCardsVersion = cv;
-      _loadCards();
+      // Offstage (another tab is showing): reloading and rebuilding this
+      // page now would tax that tab's frame — e.g. every 墨墨 rating, which
+      // bumps the cards version. Becoming the cards tab reloads anyway.
+      if (tab == LxTabs.cards) _loadCards();
     }
   }
 

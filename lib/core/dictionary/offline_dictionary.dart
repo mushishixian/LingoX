@@ -2,7 +2,10 @@ import 'dart:async' show unawaited;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:lingox/core/storage/rust_local_store.dart';
+import 'package:lingox/src/rust/api/dict.dart' as rust_dict;
 
 import 'dict_example_store.dart';
 import 'word_resources.dart';
@@ -224,6 +227,12 @@ class OfflineDictionary {
   /// once loading finishes, after which lookups carry resources.
   WordResourcesIndex? _resources;
 
+  /// Rust-backed lookup, once [rust_dict.dictInit] has parsed the TSV
+  /// bytes there. Results are cached per exact query text; the synchronous
+  /// [lookup] serves the cache first and falls back to the Dart indexes.
+  bool _rustReady = false;
+  final Map<String, DictLookup?> _rustCache = {};
+
   /// Shared dictionary for this isolate/engine, loaded from [rootBundle] once.
   static Future<OfflineDictionary> instance() {
     return _instanceFuture ??= _loadInstance().catchError((
@@ -246,14 +255,22 @@ class OfflineDictionary {
   static Future<OfflineDictionary> load(AssetBundle bundle) async {
     final entriesData = await bundle.load(_entriesAsset);
     final formsData = await bundle.load(_formsAsset);
-    final extrasIndex = await _tryLoadIndex(bundle, _extrasAsset);
-    final phrasalFormsIndex = await _tryLoadIndex(bundle, _phrasalFormsAsset);
+    final extrasBytes = await _tryLoadBytes(bundle, _extrasAsset);
+    final phrasalBytes = await _tryLoadBytes(bundle, _phrasalFormsAsset);
     final dictionary = OfflineDictionary._(
       _LineIndex(_bytesOf(entriesData)),
       _LineIndex(_bytesOf(formsData)),
-      extrasIndex,
-      phrasalFormsIndex,
+      extrasBytes == null ? null : _LineIndex(extrasBytes),
+      phrasalBytes == null ? null : _LineIndex(phrasalBytes),
       DictExampleStore.instance,
+    );
+    unawaited(
+      dictionary._tryInitRustDict(
+        _bytesOf(entriesData),
+        _bytesOf(formsData),
+        extrasBytes,
+        phrasalBytes,
+      ),
     );
     // Resources load in the background (the phrase/irregular sets parse via
     // compute); lookups start carrying them once this completes.
@@ -275,16 +292,38 @@ class OfflineDictionary {
     }
   }
 
-  static Future<_LineIndex?> _tryLoadIndex(
+  static Future<Uint8List?> _tryLoadBytes(
     AssetBundle bundle,
     String asset,
   ) async {
     try {
-      final data = await bundle.load(asset);
-      final bytes = _bytesOf(data);
-      return bytes.isEmpty ? null : _LineIndex(bytes);
+      final bytes = _bytesOf(await bundle.load(asset));
+      return bytes.isEmpty ? null : bytes;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Hands the same TSV bytes to the Rust dictionary (when the bridge is
+  /// up) so [lookupAsync] can run lookups on the Rust thread pool. The
+  /// Dart indexes stay as the fallback for every synchronous caller.
+  Future<void> _tryInitRustDict(
+    Uint8List entries,
+    Uint8List forms,
+    Uint8List? extras,
+    Uint8List? phrasal,
+  ) async {
+    if (!RustLocalStore.libraryReady) return;
+    try {
+      await rust_dict.dictInit(
+        entries: entries,
+        forms: forms,
+        extras: extras ?? Uint8List(0),
+        phrasal: phrasal ?? Uint8List(0),
+      );
+      _rustReady = true;
+    } catch (e) {
+      debugPrint('[dict] rust init failed, dart lookup only: $e');
     }
   }
 
@@ -325,6 +364,7 @@ class OfflineDictionary {
   /// Looks up [text]: exact entry, inflected form, possessive "'s",
   /// US/UK spelling variant, then phrasal verb (or its derivative).
   DictLookup? lookup(String text) {
+    if (_rustCache.containsKey(text)) return _rustCache[text];
     final query = _collapse(text);
     final key = _stripEdges(query).toLowerCase();
     if (key.isEmpty || !looksLikeEnglishTerm(key)) return null;
@@ -392,38 +432,122 @@ class OfflineDictionary {
     return null;
   }
 
-  DictEntry? _entryWithExtras(String key) {
-    final entry = _entry(key);
-    if (entry == null) return null;
-    final extras = _extrasOf(key);
+  /// Async lookup on the Rust core when it is ready (off the UI isolate,
+  /// result cached for the synchronous [lookup]); otherwise the Dart
+  /// lookup. Stored-example merging and resources are applied here so a
+  /// Rust result is indistinguishable from a Dart one.
+  Future<DictLookup?> lookupAsync(String text) async {
+    if (!_rustReady) return lookup(text);
+    if (_rustCache.containsKey(text)) return _rustCache[text];
+    DictLookup? result;
+    try {
+      final json = await rust_dict.dictLookup(text: text);
+      result = json == null ? null : _lookupFromRustJson(json);
+    } catch (_) {
+      result = lookup(text);
+    }
+    _rustCache[text] = result;
+    return result;
+  }
+
+  DictLookup? _lookupFromRustJson(String json) {
+    final decoded = jsonDecode(json);
+    if (decoded is! Map) return null;
+    final entryJson = decoded['entry'];
+    if (entryJson is! Map) return null;
+    final e = Map<String, dynamic>.from(entryJson);
+    DictExtras? extras;
+    final extrasJson = e['extras'];
+    if (extrasJson is Map) {
+      final x = Map<String, dynamic>.from(extrasJson);
+      extras = DictExtras(
+        countability: x['countability'] as String? ?? '',
+        cefr: x['cefr'] as String? ?? '',
+        variantType: x['variantType'] as String? ?? '',
+        variantWord: x['variantWord'] as String? ?? '',
+        confusables: [
+          for (final c in (x['confusables'] as List? ?? const []))
+            if (c is Map)
+              DictConfusable(
+                word: '${c['word'] ?? ''}',
+                hint: '${c['hint'] ?? ''}',
+                zh: '${c['zh'] ?? ''}',
+              ),
+        ],
+        collocations: _stringListFromJson(x['collocations']),
+        synonyms: _stringListFromJson(x['synonyms']),
+        antonyms: _stringListFromJson(x['antonyms']),
+        family: _stringListFromJson(x['family']),
+        examples: [
+          for (final ex in (x['examples'] as List? ?? const []))
+            if (ex is Map) DictExample(en: '${ex['en'] ?? ''}', zh: '${ex['zh'] ?? ''}'),
+        ],
+        phrasalMeaning: x['phrasalMeaning'] as String? ?? '',
+        phrasalExample: x['phrasalExample'] as String? ?? '',
+      );
+    }
+    final entry = DictEntry(
+      word: e['word'] as String? ?? '',
+      phonetic: e['phonetic'] as String? ?? '',
+      senses: [
+        for (final s in (e['senses'] as List? ?? const []))
+          if (s is Map)
+            DictSense(pos: '${s['pos'] ?? ''}', meaning: '${s['meaning'] ?? ''}'),
+      ],
+      tags: _stringListFromJson(e['tags']),
+      collins: (e['collins'] as num?)?.toInt() ?? 0,
+      oxford3000: e['oxford3000'] == true,
+      rank: (e['rank'] as num?)?.toInt() ?? 0,
+      forms: {
+        for (final en in ((e['forms'] as Map?) ?? const {}).entries)
+          '${en.key}': '${en.value}',
+      },
+      extras: extras,
+    );
+    return DictLookup(
+      entry: _withResources(_mergeStoredExamples(entry)),
+      query: decoded['query'] as String? ?? '',
+      inflectionNote: decoded['inflectionNote'] as String?,
+    );
+  }
+
+  /// Merges the device-stored AI examples for [entry]'s word into its
+  /// extras (deduped by English text), as [_entryWithExtras] has always
+  /// done for Dart-parsed entries.
+  DictEntry _mergeStoredExamples(DictEntry entry) {
     final stored =
         _exampleStore?.examplesFor(entry.word) ?? const <DictExample>[];
+    if (stored.isEmpty) return entry;
     String dedupeKey(DictExample e) => e.en.trim().toLowerCase();
-    final DictEntry result;
-    if (stored.isEmpty) {
-      result = (extras == null || extras.isEmpty)
-          ? entry
-          : entry.copyWith(extras: extras);
-    } else if (extras != null && !extras.isEmpty) {
+    final extras = entry.extras;
+    if (extras != null && !extras.isEmpty) {
       final seen = <String>{for (final e in extras.examples) dedupeKey(e)};
       final merged = <DictExample>[...extras.examples];
       for (final e in stored) {
         if (seen.add(dedupeKey(e))) merged.add(e);
       }
-      result = merged.length == extras.examples.length
-          ? entry.copyWith(extras: extras)
+      return merged.length == extras.examples.length
+          ? entry
           : entry.copyWith(extras: extras.copyWith(examples: merged));
-    } else {
-      final seen = <String>{};
-      final deduped = <DictExample>[
-        for (final e in stored)
-          if (seen.add(dedupeKey(e))) e,
-      ];
-      result = entry.copyWith(
-        extras: (extras ?? const DictExtras()).copyWith(examples: deduped),
-      );
     }
-    return _withResources(result);
+    final seen = <String>{};
+    final deduped = <DictExample>[
+      for (final e in stored)
+        if (seen.add(dedupeKey(e))) e,
+    ];
+    return entry.copyWith(
+      extras: (extras ?? const DictExtras()).copyWith(examples: deduped),
+    );
+  }
+
+  DictEntry? _entryWithExtras(String key) {
+    final entry = _entry(key);
+    if (entry == null) return null;
+    final extras = _extrasOf(key);
+    final base = (extras == null || extras.isEmpty)
+        ? entry
+        : entry.copyWith(extras: extras);
+    return _withResources(_mergeStoredExamples(base));
   }
 
   /// Attaches the practice-module resources for [entry]'s headword.
@@ -621,6 +745,10 @@ List<DictSense> _parseSenses(String translation) {
   }
   return senses;
 }
+
+List<String> _stringListFromJson(Object? value) => [
+  for (final item in (value as List? ?? const [])) '$item',
+];
 
 List<String> _splitPipe(String raw) {
   if (raw.isEmpty) return const [];
