@@ -129,6 +129,12 @@ class _CardReviewViewState extends State<CardReviewView>
 
   int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
+
+  /// The cards version our own [_answer] is about to publish: [_cards] is
+  /// already updated locally then, so [_onControllerChanged] must not
+  /// answer it with a full reload (queue rebuild + AI re-aggregation)
+  /// right behind the tap.
+  int _ownAnswerCardsVersion = -1;
   String _seenSettings = '';
 
   AppController get _controller => widget.controller;
@@ -242,6 +248,12 @@ class _CardReviewViewState extends State<CardReviewView>
   void _onControllerChanged() {
     if (!mounted) return;
     final c = _controller;
+    if (c.cardsVersion == _ownAnswerCardsVersion &&
+        c.dataVersion == _seenDataVersion) {
+      _seenCardsVersion = c.cardsVersion;
+      _seenSettings = _settingsKey(c.settings);
+      return;
+    }
     if (c.cardsVersion != _seenCardsVersion ||
         c.dataVersion != _seenDataVersion) {
       _seenCardsVersion = c.cardsVersion;
@@ -522,6 +534,7 @@ class _CardReviewViewState extends State<CardReviewView>
       _lastId = card.id;
       _pinnedId = null;
       _replaceCard(card.id, current);
+      _ownAnswerCardsVersion = _controller.cardsVersion + 1;
       _controller.notifyCardsChanged();
       setState(() => _rebuild(advance: true));
     } finally {

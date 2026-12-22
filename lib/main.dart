@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:lingox/app/app.dart';
+import 'package:lingox/app/splash_screen.dart';
 import 'package:lingox/core/crash/crash_data_dir.dart';
 import 'package:lingox/core/crash/crash_reporter.dart';
 import 'package:lingox/core/models/models.dart';
@@ -21,74 +21,10 @@ Future<void> main() async {
       final crash = CrashReporter.instance;
       crash.installErrorHandlers();
       LxBinding.ensureInitialized();
-      await initLocalStorage();
-
-      final opened = openLocalStorage();
-      // Prefer the Rust-backed store (same lingox.db, async writes on the
-      // Rust thread pool) when the native library is present; the Dart
-      // SQLite store stays as the fallback everywhere else.
-      final store = await preferRustStore(opened.store);
-      final repository = LocalFallbackRepository(store: store);
-      final controller = AppController(repository: repository)
-        ..storageWarning = opened.warning;
-      await controller.initialize();
-
-      await crash.configure(
-        enabled: controller.settings.crashReportingEnabled,
-        dataDirectory: crashDataDirectory(),
-        secrets: crashSecretsFromSettings(controller.settings),
-      );
-      var crashSettingsKey = _crashSettingsKey(controller.settings);
-      void applyCrashSettings() {
-        final settings = controller.settings;
-        final key = _crashSettingsKey(settings);
-        if (key == crashSettingsKey) return;
-        crashSettingsKey = key;
-        crash.updateConfig(
-          enabled: settings.crashReportingEnabled,
-          secrets: crashSecretsFromSettings(settings),
-        );
-      }
-
-      controller.addListener(applyCrashSettings);
-      crash.addBreadcrumb('lifecycle', 'app started');
-
-      void applySmoothScroll() => LxSmoothScroll.enabled =
-          controller.settings.smoothScroll &&
-          lxSmoothScrollSupported(defaultTargetPlatform);
-      applySmoothScroll();
-      controller.addListener(applySmoothScroll);
-
-      // Engine and voices last warmed; a change of any of them re-warms the offline voice.
-      var ttsKey = (
-        controller.settings.ttsEngine,
-        controller.settings.ttsKokoroVoice,
-        controller.settings.ttsKittenVoice,
-      );
-      void applyTts() {
-        TtsService.instance.configure(controller.settings);
-        final s = controller.settings;
-        final key = (s.ttsEngine, s.ttsKokoroVoice, s.ttsKittenVoice);
-        if (key == ttsKey) return;
-        ttsKey = key;
-        unawaited(TtsService.instance.warmUp());
-      }
-
-      applyTts();
-      controller.addListener(applyTts);
-      // Loads the offline voice a few seconds after launch, off the startup path.
-      Timer(
-        const Duration(seconds: 3),
-        () => TtsService.instance.warmUp(),
-      );
-
-      // Startup update check: 5 s after launch, silent, at most every 12 h.
-      Timer(
-        const Duration(seconds: 5),
-        () => controller.checkForUpdatesOnStartup(),
-      );
-
-      runApp(LingoXApp(controller: controller));
+      // First frame (splash) goes up immediately; initialization runs
+      // behind it and the gate swaps in the app when it resolves. The
+      // Windows native splash covers the gap before this first frame.
+      runApp(LxSplashGate(init: _initApp(crash)));
     },
     (error, stack) {
       CrashReporter.instance.captureUncaught(
@@ -99,6 +35,74 @@ Future<void> main() async {
       );
     },
   );
+}
+
+Future<AppController> _initApp(CrashReporter crash) async {
+  await initLocalStorage();
+
+  final opened = openLocalStorage();
+  // Prefer the Rust-backed store (same lingox.db, async writes on the
+  // Rust thread pool) when the native library is present; the Dart
+  // SQLite store stays as the fallback everywhere else.
+  final store = await preferRustStore(opened.store);
+  final repository = LocalFallbackRepository(store: store);
+  final controller = AppController(repository: repository)
+    ..storageWarning = opened.warning;
+  await controller.initialize();
+
+  await crash.configure(
+    enabled: controller.settings.crashReportingEnabled,
+    dataDirectory: crashDataDirectory(),
+    secrets: crashSecretsFromSettings(controller.settings),
+  );
+  var crashSettingsKey = _crashSettingsKey(controller.settings);
+  void applyCrashSettings() {
+    final settings = controller.settings;
+    final key = _crashSettingsKey(settings);
+    if (key == crashSettingsKey) return;
+    crashSettingsKey = key;
+    crash.updateConfig(
+      enabled: settings.crashReportingEnabled,
+      secrets: crashSecretsFromSettings(settings),
+    );
+  }
+
+  controller.addListener(applyCrashSettings);
+  crash.addBreadcrumb('lifecycle', 'app started');
+
+  void applySmoothScroll() => LxSmoothScroll.enabled =
+      controller.settings.smoothScroll &&
+      lxSmoothScrollSupported(defaultTargetPlatform);
+  applySmoothScroll();
+  controller.addListener(applySmoothScroll);
+
+  // Engine and voices last warmed; a change of any of them re-warms the offline voice.
+  var ttsKey = (
+    controller.settings.ttsEngine,
+    controller.settings.ttsKokoroVoice,
+    controller.settings.ttsKittenVoice,
+  );
+  void applyTts() {
+    TtsService.instance.configure(controller.settings);
+    final s = controller.settings;
+    final key = (s.ttsEngine, s.ttsKokoroVoice, s.ttsKittenVoice);
+    if (key == ttsKey) return;
+    ttsKey = key;
+    unawaited(TtsService.instance.warmUp());
+  }
+
+  applyTts();
+  controller.addListener(applyTts);
+  // Loads the offline voice a few seconds after launch, off the startup path.
+  Timer(const Duration(seconds: 3), () => TtsService.instance.warmUp());
+
+  // Startup update check: 5 s after launch, silent, at most every 12 h.
+  Timer(
+    const Duration(seconds: 5),
+    () => controller.checkForUpdatesOnStartup(),
+  );
+
+  return controller;
 }
 
 String _crashSettingsKey(AppSettings settings) =>

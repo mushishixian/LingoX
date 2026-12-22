@@ -204,6 +204,63 @@ check_apk_signature() {
   fi
 }
 
+# --- Rust core ---------------------------------------------------------------
+# Release artifacts must carry lingox_core (storage + dictionary): without
+# it the app silently falls back to the Dart SQLite store (see
+# docs/RELEASING.md §10). Build it for every target before Flutter does,
+# then verify it landed in the artifact. The Windows DLL build happens
+# inside run_windows_build's cmd chain (cargo on the Windows host); the
+# runner CMake copies the DLL next to lingox.exe.
+
+find_ndk_dir() {
+  local sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/data/Android}}" d
+  d="$(ls -d "$sdk"/ndk/*/ 2>/dev/null | sort -V | tail -n 1)"
+  [[ -n "$d" ]] && echo "${d%/}"
+}
+
+# WSL Android path: cross-compile arm64 and stage into jniLibs (gitignored
+# build output; flutter build apk packages it as lib/arm64-v8a/).
+build_rust_android() {
+  command -v cargo >/dev/null 2>&1 \
+    || die "cargo not found (needed for the Rust core; install rustup)"
+  rustup target list --installed 2>/dev/null | grep -qx 'aarch64-linux-android' \
+    || die "rust target aarch64-linux-android missing (rustup target add aarch64-linux-android)"
+  local ndk clang_bin clang
+  ndk="$(find_ndk_dir)"
+  clang_bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+  clang="$clang_bin/aarch64-linux-android24-clang"
+  [[ -x "$clang" ]] || die "Android NDK clang not found under ${ANDROID_HOME:-/data/Android}/ndk (need aarch64-linux-android24-clang)"
+  log "building Rust core for Android (aarch64-linux-android)..."
+  # sccache (if installed) shares compiled deps across targets/hosts.
+  local rustc_wrapper=""
+  command -v sccache >/dev/null 2>&1 && rustc_wrapper="sccache"
+  RUSTC_WRAPPER="$rustc_wrapper" \
+  CC_aarch64_linux_android="$clang" \
+  CXX_aarch64_linux_android="${clang}++" \
+  AR_aarch64_linux_android="$clang_bin/llvm-ar" \
+  CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$clang" \
+    cargo build --release --locked --manifest-path "$ROOT/rust/Cargo.toml" --target aarch64-linux-android \
+    >"$DIST/rust-android-build.log" 2>&1 \
+    || { tail -n 40 "$DIST/rust-android-build.log" >&2; die "Rust Android build failed (see dist/rust-android-build.log)"; }
+  mkdir -p "$ROOT/android/app/src/main/jniLibs/arm64-v8a"
+  cp "$ROOT/rust/target/aarch64-linux-android/release/liblingox_core.so" \
+     "$ROOT/android/app/src/main/jniLibs/arm64-v8a/liblingox_core.so"
+}
+
+# Windows-mirror Android path: build on the Windows host (needs the android
+# target + an NDK under its Android SDK there too).
+build_rust_android_windows() {
+  log "building Rust core for Android on the Windows host..."
+  local win_cmd="set PATH=%USERPROFILE%\.cargo\bin;%PATH% && cd /d C:\\Data\\LingoX\\rust && cargo build --release --locked --target aarch64-linux-android && if not exist ..\\android\\app\\src\\main\\jniLibs\\arm64-v8a mkdir ..\\android\\app\\src\\main\\jniLibs\\arm64-v8a && copy /Y target\\aarch64-linux-android\\release\\liblingox_core.so ..\\android\\app\\src\\main\\jniLibs\\arm64-v8a\\liblingox_core.so"
+  cmd.exe /c "$win_cmd" </dev/null >"$DIST/rust-android-build.log" 2>&1 \
+    || { tail -n 40 "$DIST/rust-android-build.log" >&2; die "Rust Android build (Windows host) failed — install the aarch64-linux-android target there (rustup target add aarch64-linux-android) plus an NDK, or build on WSL; see dist/rust-android-build.log"; }
+}
+
+check_rust_lib_in_apk() {
+  python3 -c 'import sys,zipfile; sys.exit(0 if "lib/arm64-v8a/liblingox_core.so" in zipfile.ZipFile(sys.argv[1]).namelist() else 1)' "$1" \
+    || die "APK does not contain lib/arm64-v8a/liblingox_core.so (Rust core missing — the jniLibs staging in build_rust_android must run before flutter build apk)"
+}
+
 # Is lingox.exe running on Windows (e.g. the user's dev app)?
 windows_app_running() {
   tasklist.exe 2>/dev/null | grep -qi 'lingox\.exe'
@@ -547,6 +604,11 @@ fi
 if [[ $SKIP_WINDOWS == 0 ]]; then
   [[ -x "$ISCC_WSL" || -f "$ISCC_WSL" ]] || die "Inno Setup compiler not found: $ISCC_WSL"
   [[ -d "$MIRROR_WSL" ]] || die "Windows mirror not found: $MIRROR_WSL (run tools/dev_windows.sh sync once)"
+  # The Rust core DLL is built by cargo on the Windows host before the
+  # Flutter build (see run_windows_build); without it the shipped app
+  # would silently fall back to the Dart store.
+  cmd.exe /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && where cargo" >/dev/null 2>&1 \
+    || die "cargo not found on the Windows host (install rustup there; the release must ship lingox_core.dll)"
   # Flutter 3.50.x ships ANGLE a8d74ca3, which crashes the Windows app in
   # rx::StateManager11 when the main window and the warm capture-popup engine
   # render together (flutter/flutter#197347). The fixed ANGLE is 41c0f6c4+
@@ -626,7 +688,10 @@ run_windows_build() {
     pub_cmd='call C:\Data\flutter\bin\flutter.bat pub get && '
     WIN_PUB_DONE=1
   fi
-  local win_cmd="set PATH=C:\\Data\\tools;%PATH% && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
+  # Rust first (cargo build in rust/), then Flutter (its CMake copies
+  # lingox_core.dll next to lingox.exe), then verify the DLL is in the
+  # Release output before Inno Setup packages the whole directory.
+  local win_cmd="set PATH=C:\\Data\\tools;%USERPROFILE%\.cargo\bin;%PATH% && cd /d C:\\Data\\LingoX\\rust && cargo build --release --locked && cd /d C:\\Data\\LingoX && ${pub_cmd}call C:\\Data\\flutter\\bin\\flutter.bat build windows --release && if not exist build\\windows\\x64\\runner\\Release\\lingox_core.dll (echo ERROR: lingox_core.dll missing from Release output & exit /b 3) && ${ISCC_WIN} /DAppVersion=${TAG} /DSourceDir=C:\\Data\\LingoX\\build\\windows\\x64\\runner\\Release /DOutputDir=C:\\Data\\LingoX\\build\\installer ${INSTALLER_SCRIPT}"
   log "building Windows release + installer in $MIRROR_WIN (log: dist/win-build.log)"
   local WIN_RC=0
   if [[ "${WIN_MONITOR:-1}" == 1 ]]; then
@@ -642,11 +707,16 @@ run_windows_build() {
     die "Windows build or installer compile failed (see dist/win-build.log)"
   fi
   cp "$MIRROR_WSL/build/installer/$SETUP_NAME" "$DIST/$SETUP_NAME"
+  # The installer packages the whole Release dir; make sure the Rust core
+  # actually made it in (the app falls back to the Dart store without it).
+  [[ -f "$MIRROR_WSL/build/windows/x64/runner/Release/lingox_core.dll" ]] \
+    || die "lingox_core.dll missing from the Windows Release output (Rust build/CMake copy failed?)"
 }
 
 if [[ $SKIP_ANDROID == 0 && $SKIP_WINDOWS == 0 && $HAS_LINUX_ANDROID == 1 ]]; then
   # Sync before starting parallel builds so pubspec/changelog are finalized on mirror.
   sync_windows_mirror
+  build_rust_android
   log "building Android APK (WSL) and Windows installer (host) in parallel (live progress below)"
   "$FLUTTER" build apk --release --target-platform android-arm64 >"$DIST/apk-build.log" 2>&1 &
   APK_PID=$!
@@ -667,10 +737,12 @@ if [[ $SKIP_ANDROID == 0 && $SKIP_WINDOWS == 0 && $HAS_LINUX_ANDROID == 1 ]]; th
   fi
   cp build/app/outputs/flutter-apk/app-release.apk "$DIST/$APK_NAME"
   check_apk_signature "$DIST/$APK_NAME"
+  check_rust_lib_in_apk "$DIST/$APK_NAME"
 else
   if [[ $SKIP_ANDROID == 0 ]]; then
     log "building Android APK (arm64-v8a, log: dist/apk-build.log)"
     if [[ $HAS_LINUX_ANDROID == 1 ]]; then
+      build_rust_android
       APK_RC=0
       run_with_progress "Android APK" "$DIST/apk-build.log" "$FLUTTER" build apk --release --target-platform android-arm64 || APK_RC=$?
       if [[ $APK_RC -ne 0 ]]; then
@@ -690,6 +762,7 @@ else
       if [[ ! -f "/mnt/d/Code/Java/bin/java.exe" && -f "/mnt/d/Code/Java/Library/bin/java.exe" ]]; then
         WIN_ENV_ARGS=(env "WSLENV=${WSLENV:+${WSLENV}:}JAVA_HOME" 'JAVA_HOME=D:\Code\Java\Library')
       fi
+      build_rust_android_windows
       WIN_APK_CMD='set PATH=C:\Data\tools;%PATH% && cd /d C:\Data\LingoX && call C:\Data\flutter\bin\flutter.bat pub get && call C:\Data\flutter\bin\flutter.bat build apk --release --target-platform android-arm64'
       APK_RC=0
       run_with_progress "Android APK" "$DIST/apk-build.log" "${WIN_ENV_ARGS[@]}" cmd.exe /c "$WIN_APK_CMD" </dev/null || APK_RC=$?
@@ -703,6 +776,7 @@ else
       die "No Android SDK found on Linux or Windows"
     fi
     check_apk_signature "$DIST/$APK_NAME"
+    check_rust_lib_in_apk "$DIST/$APK_NAME"
   else
     log "skipping Android (--skip-android)"
   fi

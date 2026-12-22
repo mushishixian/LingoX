@@ -9,6 +9,8 @@ build/
 # Rust
 rust/target/
 **/*.rs.bk
+# Staged by tools/release.sh (cargo android build output), never committed
+android/app/src/main/jniLibs/
 
 # Local SQLite databases
 *.sqlite

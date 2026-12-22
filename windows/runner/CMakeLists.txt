@@ -9,6 +9,7 @@ project(runner LANGUAGES CXX)
 add_executable(${BINARY_NAME} WIN32
   "capture_popup_window.cpp"
   "crash_handler.cpp"
+  "splash_window.cpp"
   "cursor_ocr.cpp"
   "flutter_window.cpp"
   "tts_windows.cpp"
@@ -58,4 +59,10 @@ if(EXISTS "${LINGOX_RUST_LIB}")
   add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "${LINGOX_RUST_LIB}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/lingox_core.dll")
+endif()
+set(LINGOX_SPLASH_PNG "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/brand/lingox_logo.png")
+if(EXISTS "${LINGOX_SPLASH_PNG}")
+  add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${LINGOX_SPLASH_PNG}" "$<TARGET_FILE_DIR:${BINARY_NAME}>/lingox_splash.png")
 endif()

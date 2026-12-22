@@ -6,6 +6,7 @@
 
 #include "crash_handler.h"
 #include "flutter_window.h"
+#include "splash_window.h"
 #include "utils.h"
 
 // Loads the ONNX Runtime that ships next to the exe (used by the offline
@@ -27,6 +28,10 @@ static void PreloadBundledOnnxRuntime() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  // Show the logo before anything else: a double-click must surface it
+  // immediately, while the engine is still starting. The Dart splash
+  // takes over (channel "lingox/splash") once its first frame is up.
+  lingox_splash::Show();
   InstallCrashHandler();
   PreloadBundledOnnxRuntime();
 
@@ -51,6 +56,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 800);
   if (!window.Create(L"lingox", origin, size)) {
+    lingox_splash::Dismiss();
     return EXIT_FAILURE;
   }
   // Re-assert the filter after Flutter engine startup in case the embedder
@@ -64,6 +70,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  lingox_splash::Dismiss();
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

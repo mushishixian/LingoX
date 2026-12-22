@@ -193,8 +193,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
   /// Stored AI info (AI完善 + AI助记） by normalized word, loaded with the
   /// page and kept in sync with the repository after each generation.
   Map<String, AiWordInfo> _aiInfoByWord = {};
-  int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
+  int _seenAiVersion = -1;
   String _seenSettings = '';
 
   /// `updatedAt` of the stored session snapshot this page's round matches; a
@@ -369,8 +369,8 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     super.initState();
     _spellCtrl.addListener(_onSpellChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    _seenCardsVersion = widget.controller.cardsVersion;
     _seenDataVersion = widget.controller.dataVersion;
+    _seenAiVersion = widget.controller.repository.aiInfoVersion;
     _seenSettings = jsonEncode(widget.controller.settings.toJson());
     widget.controller.addListener(_onControllerChanged);
     unawaited(_load());
@@ -404,13 +404,17 @@ class _MaiMemoWordsPageState extends State<MaiMemoWordsPage> {
     final c = widget.controller;
     final settingsKey = jsonEncode(c.settings.toJson());
     final dataChanged = c.dataVersion != _seenDataVersion;
-    final cardsChanged = c.cardsVersion != _seenCardsVersion || dataChanged;
+    // AI info refreshes only when it actually changed: a rating bumps the
+    // cards version (via notifyCardsChanged) but not the AI version, and
+    // re-aggregating ~1500 records + rebuilding right after every tap is
+    // exactly the hitch users feel on the answer path.
+    final aiChanged = c.repository.aiInfoVersion != _seenAiVersion;
     final settingsChanged = settingsKey != _seenSettings;
-    if (!cardsChanged && !settingsChanged) return;
-    _seenCardsVersion = c.cardsVersion;
+    if (!dataChanged && !aiChanged && !settingsChanged) return;
     _seenDataVersion = c.dataVersion;
+    _seenAiVersion = c.repository.aiInfoVersion;
     _seenSettings = settingsKey;
-    if (cardsChanged) unawaited(_refreshAiInfo());
+    if (aiChanged || dataChanged) unawaited(_refreshAiInfo());
     if (dataChanged) unawaited(_applySyncedSession());
     if (settingsChanged) setState(() {});
   }

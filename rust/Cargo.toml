@@ -17,3 +17,11 @@ uuid = { version = "1", features = ["v4"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+# opt-level 2 over the default 3: noticeably faster cold builds (this
+# crate is rebuilt on two hosts and three targets per release) with no
+# meaningful runtime difference for SQLite/JSON/binary-search work.
+# strip keeps the shipped .dll/.so free of debug symbols.
+[profile.release]
+opt-level = 2
+strip = true

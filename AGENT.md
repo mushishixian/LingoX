@@ -43,6 +43,7 @@
   - 操作弹层统一走 `showLxSheet`（手机底部 sheet、桌面对话框），不要直接用 `showFDialog`、`showMenu` 等只适配桌面的 API。
   - 手机端触屏目标 >= 40px，文字不小于 12px；主操作放在页面头部下方一排，次要操作收进 header 图标或 sheet。
   - 改完必须同时检查手机预览（`tools/dev_windows.sh` 的窗口或 `flutter run -d web-server`）下能否操作，不能只看桌面。
+  - **铁则：性能敏感的功能必须走 Rust，不要在 Dart 主线程同步硬跑。** 项目有 Rust 底层（`rust/` crate `lingox_core` + flutter_rust_bridge 2.13.0，绑定在 `lib/src/rust/`）：存储（快照序列化/比对/SQLite 写，`api/storage.rs`）与词典查询（`api/dict.rs`）已在 Rust 线程池异步执行。新增/修改功能时，凡涉及大量数据序列化、批量处理、O(n) 遍历全库、解析大体积资产（词典/TSV/JSON）、SQLite 读写等性能敏感路径，一律先放 Rust async API，不要在 Dart UI isolate 同步实现（`await` 不是后台线程，同步 CPU 活在 Dart 里照样堵帧）。例外：O(1) 小活、widget 构建/渲染（永远在 Dart）、平台胶水代码。Dart 侧只保留无原生库时的回退路径（测试/Web），不得让回退成为热点路径的实现。改了 Rust API 必须重新生成绑定并重编各平台原生库（哈希不一致会静默回退 Dart，构建/分发细节见 `docs/RELEASING.md` §10）。
 - **Responsive Shell** (`lib/app/app.dart`, `lib/app/responsive_shell.dart`):
   - Breakpoint `768.0` (or phone preview): `< 768` = touch theme (`buildLingoTheme(..., touch: true)`) + floating labelled bottom nav, no global header; `>= 768` = desktop theme + 240px sidebar.
 - **UI Design System** (`lib/core/ui/tokens.dart`, `lib/core/ui/components.dart`):

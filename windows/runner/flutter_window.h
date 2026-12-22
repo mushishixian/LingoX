@@ -93,6 +93,11 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
 
+  // Channel for the native launch splash ("lingox/splash"): Dart signals
+  // 'ready' after its first frame so the native splash can hand over.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      splash_channel_;
+
   // Channel for global hotkeys, selection capture and popup control.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       capture_channel_;

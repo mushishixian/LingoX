@@ -44,7 +44,7 @@ do_sync() {
 # build, so stopping at every start is cheap.
 build_rust_windows() {
   log "building rust core (cargo build --release)..."
-  if cmd.exe /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && cd /d ${DST_WIN}\\rust && cargo build --release" >"$LOG.rust" 2>&1; then
+  if cmd.exe /c "set PATH=%USERPROFILE%\.cargo\bin;%PATH% && cd /d ${DST_WIN}\\rust && cargo build --release --locked" >"$LOG.rust" 2>&1; then
     log "rust core built"
   else
     log "WARNING: rust build failed (see $LOG.rust); app will use the Dart store"

@@ -20,6 +20,15 @@ final _frontWhitespace = RegExp(r'\s+');
 String studyCardFrontKey(String front) =>
     front.trim().replaceAll(_frontWhitespace, ' ').toLowerCase();
 
+/// Per-instance cache of [studyCardFrontKey]: cards are immutable (every
+/// edit replaces the instance), so a card's key never changes. Answering
+/// looks cards up by front on the tap path; without this each lookup
+/// re-ran trim/regex/lowercase over the whole library.
+final Expando<String> _frontKeyCache = Expando<String>();
+
+String _cardFrontKey(StudyCard card) =>
+    _frontKeyCache[card] ??= studyCardFrontKey(card.front);
+
 /// Thrown by [LingoRepository.addStudyCard] when a card with the same front
 /// already exists.
 class DuplicateStudyCardException implements Exception {
@@ -39,6 +48,11 @@ abstract class LingoRepository {
   /// stores are already durable; async stores (Rust) resolve when their
   /// write queue drains. Called when the app backgrounds/exits.
   Future<void> flushSaves();
+
+  /// Bumped whenever stored AI word info changes, so listeners can skip
+  /// re-aggregating every record after unrelated card changes (e.g. a
+  /// review rating, which does not touch AI info).
+  int get aiInfoVersion;
 
   // Chat
   Future<ChatSession> createChatSession(
@@ -315,6 +329,11 @@ class LocalFallbackRepository implements LingoRepository {
   final Map<String, AiWordInfo> _aiEnrich = {};
   final Map<String, AiWordInfo> _aiMnemonic = {};
   final Map<String, AiWordInfo> _aiSupplement = {};
+
+  int _aiInfoVersion = 0;
+
+  @override
+  int get aiInfoVersion => _aiInfoVersion;
   final List<MaiMemoSessionSnapshot> _maimemoSessions = [];
   final Set<int> _reviewedTodayIds = {};
   final List<int> _ankiDeletions = [];
@@ -1263,6 +1282,7 @@ class LocalFallbackRepository implements LingoRepository {
       final had = _aiEnrich.remove(key) != null;
       _entityUpdatedAt.remove(comp);
       if (had) _tombstones[comp] = ts;
+      _aiInfoVersion++;
       return;
     }
     _aiEnrich[key] = AiWordInfo(
@@ -1273,6 +1293,7 @@ class LocalFallbackRepository implements LingoRepository {
     );
     _entityUpdatedAt[comp] = ts;
     _tombstones.remove(comp);
+    _aiInfoVersion++;
   }
 
   void _storeAiMnemonic(
@@ -1291,6 +1312,7 @@ class LocalFallbackRepository implements LingoRepository {
       final had = _aiMnemonic.remove(key) != null;
       _entityUpdatedAt.remove(comp);
       if (had) _tombstones[comp] = ts;
+      _aiInfoVersion++;
       return;
     }
     _aiMnemonic[key] = AiWordInfo(
@@ -1302,6 +1324,7 @@ class LocalFallbackRepository implements LingoRepository {
     );
     _entityUpdatedAt[comp] = ts;
     _tombstones.remove(comp);
+    _aiInfoVersion++;
   }
 
   void _storeAiSupplement(String key, List<String> supplements, String ts) {
@@ -1314,6 +1337,7 @@ class LocalFallbackRepository implements LingoRepository {
       final had = _aiSupplement.remove(key) != null;
       _entityUpdatedAt.remove(comp);
       if (had) _tombstones[comp] = ts;
+      _aiInfoVersion++;
       return;
     }
     _aiSupplement[key] = AiWordInfo(
@@ -1323,6 +1347,7 @@ class LocalFallbackRepository implements LingoRepository {
     );
     _entityUpdatedAt[comp] = ts;
     _tombstones.remove(comp);
+    _aiInfoVersion++;
   }
 
   @override
@@ -1505,6 +1530,7 @@ class LocalFallbackRepository implements LingoRepository {
       _entityUpdatedAt.remove(comp);
       _tombstones[comp] = now;
     }
+    _aiInfoVersion++;
     _saveAll();
     _notifyMutation();
   }
@@ -1750,7 +1776,7 @@ class LocalFallbackRepository implements LingoRepository {
     final key = studyCardFrontKey(front);
     if (key.isEmpty) return null;
     for (final c in _cards) {
-      if (studyCardFrontKey(c.front) == key) return c;
+      if (_cardFrontKey(c) == key) return c;
     }
     return null;
   }

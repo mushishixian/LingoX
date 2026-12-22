@@ -70,8 +70,8 @@ tail -12 /tmp/release.log      # the "release summary" block must be there
 - What the script does, in order:
   1. Preflight: keys, ISCC, SSH, and a check that the version is newer than the one in `pubspec.yaml`.
   2. Bump `pubspec.yaml` (CRLF kept) and add the release to `docs/changelog.json` via `tools/update_changelog.py`.
-  3. Build the release APK.
-  4. rsync to the `C:\Data\LingoX` mirror, run the Windows release build, and build the Inno Setup installer.
+  3. Build the Rust core for Android (`aarch64-linux-android`, staged into `android/app/src/main/jniLibs/arm64-v8a/`), then build the release APK and verify the APK actually contains `lib/arm64-v8a/liblingox_core.so`.
+  4. rsync to the `C:\Data\LingoX` mirror, build the Rust core DLL there (`cargo build --release`), run the Windows release build (its CMake copies `lingox_core.dll` next to `lingox.exe`; the script verifies it is present), and build the Inno Setup installer.
   5. Write `latest.json` (sha256, size, notes, `published`), sign it and verify its own signature.
   6. Upload the installers, then `.sig`, `changelog.json`, and `latest.json` last. The `.json` files go up under a temp name and are then moved, so clients never see a half-published release.
   7. Upload the download page.
@@ -169,6 +169,7 @@ All keys live in `~/.lingox-keys/` on the WSL developer machine (mode 700/600). 
   - `C:\Data\tools\InnoSetup6\ISCC.exe` — installer compiler.
   - `C:\Data\tools\nuget.exe` — required on `PATH` when building Windows at all (the `flutter_tts` plugin fetches CppWinRT through NuGet). `tools/dev_windows.sh` and `tools/release.sh` add `C:\Data\tools` to `PATH`.
 - **Windows Flutter SDK**: `C:\Data\flutter` must carry the fixed ANGLE (`41c0f6c4+`; currently Flutter beta 3.52.x / main). Flutter 3.50.x ships ANGLE `a8d74ca3`, which crashes the Windows app in `rx::StateManager11` with the two-engine capture popup (`flutter/flutter#197347`); `tools/release.sh` refuses that pin in preflight. See AGENT.md §2.
+- **Rust core**: the release must ship `lingox_core.dll` next to `lingox.exe` (storage + dictionary run on the Rust thread pool; without the DLL the app silently falls back to the Dart SQLite store). `tools/release.sh` builds it with cargo on the Windows host before the Flutter build, the runner CMake copies it into the Release output, and the script verifies it is there before packaging. See §10.
 - The release build reuses the mirror `C:\Data\LingoX` and its `build\windows\x64` tree; the running dev app (`tools/dev_windows.sh`) normally doesn't block it. If the build fails with a locked file, stop the dev app (`tools/dev_windows.sh stop`) and retry.
 - Installer UI is English only (the installed Inno Setup has no ChineseSimplified `.isl`); silent updates show only a progress window.
 
@@ -207,7 +208,9 @@ Settings `autoCheckUpdates` and `lastUpdateCheck` are device-local (not synced).
 | `release.sh`: "version X is not newer than the pubspec version Y" | Pick a higher version. If Y is a release that was never published, an earlier run failed after bumping `pubspec.yaml`: check `git diff pubspec.yaml` and the server's `latest.json` before choosing. |
 | Full test run fails only in `update_changelog_test` / `update_history_test` | They read the real `docs/changelog.json`. Keep them independent of which release is newest. |
 | Windows: the app crashes the first time an offline voice speaks | Windows' own, older `System32\onnxruntime.dll` got into the process. `PreloadBundledOnnxRuntime` in `windows/runner/main.cpp` loads the bundled copy first: keep it, and keep `onnxruntime.dll` + `sherpa-onnx-c-api.dll` next to `lingox.exe` in the installer. To check, run `(Get-Process lingox).Modules \| ? ModuleName -like 'onnx*'` in PowerShell: it must show the app folder and version 1.28+. |
-| APK much bigger than expected | Universal APKs ship native libraries (`sherpa-onnx` and ONNX Runtime, ~20–32 MB per ABI) for every Android ABI. `tools/release.sh` passes `--target-platform android-arm64` by default to keep only 64-bit ARM. |
+| APK much bigger than expected | Universal APKs ship native libraries (`sherpa-onnx` and ONNX Runtime, ~20–32 MB per ABI) for every Android ABI. `tools/release.sh` passes `--target-platform android-arm64` by default to keep only 64-bit ARM. (`liblingox_core.so`, the Rust core, adds ~4 MB.) |
+| App runs but answers feel slow again / no `[storage] using rust store` in the log | The Rust core library is missing or stale (content-hash mismatch after a Rust API change without regenerating bindings + rebuilding the DLL). The app falls back to the Dart store by design. Rebuild per §10 and check the log line. |
+| release.sh dies: "lingox_core.dll missing" / "APK does not contain lib/arm64-v8a/liblingox_core.so" | The Rust build or its staging failed silently upstream. Fix the cargo build first (see §10), then re-run; the script refuses to publish an artifact without the Rust core. |
 
 ## 9. Offline voice models (`/lingox/tts/`)
 
@@ -233,3 +236,78 @@ To add or change a model:
    curl -sI https://pb.mushishixian.space/lingox/tts/<new>.zip          # 200, Accept-Ranges: bytes
    ```
 3. Commit the manifest and release the app as usual. Keep the old zips on the server until no supported build references them.
+
+## 10. Rust core (`lingox_core`: storage + dictionary)
+
+The app loads the Rust core at startup (`RustLocalStore` for the `lingox.db` writes, `dict_init`/`dict_lookup` for dictionary lookups) and runs that work on the Rust thread pool. **If the native library is missing or stale, the app silently falls back to the Dart SQLite store / Dart dictionary indexes** (look for `[storage] using rust store` in the log; its absence on Windows/Android means the library did not load). A release without the library is a correctness-preserving but slower app — which is why `tools/release.sh` builds it for every artifact and verifies it is inside before publishing.
+
+What ships where:
+
+| Platform | Library | Built by | Lands via |
+|---|---|---|---|
+| Windows | `rust/target/release/lingox_core.dll` | cargo on the Windows host (part of the release cmd chain; `tools/dev_windows.sh start` does the same for dev) | runner CMake post-build copy next to `lingox.exe`; Inno Setup packages the whole Release dir |
+| Android (arm64) | `rust/target/aarch64-linux-android/release/liblingox_core.so` | cargo in WSL with the NDK clang (below); the Windows-mirror APK path builds on the Windows host | staged to `android/app/src/main/jniLibs/arm64-v8a/` (gitignored) before `flutter build apk`; AGP packages it as `lib/arm64-v8a/liblingox_core.so` |
+| Linux desktop | `rust/target/release/liblingox_core.so` | `cargo build --release` in WSL | runner CMake post-build copy (same pattern as Windows) |
+| Web / iOS / macOS | — | — | Dart store fallback (no Rust build wired yet) |
+
+Prerequisites (one-time, per machine):
+
+- Windows host: rustup (`%USERPROFILE%\.cargo\bin\cargo.exe`) with its MSVC toolchain; `release.sh` preflight refuses to run without it.
+- WSL: `cargo` + `rustup target add aarch64-linux-android`, and an NDK under `$ANDROID_HOME/ndk/` (the script uses the newest installed NDK and its `aarch64-linux-android24-clang`).
+- The `libsqlite3` C library is bundled into the Rust build (`rusqlite/bundled`), so no system SQLite is needed.
+
+### Machines and toolchains
+
+Every machine that builds a release needs **its own** Rust toolchain — WSL and the Windows host on the same PC are independent installs with independent caches, and a second developer machine starts from zero. What each one needs:
+
+| Machine | Needs | Builds |
+|---|---|---|
+| This WSL (primary release machine) | rustup (Linux), targets `x86_64-unknown-linux-gnu` + `aarch64-linux-android`, an NDK under `$ANDROID_HOME/ndk` (currently `/data/Android`), `flutter_rust_bridge_codegen` 2.13.0, sccache optional | Android APK `.so`, Linux desktop `.so` |
+| Windows host (same PC, separate toolchain) | rustup at `%USERPROFILE%\.cargo\bin` + the MSVC toolchain Flutter already requires; host target `x86_64-pc-windows-msvc` (default). The `aarch64-linux-android` target + a Windows NDK are only needed for the mirror-APK fallback path | Windows `lingox_core.dll` (release and dev) |
+| Any other machine | rustup + the targets for the artifacts it builds (above) + codegen 2.13.0 (+ NDK for Android builds) | whichever it builds |
+
+Check a machine with:
+
+```bash
+rustc --version && cargo --version
+rustup target list --installed
+flutter_rust_bridge_codegen --version   # WSL; on Windows: %USERPROFILE%\.cargo\bin\flutter_rust_bridge_codegen.exe --version
+```
+
+Version pinning: `flutter_rust_bridge` must agree in `rust/Cargo.toml` (`=2.13.0`), `pubspec.yaml` (`^2.13.0`) and the codegen binary (2.13.0). A stale DLL (Rust API changed, library not rebuilt) fails the generated content-hash check and the app falls back to Dart — look for `[storage] rust store unavailable` in the log.
+
+Build time: a **cold** build per (machine, target) takes roughly a minute (dependencies plus the bundled SQLite C compile); rebuilding after touching only this crate is seconds. Keep `rust/target/` (and the mirror's) between releases — never `cargo clean` in the release flow. The release profile uses `opt-level = 2` + `strip = true` to trim cold builds (`rust/Cargo.toml`), release builds pass `--locked` (no index updates), and `build_rust_android` uses `sccache` automatically when installed. Expect the first release from a fresh machine to be slower than the ~10 minutes quoted in §2; steady-state releases barely notice the Rust step.
+
+Missing pieces fail loud, never silent: no cargo on the Windows host → preflight dies; no Android target/NDK in WSL → `build_rust_android` dies before Flutter runs; a missing library in a shipped artifact → the script's post-build checks die (§8). At runtime a missing/stale library only degrades to the Dart store — never data loss, since both read the same `lingox.db`.
+
+Manual Android build (what `build_rust_android` in `tools/release.sh` runs):
+
+```bash
+NDK=/data/Android/ndk/<version>   # newest under $ANDROID_HOME/ndk
+BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
+CC_aarch64_linux_android=$BIN/aarch64-linux-android24-clang \
+CXX_aarch64_linux_android=$BIN/aarch64-linux-android24-clang++ \
+AR_aarch64_linux_android=$BIN/llvm-ar \
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$BIN/aarch64-linux-android24-clang \
+  cargo build --release --manifest-path rust/Cargo.toml --target aarch64-linux-android
+mkdir -p android/app/src/main/jniLibs/arm64-v8a
+cp rust/target/aarch64-linux-android/release/liblingox_core.so android/app/src/main/jniLibs/arm64-v8a/
+```
+
+After changing any Rust API (`rust/src/api/*.rs`):
+
+1. Regenerate the bindings (codegen version must match the `flutter_rust_bridge =2.13.0` pin in `rust/Cargo.toml` and `pubspec.yaml`):
+   ```bash
+   cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked   # one-time
+   PATH=/usr/local/flutter/bin:$PATH flutter_rust_bridge_codegen generate
+   ```
+   (Put WSL's Flutter first on `PATH`; the Windows `flutter.bat` otherwise breaks codegen's toolchain probe.)
+2. Rebuild the native libraries and run the tests:
+   ```bash
+   cargo build --release --manifest-path rust/Cargo.toml
+   cargo test --manifest-path rust/Cargo.toml
+   flutter test test/rust_store_test.dart   # skipped when the .so is absent
+   ```
+3. Commit the regenerated `lib/src/rust/**` + `rust/src/frb_generated.rs` with the Rust change. Skipping the rebuild leaves a content-hash mismatch: the app then falls back to Dart, and the release script's artifact checks fail.
+
+For dev, `tools/dev_windows.sh start` rebuilds the DLL on the Windows host before launching; a hot restart (`R`) or hot reload (`r`) does **not** reload changed Rust code — restart with `start` after Rust changes.
