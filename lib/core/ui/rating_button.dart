@@ -37,6 +37,7 @@ class LxRatingButton extends StatelessWidget {
     };
     return LxPressable(
       onTap: onPress,
+      scaleOnPress: false,
       builder: (context, pressed, hovered) => AnimatedContainer(
         duration: const Duration(milliseconds: 100),
         curve: Curves.easeOut,

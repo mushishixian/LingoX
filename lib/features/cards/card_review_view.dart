@@ -515,7 +515,6 @@ class _CardReviewViewState extends State<CardReviewView>
   void _reveal({ReviewInput source = ReviewInput.key}) {
     final card = _current;
     if (card == null || _revealed) return;
-    if (source != ReviewInput.auto) _fx.play(AnswerFxKind.reveal);
     if (source == ReviewInput.tap) {
       unawaited(Haptics.reveal(enabled: _controller.settings.reviewHaptics));
     }
@@ -586,13 +585,6 @@ class _CardReviewViewState extends State<CardReviewView>
     return 'rl_${now.microsecondsSinceEpoch}_$hex';
   }
 
-  static AnswerFxKind _fxKindFor(CardRating rating) => switch (rating) {
-    CardRating.again => AnswerFxKind.again,
-    CardRating.hard => AnswerFxKind.hard,
-    CardRating.good => AnswerFxKind.good,
-    CardRating.easy => AnswerFxKind.easy,
-  };
-
   Future<void> _answer(
     CardRating rating, {
     ReviewInput source = ReviewInput.key,
@@ -600,7 +592,6 @@ class _CardReviewViewState extends State<CardReviewView>
     final card = _current;
     if (card == null || !_revealed || _busy) return;
     _busy = true;
-    if (source != ReviewInput.auto) _fx.play(_fxKindFor(rating));
     if (source == ReviewInput.tap) {
       unawaited(
         Haptics.answer(rating, enabled: _controller.settings.reviewHaptics),
@@ -2253,7 +2244,7 @@ class _CardReviewViewState extends State<CardReviewView>
                     ),
                   if (aiSection != null) ...[
                     const SizedBox(height: LxSpace.md),
-                    aiSection,
+                    _detailFadeIn(aiSection),
                   ],
                 ],
         if (showAction) ...[
@@ -2305,6 +2296,24 @@ class _CardReviewViewState extends State<CardReviewView>
   /// 墨墨单词 (dictionary blocks merged with AI blocks in the saved
   /// `wordDetailOrder`, including AI 补充解释). Custom card backs that the
   /// dictionary/AI record does not already cover stay visible above it.
+  /// Fades a detail block in as it enters after the reveal. The child
+  /// subtree is passed through [TweenAnimationBuilder.child], so the
+  /// fade ticks only rebuild this thin wrapper, not the block itself.
+  Widget _detailFadeIn(Widget child) {
+    final reduce =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: reduce
+          ? Duration.zero
+          : const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+      builder: (context, value, child) =>
+          Opacity(opacity: value, child: child),
+      child: child,
+    );
+  }
+
   Widget _buildWordDetail(BuildContext context, StudyCard card, String term) {
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
@@ -2340,7 +2349,7 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     if (_showDetailBlocks && lookup != null) {
       children.add(
-        DictEntryView(
+        _detailFadeIn(DictEntryView(
           lookup,
           aiInfo: info,
           aiBusyKinds: _aiBusyKindsFor(term),
@@ -2353,7 +2362,7 @@ class _CardReviewViewState extends State<CardReviewView>
           onEditSupplement: (i, t) => _editSupplement(card, term, i, t),
           onAddWord: _addWordFromReview,
           inCards: _wordInCards,
-        ),
+        )),
       );
     } else if (_showDetailBlocks) {
       if (back.trim().isEmpty) {
@@ -2369,7 +2378,7 @@ class _CardReviewViewState extends State<CardReviewView>
           children.add(const SizedBox(height: LxSpace.md));
         }
         children.add(
-          AiWordInfoSections(
+          _detailFadeIn(AiWordInfoSections(
             info: info,
             order: settings.wordDetailOrder,
             hiddenBlocks: settings.wordDetailHiddenBlocks,
@@ -2378,7 +2387,7 @@ class _CardReviewViewState extends State<CardReviewView>
             onEditSupplement: (i, t) => _editSupplement(card, term, i, t),
             onAddWord: _addWordFromReview,
             inCards: _wordInCards,
-          ),
+          )),
         );
       }
     }

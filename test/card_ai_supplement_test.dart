@@ -520,6 +520,8 @@ void main() {
 
         await tester.tap(find.textContaining('显示答案'));
         await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
 
         await tester.tap(find.byIcon(FIcons.sparkles));
         await tester.pumpAndSettle();
@@ -578,6 +580,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         await tester.tap(find.textContaining('显示答案'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 600));
         await tester.pumpAndSettle();
         await tester.tap(find.byIcon(FIcons.sparkles));
         await tester.pumpAndSettle();
@@ -676,6 +680,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('显示答案'));
       await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
 
       expect(find.text('AI 补充解释'), findsNothing);
       expect(find.textContaining('隐藏的补充内容'), findsNothing);
@@ -723,6 +729,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('显示答案'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 600));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('旧补充'), findsOneWidget);
@@ -778,6 +786,8 @@ void main() {
         await tester.pumpAndSettle();
 
         await tester.tap(find.textContaining('显示答案'));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(milliseconds: 600));
         await tester.pumpAndSettle();
 
         await tester.tap(find.byIcon(FIcons.sparkles));

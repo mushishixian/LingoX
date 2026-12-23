@@ -347,9 +347,18 @@ class _LxCardState extends State<LxCard> {
 /// reduced motion there is no scale, but the colours still change. A
 /// null [onTap] never presses or hovers.
 class LxPressable extends StatefulWidget {
-  const LxPressable({super.key, required this.onTap, required this.builder});
+  const LxPressable({
+    super.key,
+    required this.onTap,
+    required this.builder,
+    this.scaleOnPress = true,
+  });
 
   final VoidCallback? onTap;
+
+  /// Whether a press scales the child down. Rating buttons opt out:
+  /// their pressed feedback is colour only.
+  final bool scaleOnPress;
   final Widget Function(BuildContext context, bool pressed, bool hovered)
   builder;
 
@@ -389,7 +398,7 @@ class _LxPressableState extends State<LxPressable> {
         onTapUp: enabled ? (_) => _setPressed(false) : null,
         onTapCancel: enabled ? () => _setPressed(false) : null,
         child: AnimatedScale(
-          scale: _pressed && !reduceMotion ? 0.93 : 1,
+          scale: _pressed && widget.scaleOnPress && !reduceMotion ? 0.93 : 1,
           duration: reduceMotion
               ? Duration.zero
               : const Duration(milliseconds: 80),

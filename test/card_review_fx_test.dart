@@ -20,7 +20,6 @@ const _desktop = Size(1280, 800);
 
 final _particles = find.byKey(const ValueKey('answer-fx-particles'));
 final _layer = find.byKey(const ValueKey('answer-fx-layer'));
-final _ghost = find.byKey(const ValueKey('answer-fx-ghost'));
 
 Future<AppController> _controllerWith(List<Map<String, String?>> cards) async {
   final repo = LocalFallbackRepository.inMemory();
@@ -43,7 +42,6 @@ Future<void> _pump(
   WidgetTester tester,
   AppController controller, {
   Size size = _desktop,
-  bool disableAnimations = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -68,10 +66,7 @@ Future<void> _pump(
           initialEntries: [
             OverlayEntry(
               builder: (_) => MediaQuery(
-                data: MediaQueryData(
-                  size: size,
-                  disableAnimations: disableAnimations,
-                ),
+                data: MediaQueryData(size: size),
                 child: FTheme(
                   data: buildLingoTheme(
                     controller.settings,
@@ -98,6 +93,8 @@ Future<void> _pump(
 Future<void> _reveal(WidgetTester tester) async {
   await tester.tap(find.textContaining('显示答案'));
   await tester.pumpAndSettle();
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -112,7 +109,7 @@ void main() {
     Haptics.onPlay = null;
   });
 
-  testWidgets('phone easy answer: particle burst, haptic, next card at once', (
+  testWidgets('phone easy answer: haptic only, no effect, next card at once', (
     tester,
   ) async {
     final controller = await _controllerWith([
@@ -125,9 +122,9 @@ void main() {
 
     await tester.tap(find.text('简单'));
     await tester.pump();
-    expect(_particles, findsOneWidget);
+    expect(_particles, findsNothing);
+    expect(_layer, findsNothing);
     expect(plays, ['happy']);
-    // The card moves on without waiting for the effect.
     expect(find.text('secondfront'), findsOneWidget);
     expect(find.text('firstfront'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -138,7 +135,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('phone hard answer nudges the ghost sideways mid-effect', (
+  testWidgets('phone hard answer: haptic only, no effect layer', (
     tester,
   ) async {
     final controller = await _controllerWith([
@@ -150,37 +147,12 @@ void main() {
     plays.clear();
 
     await tester.tap(find.text('困难'));
-    // The first frame starts the timeline; the next one advances 100 ms.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(_layer, findsOneWidget);
-    final transform = tester.widget<Transform>(_ghost);
-    final dx = transform.transform.getTranslation().x;
-    expect(dx.abs(), greaterThan(0.5));
-    expect(plays, hasLength(1));
-    expect(tester.takeException(), isNull);
-
-    await tester.pumpAndSettle();
     expect(_layer, findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('reduced motion: no particle layer, colour flash only', (
-    tester,
-  ) async {
-    final controller = await _controllerWith([
-      {'front': 'firstfront', 'back': 'firstback'},
-      {'front': 'secondfront', 'back': 'secondback'},
-    ]);
-    await _pump(tester, controller, size: _phone, disableAnimations: true);
-    await _reveal(tester);
-
-    await tester.tap(find.text('简单'));
-    await tester.pump(const Duration(milliseconds: 100));
     expect(_particles, findsNothing);
-    expect(_layer, findsOneWidget);
-    final transform = tester.widget<Transform>(_ghost);
-    expect(transform.transform.getTranslation().x, 0);
+    expect(plays, hasLength(1));
+    expect(find.text('secondfront'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpAndSettle();
@@ -238,7 +210,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('desktop keyboard answer plays the effect but no haptics', (
+  testWidgets('desktop keyboard answer: no effect, no haptics', (
     tester,
   ) async {
     final controller = await _controllerWith([
@@ -253,7 +225,8 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
     await tester.pump();
-    expect(_particles, findsOneWidget);
+    expect(_particles, findsNothing);
+    expect(_layer, findsNothing);
     expect(plays, isEmpty);
     expect(tester.takeException(), isNull);
 

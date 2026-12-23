@@ -190,6 +190,10 @@ Finder _revealButton() => find.textContaining('显示答案');
 Future<void> _reveal(WidgetTester tester) async {
   await tester.tap(_revealButton());
   await tester.pumpAndSettle();
+  // Detail blocks enter after the reveal pause; pump past it, then settle
+  // through their fade-in.
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _rate(WidgetTester tester, String label) async {
