@@ -114,6 +114,16 @@ class _CardReviewViewState extends State<CardReviewView>
   List<StudyCard> _cards = const [];
   bool _loaded = false;
   bool _busy = false;
+
+  /// Dictionary/AI detail blocks (the heavy part of the back) enter the
+  /// tree when the reveal effect finishes, so their first layout does
+  /// not stall the reveal animation's opening frames. The card back
+  /// text itself shows immediately. Reset on every (re)shown card.
+  bool _detailReady = false;
+  Timer? _detailTimer;
+
+  bool get _showDetailBlocks => _preview || _detailReady;
+
   ReviewQueue? _queue;
   StudyCard? _current;
   bool _revealed = false;
@@ -234,6 +244,7 @@ class _CardReviewViewState extends State<CardReviewView>
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _controller.removeListener(_onControllerChanged);
     _dueTimer?.cancel();
+    _detailTimer?.cancel();
     _ticker?.cancel();
     _tick.dispose();
     _fx.dispose();
@@ -444,6 +455,9 @@ class _CardReviewViewState extends State<CardReviewView>
 
   void _setCurrent(StudyCard? card, DateTime now, {bool force = false}) {
     if (force || card?.id != _current?.id) {
+      _detailReady = false;
+      _detailTimer?.cancel();
+      _detailTimer = null;
       _revealed = false;
       _typedText = null;
       _typeCtrl.clear();
@@ -506,6 +520,7 @@ class _CardReviewViewState extends State<CardReviewView>
       unawaited(Haptics.reveal(enabled: _controller.settings.reviewHaptics));
     }
     _typeFocusPending = false;
+    _detailReady = source == ReviewInput.auto;
     setState(() {
       _typedText =
           _typingEnabled(card, _settings) && _typeCtrl.text.trim().isNotEmpty
@@ -515,6 +530,18 @@ class _CardReviewViewState extends State<CardReviewView>
     });
     _autoMs = 0;
     _syncTicker();
+    if (source != ReviewInput.auto) {
+      _detailTimer?.cancel();
+      final revealCardId = card.id;
+      _detailTimer = Timer(
+        Duration(milliseconds: _fx.durationMsOf(AnswerFxKind.reveal)),
+        () {
+          if (mounted && _revealed && _current?.id == revealCardId) {
+            setState(() => _detailReady = true);
+          }
+        },
+      );
+    }
     _keyFocus.requestFocus();
     if (_controller.settings.ttsAutoPlayReview && _autoPlayable(card)) {
       _speakSide(card, revealed: true);
@@ -2016,7 +2043,7 @@ class _CardReviewViewState extends State<CardReviewView>
     final info = term == null ? null : _displayAiInfoFor(term);
     final key = StringBuffer()
       ..write(identityHashCode(card))
-      ..write('|$_revealed|$_typedText|$compact')
+      ..write('|$_revealed|$_typedText|$_detailReady|$compact')
       ..write('|${_settingsKey(_settings)}')
       ..write('|${identityHashCode(_dict)}')
       ..write('|${identityHashCode(lookup)}|${identityHashCode(info)}')
@@ -2054,7 +2081,7 @@ class _CardReviewViewState extends State<CardReviewView>
     // Pure word cards use the 墨墨单词 card layout: word + speaker on top,
     // then pills/actions, examples, and the shared structured word detail
     // (DictEntryView, which includes the AI 补充解释 block) on the back.
-    final aiSection = !isWordCard && _revealed
+    final aiSection = !isWordCard && _revealed && _showDetailBlocks
         ? _buildCardAiSection(context, card, compact: compact)
         : null;
     // Preview only: a word card's marked examples sit under its front as
@@ -2285,7 +2312,10 @@ class _CardReviewViewState extends State<CardReviewView>
     final lookup = _lookupSync(term);
     final info = _displayAiInfoFor(term);
     final showBack = !_backCoveredByCardData(card.back, lookup, info);
-    final back = showBack ? _displayBack(card) : '';
+    // Until the detail blocks are due (see _detailReady), always show the
+    // card back text; the structured blocks replace/extend it after the
+    // reveal animation.
+    final back = (!_showDetailBlocks || showBack) ? _displayBack(card) : '';
     final children = <Widget>[];
     if (back.trim().isNotEmpty) {
       children.add(
@@ -2303,11 +2333,12 @@ class _CardReviewViewState extends State<CardReviewView>
           ),
         ),
       );
-      if (lookup != null || (info != null && !info.isEmpty)) {
+      if (_showDetailBlocks &&
+          (lookup != null || (info != null && !info.isEmpty))) {
         children.add(const SizedBox(height: LxSpace.md));
       }
     }
-    if (lookup != null) {
+    if (_showDetailBlocks && lookup != null) {
       children.add(
         DictEntryView(
           lookup,
@@ -2324,7 +2355,7 @@ class _CardReviewViewState extends State<CardReviewView>
           inCards: _wordInCards,
         ),
       );
-    } else {
+    } else if (_showDetailBlocks) {
       if (back.trim().isEmpty) {
         children.add(
           Text(

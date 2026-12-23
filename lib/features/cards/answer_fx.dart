@@ -65,6 +65,9 @@ class AnswerFxController extends ChangeNotifier {
   /// Milliseconds since the last [play], capped at the timeline length.
   double get elapsedMs => _timeline.value * answerFxDuration.inMilliseconds;
 
+  /// Visual length of [kind]'s effect within the shared timeline.
+  int durationMsOf(AnswerFxKind kind) => _kindMs(kind);
+
   void play(AnswerFxKind kind) {
     if (_disposed) return;
     _kind = kind;
