@@ -86,7 +86,7 @@ class AnswerFxController extends ChangeNotifier {
 /// Wraps the action area (rating row or reveal button). The child is always
 /// the first Stack child, so its size and element stay put; the effect is an
 /// IgnorePointer layer on top that is only built while an effect runs.
-class AnswerFxStage extends StatelessWidget {
+class AnswerFxStage extends StatefulWidget {
   const AnswerFxStage({
     super.key,
     required this.controller,
@@ -101,18 +101,51 @@ class AnswerFxStage extends StatelessWidget {
   final double? revealWidth;
 
   @override
+  State<AnswerFxStage> createState() => _AnswerFxStageState();
+}
+
+class _AnswerFxStageState extends State<AnswerFxStage> {
+  /// Child size captured right after each play's first frame. Answering
+  /// swaps the child (rating row -> reveal button) one frame later, which
+  /// changes this stage's size and origin; without the capture the effect
+  /// geometry jumps (or lands off-stage and is clipped away) mid-flight.
+  final GlobalKey _childKey = GlobalKey();
+  int _capScheduledSeq = -1;
+  Size? _capSize;
+
+  @override
   Widget build(BuildContext context) {
+    final controller = widget.controller;
     return ListenableBuilder(
       listenable: controller,
-      child: child,
+      child: widget.child,
       builder: (context, child) {
         final kind = controller.kind;
-        final showLayer = controller.active && kind != null;
-        return Stack(
+        final active = controller.active && kind != null;
+        if (!active) {
+          _capSize = null;
+          _capScheduledSeq = -1;
+        } else if (controller.seq != _capScheduledSeq) {
+          _capScheduledSeq = controller.seq;
+          final seq = controller.seq;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || widget.controller.seq != seq) return;
+            final box =
+                _childKey.currentContext?.findRenderObject() as RenderBox?;
+            final s = box?.size;
+            if (s != null &&
+                s.width.isFinite &&
+                s.height.isFinite &&
+                s != _capSize) {
+              setState(() => _capSize = s);
+            }
+          });
+        }
+        final stack = Stack(
           clipBehavior: Clip.none,
           children: [
-            child!,
-            if (showLayer)
+            KeyedSubtree(key: _childKey, child: child!),
+            if (active)
               _layer(
                 context,
                 kind,
@@ -120,6 +153,10 @@ class AnswerFxStage extends StatelessWidget {
               ),
           ],
         );
+        final cap = _capSize;
+        return (active && cap != null)
+            ? SizedBox(width: cap.width, height: cap.height, child: stack)
+            : stack;
       },
     );
   }
@@ -138,9 +175,9 @@ class AnswerFxStage extends StatelessWidget {
 
   Rect _ghostRect(AnswerFxKind kind, Size size) {
     if (kind == AnswerFxKind.reveal) {
-      final w = revealWidth == null
+      final w = widget.revealWidth == null
           ? size.width
-          : math.min(size.width, revealWidth!);
+          : math.min(size.width, widget.revealWidth!);
       return Rect.fromLTWH((size.width - w) / 2, 0, w, size.height);
     }
     // Rating row: four slots, 8px gaps (see _buildRatingRow).
@@ -158,7 +195,7 @@ class AnswerFxStage extends StatelessWidget {
     final (fg, bg) = _tones(lx, kind);
     final rect = _ghostRect(kind, size);
     final p = _progress(
-      controller.elapsedMs,
+      widget.controller.elapsedMs,
       reduce ? _reduceMs : _kindMs(kind),
     );
     final children = <Widget>[];
@@ -198,7 +235,7 @@ class AnswerFxStage extends StatelessWidget {
         scale = 0.94 + 0.06 * ease;
       case AnswerFxKind.hard:
         scale = 0.9 + 0.1 * ease;
-        final n = _progress(controller.elapsedMs, _nudgeMs);
+        final n = _progress(widget.controller.elapsedMs, _nudgeMs);
         dx = 4 * math.sin(2 * math.pi * 2 * n) * (1 - n);
       case AnswerFxKind.again:
         scale = 0.9 + 0.1 * ease;
@@ -262,8 +299,8 @@ class AnswerFxStage extends StatelessWidget {
               key: const ValueKey('answer-fx-particles'),
               painter: _ParticlePainter(
                 origin: rect.center,
-                seconds: controller.elapsedMs / 1000,
-                seed: controller.seq,
+                seconds: widget.controller.elapsedMs / 1000,
+                seed: widget.controller.seq,
                 colors: [lx.accent, lx.success],
               ),
             ),
@@ -321,11 +358,17 @@ class AnswerFxShake extends StatelessWidget {
           final p = _progress(controller.elapsedMs, _shakeMs);
           dx = 6 * math.sin(2 * math.pi * 2.5 * p) * (1 - p);
         }
-        return Transform.translate(offset: Offset(dx, 0), child: child);
+        // RepaintBoundary: the translate must composite the cached layer,
+        // not re-rasterize the whole card content every shake frame.
+        return Transform.translate(
+          offset: Offset(dx, 0),
+          child: RepaintBoundary(child: child),
+        );
       },
     );
   }
 }
+
 
 class _RingPainter extends CustomPainter {
   _RingPainter({

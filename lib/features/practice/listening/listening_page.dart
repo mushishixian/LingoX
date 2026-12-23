@@ -178,6 +178,11 @@ class _ListeningPageState extends State<ListeningPage> {
   int? _lastId;
   int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
+
+  /// Cards version our own answer/undo/delete is about to publish: the
+  /// local state is already updated then, so the listener must not
+  /// answer it with a second full reload.
+  int _ownCardsVersion = -1;
   StreamSubscription<PlayerState>? _playerSub;
   StreamSubscription<Duration>? _posSub;
 
@@ -255,6 +260,11 @@ class _ListeningPageState extends State<ListeningPage> {
 
   void _onControllerChanged() {
     final c = _controller;
+    if (c.cardsVersion == _ownCardsVersion &&
+        c.dataVersion == _seenDataVersion) {
+      _seenCardsVersion = c.cardsVersion;
+      return;
+    }
     if (c.cardsVersion != _seenCardsVersion ||
         c.dataVersion != _seenDataVersion) {
       _seenCardsVersion = c.cardsVersion;
@@ -547,6 +557,7 @@ class _ListeningPageState extends State<ListeningPage> {
       if (saved != null) {
         _cards = [for (final c in _cards) c.id == card.id ? saved : c];
       }
+      _ownCardsVersion = _controller.cardsVersion + 1;
       _controller.notifyCardsChanged();
       setState(() => _rebuild(advance: true));
     } finally {
@@ -570,6 +581,7 @@ class _ListeningPageState extends State<ListeningPage> {
       }
       _pinnedId = step.cardId;
       _lastId = null;
+      _ownCardsVersion = _controller.cardsVersion + 1;
       _controller.notifyCardsChanged();
       setState(() => _rebuild(advance: true));
     } finally {
@@ -619,6 +631,7 @@ class _ListeningPageState extends State<ListeningPage> {
     await _controller.repository.deleteStudyCard(card.id, deleteInAnki: false);
     if (!mounted) return;
     _undoStack.removeWhere((s) => s.cardId == card.id);
+    _ownCardsVersion = _controller.cardsVersion + 1;
     _controller.notifyCardsChanged();
     await _reload();
   }

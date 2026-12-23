@@ -55,11 +55,17 @@ class CardReviewView extends StatefulWidget {
   /// or timers; the review schedule is never changed.
   final int? previewCardId;
 
+  /// Reports the session totals after each queue rebuild, so the host page
+  /// header can update without rescanning every card itself.
+  final void Function({required int remaining, required int answersToday})?
+  onQueueStats;
+
   const CardReviewView({
     super.key,
     required this.controller,
     this.onEdit,
     this.previewCardId,
+    this.onQueueStats,
   });
 
   @override
@@ -129,6 +135,7 @@ class _CardReviewViewState extends State<CardReviewView>
 
   int _seenCardsVersion = -1;
   int _seenDataVersion = -1;
+  int _lastTab = -1;
 
   /// The cards version our own [_answer] is about to publish: [_cards] is
   /// already updated locally then, so [_onControllerChanged] must not
@@ -136,6 +143,57 @@ class _CardReviewViewState extends State<CardReviewView>
   /// right behind the tap.
   int _ownAnswerCardsVersion = -1;
   String _seenSettings = '';
+
+  /// One-entry memo for the rating-row FSRS preview: the row rebuilds on
+  /// every timer tick, and preview() plans all four ratings each time.
+  Map<CardRating, FsrsReviewResult>? _previewCache;
+  String _previewKey = '';
+
+  /// Incremental DayLoad counts (due day -> cards due): rebuilt wholesale
+  /// on reload, adjusted per card on replace — answering must not rescan
+  /// every card's due date (that scan alone cost ~29ms in Debug).
+  Map<DateTime, int> _dayLoadCounts = const {};
+  int _dayLoadHour = -1;
+
+  void _rebuildDayLoad(int hour) {
+    _dayLoadCounts = DayLoad.fromCards(
+      _cards,
+      dayStartHour: hour,
+    ).dueCounts;
+    _dayLoadHour = hour;
+  }
+
+  void _bumpDayLoad(StudyCard? card, int delta) {
+    final due = card?.srs?.due;
+    if (due == null || _dayLoadHour < 0) return;
+    final key = DayLoad.dayKey(due, _dayLoadHour);
+    final v = (_dayLoadCounts[key] ?? 0) + delta;
+    if (v <= 0) {
+      _dayLoadCounts.remove(key);
+    } else {
+      _dayLoadCounts[key] = v;
+    }
+  }
+
+  /// The load balancer's input for scheduling [current]: the incremental
+  /// counts minus the card being scheduled (as the old fromCards scan of
+  /// all other cards produced).
+  DayLoad _dayLoadExcluding(StudyCard current) {
+    final hour = _controller.settings.srsDayStartHour;
+    if (hour != _dayLoadHour) _rebuildDayLoad(hour);
+    final counts = Map<DateTime, int>.of(_dayLoadCounts);
+    final due = current.srs?.due;
+    if (due != null) {
+      final key = DayLoad.dayKey(due, hour);
+      final v = (counts[key] ?? 0) - 1;
+      if (v <= 0) {
+        counts.remove(key);
+      } else {
+        counts[key] = v;
+      }
+    }
+    return DayLoad(dueCounts: counts, dayStartHour: hour);
+  }
 
   AppController get _controller => widget.controller;
 
@@ -156,6 +214,7 @@ class _CardReviewViewState extends State<CardReviewView>
     _fx = AnswerFxController(vsync: this);
     _seenCardsVersion = _controller.cardsVersion;
     _seenDataVersion = _controller.dataVersion;
+    _lastTab = _controller.currentTab;
     _seenSettings = _settingsKey(_controller.settings);
     _controller.addListener(_onControllerChanged);
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
@@ -164,6 +223,7 @@ class _CardReviewViewState extends State<CardReviewView>
     // Loads the offline voice before the first card is spoken.
     unawaited(TtsService.instance.warmUp());
   }
+
 
   @override
   void dispose() {
@@ -248,6 +308,28 @@ class _CardReviewViewState extends State<CardReviewView>
   void _onControllerChanged() {
     if (!mounted) return;
     final c = _controller;
+    final tab = c.currentTab;
+    final becameReview = tab == LxTabs.review && _lastTab != LxTabs.review;
+    _lastTab = tab;
+    if (becameReview) {
+      _seenCardsVersion = c.cardsVersion;
+      _seenDataVersion = c.dataVersion;
+      _seenSettings = _settingsKey(c.settings);
+      _reload();
+      return;
+    }
+    if (tab != LxTabs.review && !TickerMode.valuesOf(context).enabled) {
+      // Offstage in the shell stack (its TickerMode is disabled there;
+      // e.g. rating in 墨墨单词 bumps the cards version): a full reload
+      // (AI re-aggregation + queue rebuild) per rating taxes that tab's
+      // frames for nothing. Becoming visible reloads above. The
+      // TickerMode check keeps standalone/preview mounts (tab is not
+      // review there either) reacting to settings and version changes.
+      _seenCardsVersion = c.cardsVersion;
+      _seenDataVersion = c.dataVersion;
+      _seenSettings = _settingsKey(c.settings);
+      return;
+    }
     if (c.cardsVersion == _ownAnswerCardsVersion &&
         c.dataVersion == _seenDataVersion) {
       _seenCardsVersion = c.cardsVersion;
@@ -278,6 +360,7 @@ class _CardReviewViewState extends State<CardReviewView>
     if (!mounted) return;
     setState(() {
       _cards = cards;
+      _rebuildDayLoad(_controller.settings.srsDayStartHour);
       _aiInfoByWord = {for (final i in aiInfos) i.word: i};
       _loaded = true;
       _rebuild();
@@ -341,6 +424,10 @@ class _CardReviewViewState extends State<CardReviewView>
     }
     _pinnedId = null;
     _queue = queue;
+    widget.onQueueStats?.call(
+      remaining: queue.remaining,
+      answersToday: queue.answersToday,
+    );
     // After an answer or undo the card is shown again from its question side,
     // even when it is picked again (a learning card due soon).
     _setCurrent(pick, now, force: advance);
@@ -365,13 +452,22 @@ class _CardReviewViewState extends State<CardReviewView>
       _autoMs = 0;
       // Leaving the previous card (answer, undo, next) ends its speech.
       _stopReviewSpeech();
-      if (card != null &&
-          _controller.settings.ttsAutoPlayReview &&
-          _autoPlayable(card)) {
-        _speakSide(card, revealed: false);
+      if (card != null) {
+        // Autoplay + prefetch after this frame: their synchronous heads
+        // (text splitting, dictionary bridge calls, AI checks) would
+        // otherwise block the answer animation's early frames, since
+        // _setCurrent runs inside the answer's setState.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _current?.id != card.id) return;
+          if (_controller.settings.ttsAutoPlayReview &&
+              _autoPlayable(card)) {
+            _speakSide(card, revealed: false);
+          }
+          // After the speak above, so the current card's speech is queued
+          // first.
+          _prefetchAhead(card);
+        });
       }
-      // After the speak above, so the current card's speech is queued first.
-      if (card != null) _prefetchAhead(card);
     }
     _current = card;
   }
@@ -390,7 +486,10 @@ class _CardReviewViewState extends State<CardReviewView>
 
   void _replaceCard(int id, StudyCard? updated) {
     if (updated == null) return;
+    final old = _cards.where((c) => c.id == id).firstOrNull;
+    _bumpDayLoad(old, -1);
     _cards = [for (final c in _cards) c.id == id ? updated : c];
+    _bumpDayLoad(updated, 1);
   }
 
   bool _typingEnabled(StudyCard card, AppSettings settings) =>
@@ -486,10 +585,7 @@ class _CardReviewViewState extends State<CardReviewView>
       final now = DateTime.now();
       final scheduler = FsrsScheduler(
         FsrsConfig.fromSettings(base),
-        dayLoad: DayLoad.fromCards(
-          _cards.where((c) => c.id != card.id),
-          dayStartHour: base.srsDayStartHour,
-        ),
+        dayLoad: _dayLoadExcluding(card),
       );
       final result = scheduler.review(card.srs, rating, now);
       final logId = _newLogId(now);
@@ -1447,7 +1543,7 @@ class _CardReviewViewState extends State<CardReviewView>
     final term = pure ?? _phraseTerm(card);
     if (term == null) return null;
     final info = _displayAiInfoFor(term);
-    final entry = _dict?.lookup(term)?.entry;
+    final entry = _lookupSync(term)?.entry;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1589,7 +1685,9 @@ class _CardReviewViewState extends State<CardReviewView>
     final compact = LxScope.of(context).compact;
     final pad = compact ? 16.0 : 28.0;
 
-    final Widget content;
+    Widget content = const SizedBox.shrink();
+    List<Widget>? cardSections;
+    Widget? countsWidget;
     // The answer button / rating row is pinned to a bottom bar on every
     // layout (thumb reach on phone, always visible on desktop) instead of
     // scrolling away under long card backs.
@@ -1613,7 +1711,7 @@ class _CardReviewViewState extends State<CardReviewView>
             child: _buildAction(context, card, settings, compact: compact),
           ),
         );
-        content = _buildReview(
+        cardSections = _buildReviewSections(
           context,
           card,
           compact: compact,
@@ -1634,48 +1732,96 @@ class _CardReviewViewState extends State<CardReviewView>
           child: _buildAction(context, card, settings, compact: compact),
         ),
       );
-      content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildCounts(context, _queue!),
-          const SizedBox(height: LxSpace.lg),
-          _buildReview(context, card, compact: compact, showAction: false),
-        ],
+      countsWidget = _buildCounts(context, _queue!);
+      cardSections = _buildReviewSections(
+        context,
+        card,
+        compact: compact,
+        showAction: false,
       );
     }
 
-    final scroll = SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        pad,
-        pad,
-        pad,
-        actionBar == null ? pad + LxSpace.lg : pad,
-      ),
-      child: RepaintBoundary(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: _reviewWidthFor(compact)),
-            child: content,
-          ),
-        ),
-      ),
+    // Sliver scroll: sections lay out lazily as they enter the viewport,
+    // so reveal/answer frames only pay for the visible part of the card
+    // (the previous single-column scroll laid out the full dictionary
+    // detail up front on every transition). DecoratedSliver
+    // reproduces the LxCard surface around the whole section list.
+    final lx = LxColors.of(context);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final sidePad = math.max(
+      pad,
+      (viewportWidth - _reviewWidthFor(compact)) / 2,
     );
+    final bottomPad = actionBar == null ? pad + LxSpace.lg : pad;
+    final Widget scroll;
+    if (cardSections != null) {
+      final sections = cardSections;
+      scroll = CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(sidePad, pad, sidePad, 0),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (countsWidget != null)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: LxSpace.lg),
+                      child: countsWidget,
+                    ),
+                  ),
+                SliverPadding(
+                  padding: EdgeInsets.only(bottom: bottomPad),
+                  sliver: DecoratedSliver(
+                    decoration: BoxDecoration(
+                      color: lx.glass
+                          ? lx.surface.withValues(alpha: 0.55)
+                          : lx.surface,
+                      borderRadius: BorderRadius.circular(LxRadius.lg),
+                      border: Border.all(color: lx.border),
+                      boxShadow: lx.isDark ? null : lxCardShadow,
+                    ),
+                    sliver: SliverPadding(
+                      padding: EdgeInsets.all(compact ? 16 : 20),
+                      sliver: SliverList.builder(
+                        itemCount: sections.length,
+                        itemBuilder: (context, index) =>
+                            RepaintBoundary(child: sections[index]),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      scroll = CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(sidePad, pad, sidePad, bottomPad),
+            sliver: SliverToBoxAdapter(child: content),
+          ),
+        ],
+      );
+    }
+    final shakenScroll = AnswerFxShake(controller: _fx, child: scroll);
 
-    return Focus(
+    final built = Focus(
       focusNode: _keyFocus,
       autofocus: !compact,
       onKeyEvent: _onKey,
       child: actionBar == null
-          ? scroll
+          ? shakenScroll
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: scroll),
+                Expanded(child: shakenScroll),
                 actionBar,
               ],
             ),
     );
+    return built;
   }
 
   /// Pinned bottom bar (all layouts): hairline top border, page background,
@@ -1835,7 +1981,64 @@ class _CardReviewViewState extends State<CardReviewView>
         '${l.minute.toString().padLeft(2, '0')}';
   }
 
-  Widget _buildReview(
+  /// Sections memo: rebuilding every section widget on each build (and
+  /// relayouting the hover-span paragraphs) on any notify is the
+  /// periodic hitch during reading/answering. Identical section widgets
+  /// let Flutter skip the subtree rebuild/layout entirely.
+  List<Widget>? _sectionsCache;
+  String _sectionsCacheKey = '';
+
+  final Map<String, DictLookup?> _lookupMemo = {};
+  int _lookupMemoDictId = -1;
+
+  DictLookup? _lookupSync(String term) {
+    final d = _dict;
+    if (d == null) return null;
+    final id = identityHashCode(d);
+    if (id != _lookupMemoDictId) {
+      _lookupMemo.clear();
+      _lookupMemoDictId = id;
+    }
+    if (!_lookupMemo.containsKey(term)) {
+      _lookupMemo[term] = d.lookup(term);
+    }
+    return _lookupMemo[term];
+  }
+
+  List<Widget> _buildReviewSections(
+    BuildContext context,
+    StudyCard card, {
+    required bool compact,
+    bool showAction = true,
+  }) {
+    final term = _pureWordTerm(card) ?? _phraseTerm(card);
+    final lookup = term == null ? null : _lookupSync(term);
+    final info = term == null ? null : _displayAiInfoFor(term);
+    final key = StringBuffer()
+      ..write(identityHashCode(card))
+      ..write('|$_revealed|$_typedText|$compact')
+      ..write('|${_settingsKey(_settings)}')
+      ..write('|${identityHashCode(_dict)}')
+      ..write('|${identityHashCode(lookup)}|${identityHashCode(info)}')
+      ..write('|${identityHashCode(_streamingEnrichByWord[term])}')
+      ..write('|${identityHashCode(_streamingMnemonicByWord[term])}')
+      ..write('|${term == null ? '' : _aiBusyKindsFor(term).join(',')}');
+    final k = key.toString();
+    if (k == _sectionsCacheKey && _sectionsCache != null) {
+      return _sectionsCache!;
+    }
+    final sections = _buildReviewSectionsUncached(
+      context,
+      card,
+      compact: compact,
+      showAction: showAction,
+    );
+    _sectionsCache = sections;
+    _sectionsCacheKey = k;
+    return sections;
+  }
+
+  List<Widget> _buildReviewSectionsUncached(
     BuildContext context,
     StudyCard card, {
     required bool compact,
@@ -1870,7 +2073,7 @@ class _CardReviewViewState extends State<CardReviewView>
         ? const <String>{}
         : exampleHighlightWords(
             frontTerm,
-            _dict?.lookup(frontTerm)?.entry.forms.values ?? const <String>[],
+            _lookupSync(frontTerm)?.entry.forms.values ?? const <String>[],
           );
     final frontExampleStyle = typography.sm.copyWith(
       fontSize: 14,
@@ -1878,15 +2081,7 @@ class _CardReviewViewState extends State<CardReviewView>
       color: lx.textMuted,
     );
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        AnswerFxShake(
-          controller: _fx,
-          child: LxCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+    return <Widget>[
                 if (isWordCard) ...[
                   _buildWordTitleRow(context, pureTerm, card),
                   const SizedBox(height: LxSpace.md),
@@ -2000,29 +2195,33 @@ class _CardReviewViewState extends State<CardReviewView>
                   Container(height: 1, color: lx.border),
                   const SizedBox(height: LxSpace.lg),
                   if (isWordCard)
-                    _buildWordDetail(context, card, pureTerm)
+                    RepaintBoundary(
+                      child: _buildWordDetail(context, card, pureTerm),
+                    )
                   else
-                    LxSelectable(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          LxMarkdown(
-                            _displayBack(card),
-                            style: typography.sm.copyWith(
-                              fontSize: 16,
-                              height: 1.6,
-                              color: lx.text,
+                    RepaintBoundary(
+                      child: LxSelectable(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LxMarkdown(
+                              _displayBack(card),
+                              style: typography.sm.copyWith(
+                                fontSize: 16,
+                                height: 1.6,
+                                color: lx.text,
+                              ),
+                              hoverWords: true,
+                              onAddWord: _addWordFromReview,
+                              inCards: _wordInCards,
                             ),
-                            hoverWords: true,
-                            onAddWord: _addWordFromReview,
-                            inCards: _wordInCards,
-                          ),
-                          if (card.originalText.isNotEmpty ||
-                              card.suggestionText.isNotEmpty) ...[
-                            const SizedBox(height: LxSpace.md),
-                            _buildCorrection(context, card),
+                            if (card.originalText.isNotEmpty ||
+                                card.suggestionText.isNotEmpty) ...[
+                              const SizedBox(height: LxSpace.md),
+                              _buildCorrection(context, card),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   if (aiSection != null) ...[
@@ -2030,10 +2229,6 @@ class _CardReviewViewState extends State<CardReviewView>
                     aiSection,
                   ],
                 ],
-              ],
-            ),
-          ),
-        ),
         if (showAction) ...[
           const SizedBox(height: LxSpace.lg),
           AnswerFxStage(
@@ -2042,8 +2237,7 @@ class _CardReviewViewState extends State<CardReviewView>
             child: _buildAction(context, card, settings, compact: compact),
           ),
         ],
-      ],
-    );
+    ];
   }
 
   /// The 墨墨单词 front header: the word on the left with its speaker.
@@ -2088,7 +2282,7 @@ class _CardReviewViewState extends State<CardReviewView>
     final lx = LxColors.of(context);
     final typography = context.theme.typography;
     final settings = _settings;
-    final lookup = _dict?.lookup(term);
+    final lookup = _lookupSync(term);
     final info = _displayAiInfoFor(term);
     final showBack = !_backCoveredByCardData(card.back, lookup, info);
     final back = showBack ? _displayBack(card) : '';
@@ -2381,11 +2575,21 @@ class _CardReviewViewState extends State<CardReviewView>
     AppSettings settings, {
     required bool compact,
   }) {
-    final intervals = settings.srsShowIntervals
-        ? FsrsScheduler(
-            FsrsConfig.fromSettings(_controller.settings),
-          ).preview(card.srs, DateTime.now(), fuzz: false)
-        : null;
+    Map<CardRating, FsrsReviewResult>? intervals;
+    if (settings.srsShowIntervals) {
+      final s = card.srs;
+      final key =
+          '${card.id}|${s?.state}|${s?.step}|${s?.stability}|'
+          '${s?.difficulty}|${s?.due}|${s?.lastReview}|${s?.reps}|${s?.lapses}|'
+          '${_settingsKey(_controller.settings)}';
+      if (key != _previewKey || _previewCache == null) {
+            _previewCache = FsrsScheduler(
+          FsrsConfig.fromSettings(_controller.settings),
+        ).preview(card.srs, DateTime.now(), fuzz: false);
+        _previewKey = key;
+      }
+      intervals = _previewCache;
+    }
     LxRatingTone toneOf(CardRating rating) => switch (rating) {
       CardRating.again => LxRatingTone.again,
       CardRating.hard => LxRatingTone.hard,

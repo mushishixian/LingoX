@@ -133,6 +133,7 @@ class ReviewQueue {
           ];
     final nowUtc = now.toUtc();
     final day = SrsDay.of(now, settings.srsDayStartHour);
+    final dayStartUtc = day.start.toUtc();
     final dayEndUtc = day.end.toUtc();
     final learnAhead = Duration(
       minutes: settings.srsLearnAheadMinutes.clamp(0, 1440),
@@ -150,7 +151,13 @@ class ReviewQueue {
 
     for (final card in cards) {
       for (final log in card.reviewLogs) {
-        if (!day.contains(log.reviewedAt.toLocal())) continue;
+        // Instant comparison: reviewedAt is an instant, so converting it
+        // to local time per log (the old day.contains(toLocal())) is
+        // wasted work in this all-cards loop.
+        if (log.reviewedAt.isBefore(dayStartUtc) ||
+            !log.reviewedAt.isBefore(dayEndUtc)) {
+          continue;
+        }
         // 墨墨 practice shares the FSRS state but has its own daily cap;
         // its answers must not eat the card-review budgets below.
         if (log.source == kCardReviewLogSourceMaiMemo) continue;
